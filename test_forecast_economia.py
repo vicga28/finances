@@ -7,6 +7,7 @@ import streamlit as st
 
 from invoice_reader import process_invoice_files
 from normalitzacio import construir_taules_normalitzades
+from prediccio_economia import construir_historic_mensual_economia_df
 
 st.set_page_config(page_title="Auditoria econòmica", layout="wide")
 st.title("Auditoria econòmica de factures")
@@ -258,7 +259,79 @@ if not economia.empty:
                 "no classificades abans de separar-les de les regularitzacions."
             )
 
-st.subheader("6. Descàrregues")
+st.subheader("6. Històric econòmic mensual normalitzat")
+
+resultat_economia = construir_historic_mensual_economia_df(
+    economia,
+    cobertura_minima=0.90,
+)
+economia_mensual = resultat_economia["mensual"]
+regularitzacions = resultat_economia["regularitzacions"]
+economia_detall_mensual = resultat_economia["detall_mensual"]
+economia_exclosos = resultat_economia["exclosos"]
+
+if economia_mensual.empty:
+    st.info("Encara no hi ha registres ordinaris amb períodes vàlids per construir l'històric mensual.")
+else:
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Sèries companyia/concepte/mes", len(economia_mensual))
+    c2.metric("Mesos aptes per al model", int(economia_mensual["mes_apte_model"].sum()))
+    c3.metric("Mesos amb solapaments", int(economia_mensual["solapament"].sum()))
+
+    st.caption(
+        "Els imports ordinaris es distribueixen pels dies del període "
+        "[inici, fi). La cobertura compta dies únics: els solapaments "
+        "es detecten explícitament i impedeixen considerar apte el mes."
+    )
+    st.dataframe(
+        economia_mensual.round(3),
+        hide_index=True,
+        use_container_width=True,
+    )
+
+with st.expander("Detall mensual per factura"):
+    st.dataframe(
+        economia_detall_mensual.round(3),
+        hide_index=True,
+        use_container_width=True,
+    )
+
+st.markdown("**Regularitzacions separades**")
+if regularitzacions.empty:
+    st.info("No hi ha regularitzacions posteriors a l'ocupació.")
+else:
+    st.caption(
+        "No es reparteixen com a despesa recurrent: es conserven com "
+        "a esdeveniments econòmics en el mes d'emissió."
+    )
+    st.dataframe(
+        regularitzacions,
+        hide_index=True,
+        use_container_width=True,
+    )
+
+if not economia_exclosos.empty:
+    with st.expander("Registres exclosos de la sèrie mensual"):
+        st.dataframe(
+            economia_exclosos,
+            hide_index=True,
+            use_container_width=True,
+        )
+
+st.subheader("7. Descàrregues")
+st.download_button(
+    "Descarregar històric econòmic mensual",
+    economia_mensual.to_csv(index=False).encode("utf-8-sig"),
+    "economia_mensual.csv",
+    "text/csv",
+)
+st.download_button(
+    "Descarregar regularitzacions",
+    regularitzacions.to_csv(index=False).encode("utf-8-sig"),
+    "regularitzacions.csv",
+    "text/csv",
+)
+
 st.download_button(
     "Descarregar economia_df",
     economia.to_csv(index=False).encode("utf-8-sig"),
