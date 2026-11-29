@@ -9,9 +9,9 @@ Flux:
 3. Revisar la cobertura i la reconciliació mensual.
 4. Analitzar per separat el nivell anual i l'índex estacional.
 
-Les auditories documentals específiques ja tancades es mantenen a
-invoice_reader.py; aquesta pantalla se centra en el conjunt de dades
-que alimentarà la futura predicció.
+Les auditories puntuals ja tancades no es repeteixen aquí.
+Aquesta pantalla se centra en el conjunt de dades que alimentarà
+la futura predicció.
 """
 
 import pandas as pd
@@ -453,7 +453,9 @@ st.markdown(
     canvis generals d'un any a l'altre i diferències entre estacions.
     L'índex estacional normalitza cada mes respecte del nivell mitjà del
     mateix any. Només s'utilitzen mesos amb una cobertura mínima del 75%
-    per calcular aquesta base anual.
+    per calcular aquesta base anual, i només es calcula si l'any
+    disposa d'almenys nou mesos vàlids. Així evitem anomenar "anual"
+    una mitjana construïda a partir d'un tram estacional curt.
     """
 )
 
@@ -566,6 +568,7 @@ columnes_estacionalitat = [
     "mediana_index_estacional",
     "desviacio_index_estacional",
     "observacions_index_valides",
+    "mesos_valids_any",
 ]
 
 mostrar_taula(
@@ -591,6 +594,7 @@ columnes_solidesa = [
     "qualitat_cobertura",
     "anys_valids_estabilitat",
     "mitjana_index_estacional",
+    "mesos_valids_any",
     "coeficient_variacio",
     "metrica_estabilitat",
     "estabilitat_consum",
