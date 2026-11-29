@@ -798,8 +798,17 @@ def executar_backtesting_imports(
         prediccions = preveure_import_mensual(
             df, mes, data_origen=mes
         )
+        # El mes objectiu també ha de ser una observació apta.
+        # Una altra companyia pot fer que el mes entri al conjunt global
+        # d'objectius, però això no valida necessàriament totes les sèries.
+        mascara_reals = (
+            df["mes"].eq(mes)
+            & df["mes_apte"].fillna(False)
+            & df["cobertura"].ge(cobertura_minima)
+            & df["import_observat_eur"].notna()
+        )
         reals = df.loc[
-            df["mes"].eq(mes),
+            mascara_reals,
             ["companyia", "import_observat_eur"],
         ]
         if prediccions.empty or reals.empty:
