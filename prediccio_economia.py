@@ -671,7 +671,7 @@ def _preveure_import_des_de_historic(
     recents = historic.tail(3)
     mesos_recents_consecutius = (
         len(recents) == 3
-        and recents["mes"].dt.to_period("M").diff().dropna().eq(1).all()
+        and recents["mes"].dt.to_period("M").astype("int64").diff().dropna().eq(1).all()
     )
     prediccio_recent = (
         float(recents["import_observat_eur"].median())
