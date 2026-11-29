@@ -11,6 +11,7 @@ from prediccio_economia import (
     construir_base_prediccio_imports,
     preveure_import_mensual,
     executar_backtesting_imports,
+    construir_base_components_agbar,
 )
 
 st.set_page_config(page_title="Predicció d'imports", layout="wide")
@@ -30,6 +31,9 @@ if st.button("Actualitzar dades des de Google Drive", type="primary"):
         st.session_state["forecast_imports_base"] = base
         st.session_state["forecast_imports_factures"] = taules.get(
             "factures_norm_df", pd.DataFrame()
+        )
+        st.session_state["forecast_agbar_components"] = construir_base_components_agbar(
+            taules.get("factures_norm_df", pd.DataFrame())
         )
     st.success("Base econòmica actualitzada.")
 
@@ -114,7 +118,47 @@ else:
         "no imports garantits ni una factura final amb impostos futurs."
     )
 
-st.subheader("4. Descàrregues")
+st.subheader("4. Experiment: desglossament econòmic d'Agbar")
+st.caption(
+    "Aquest experiment només incorpora factures amb els sis conceptes "
+    "identificats i conciliats amb l'import total. Si només falta el "
+    "clavegueram i els altres cinc conceptes ja sumen el total, es tracta "
+    "com a 0 €. La resta de factures incompletes s'exclouen, sense imputar."
+)
+if "forecast_agbar_components" not in st.session_state:
+    st.info("Actualitza les dades per construir l'experiment per components.")
+else:
+    comp = st.session_state["forecast_agbar_components"]
+    diag = comp["diagnostic"]
+    if not diag.empty:
+        st.write("Tractament de factures Agbar")
+        st.dataframe(
+            diag.groupby("tractament", as_index=False).size(),
+            hide_index=True, use_container_width=True,
+        )
+        with st.expander("Diagnòstic factura a factura"):
+            st.dataframe(diag, hide_index=True, use_container_width=True)
+    mensual_comp = comp["mensual"]
+    if mensual_comp.empty:
+        st.warning("No hi ha prou dades conciliades per components.")
+    else:
+        st.write("Històric mensual per concepte")
+        st.dataframe(
+            mensual_comp.sort_values(["concepte", "mes"]).round(3),
+            hide_index=True, use_container_width=True,
+        )
+        st.write("Cobertura i mesos aptes per concepte")
+        st.dataframe(
+            mensual_comp.groupby("concepte", as_index=False).agg(
+                mesos=("mes", "nunique"),
+                mesos_aptes=("mes_apte", "sum"),
+                primer_mes=("mes", "min"),
+                ultim_mes=("mes", "max"),
+            ),
+            hide_index=True, use_container_width=True,
+        )
+
+st.subheader("5. Descàrregues")
 st.download_button(
     "Descarregar base mensual",
     base.to_csv(index=False).encode("utf-8-sig"),
