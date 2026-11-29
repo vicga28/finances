@@ -20,8 +20,6 @@ import streamlit as st
 
 from invoice_reader import (
     process_invoice_files,
-    show_invoice_results,
-    export_invoice_results,
 )
 
 from normalitzacio import (
@@ -175,7 +173,48 @@ if df.empty:
     st.warning("L'extracció no ha retornat cap document.")
     st.stop()
 
-show_invoice_results(df)
+# Resum compacte de l'extracció; el detall queda plegat.
+if "estat_extraccio" in df.columns:
+    resum_extraccio = (
+        df.groupby(
+            ["servei", "companyia", "estat_extraccio"],
+            dropna=False,
+        )
+        .size()
+        .reset_index(name="documents")
+    )
+    st.dataframe(
+        resum_extraccio,
+        hide_index=True,
+        use_container_width=True,
+    )
+
+metriques_extraccio = st.columns(3)
+metriques_extraccio[0].metric("Documents", len(df))
+if "qualitat_consum" in df.columns:
+    metriques_extraccio[1].metric(
+        "Consums reals",
+        int(df["qualitat_consum"].eq("real_factura").sum()),
+    )
+    metriques_extraccio[2].metric(
+        "Consums estimats",
+        int(df["qualitat_consum"].eq("estimat").sum()),
+    )
+
+columnes_detall_factures = [
+    c for c in [
+        "servei", "companyia", "numero_factura", "data_inici", "data_fi",
+        "dies_facturats", "consum", "unitat_consum", "import_total",
+        "tipus_lectura", "qualitat_consum", "consum_apte_model_base",
+        "tipus_factura", "estat_extraccio", "possible_duplicat",
+    ]
+    if c in df.columns
+]
+mostrar_taula(
+    "Detall de factures extretes (consulta)",
+    df,
+    columnes_detall_factures,
+)
 exportar_csv("factures_extretes", df, "export_factures_extretes")
 
 
