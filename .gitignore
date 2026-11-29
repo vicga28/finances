@@ -1,0 +1,18 @@
+# Credencials i secrets locals
+.streamlit/secrets.toml
+.env
+.env.*
+
+# Caché i fitxers compilats de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Entorns virtuals
+.venv/
+venv/
+env/
+
+# Fitxers temporals i de sistema
+.DS_Store
+Thumbs.db
