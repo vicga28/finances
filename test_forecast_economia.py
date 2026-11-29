@@ -218,12 +218,44 @@ if not economia.empty:
         no_identificades = economia_model[
             economia_model["tipus_factura"].eq("no_identificada")
         ]
+
         if not no_identificades.empty:
+            # economia_df té diverses files per factura d'Agbar.
+            # Comptem factures úniques, no conceptes econòmics.
+            claus_factura = [
+                c for c in ["factura_id", "companyia", "numero_factura"]
+                if c in no_identificades.columns
+            ]
+            factures_no_identificades = (
+                no_identificades[claus_factura]
+                .drop_duplicates()
+            )
+
+            resum_no_identificades = (
+                factures_no_identificades.groupby(
+                    "companyia",
+                    dropna=False,
+                    as_index=False,
+                )
+                .agg(factures_no_identificades=("numero_factura", "count"))
+            )
+
             st.warning(
-                f"Hi ha {len(no_identificades)} registres econòmics "
-                "d'ocupació sense tipus de factura identificat. "
-                "Cal classificar-los abans de separar ordinàries i "
-                "regularitzacions amb garanties."
+                f"Hi ha {len(factures_no_identificades)} factures "
+                "d'ocupació sense tipus de factura identificat "
+                "(no són registres/conceptes individuals)."
+            )
+            st.dataframe(
+                resum_no_identificades,
+                hide_index=True,
+                use_container_width=True,
+            )
+            st.caption(
+                "En el cas d'Agbar, la classificació no identificada no "
+                "impedeix utilitzar els imports desglossats: cal validar "
+                "que no siguin ajustos abans d'etiquetar-los com a "
+                "factures ordinàries. En Endesa, cal revisar les factures "
+                "no classificades abans de separar-les de les regularitzacions."
             )
 
 st.subheader("6. Descàrregues")
