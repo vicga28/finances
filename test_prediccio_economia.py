@@ -308,3 +308,27 @@ def test_backtesting_imports_retorn_no_buit_amb_quatre_mesos():
     assert set(resum["model"]).issubset({
         "nivell_recent", "estacional_mateix_mes"
     })
+
+def test_backtesting_no_compara_mes_objectiu_no_apt():
+    from prediccio_economia import executar_backtesting_imports
+
+    files = []
+    mesos = pd.date_range("2024-01-01", periods=4, freq="MS")
+    for companyia in ["A", "B"]:
+        for i, mes in enumerate(mesos):
+            files.append({
+                "companyia": companyia,
+                "mes": mes,
+                "mes_apte": not (companyia == "B" and i == 3),
+                "cobertura": 0.80 if companyia == "B" and i == 3 else 1.0,
+                "import_observat_eur": 30.0 + i,
+                "data_disponible": mes + pd.Timedelta(days=1),
+            })
+
+    detall, _ = executar_backtesting_imports(pd.DataFrame(files))
+
+    assert not (
+        detall["companyia"].eq("B")
+        & detall["mes"].eq(pd.Timestamp("2024-04-01"))
+    ).any()
+
