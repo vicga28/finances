@@ -1,0 +1,127 @@
+"""
+prediccio_consum.py
+Predicció mensual de consums amb disponibilitat temporal i backtesting.
+"""
+from __future__ import annotations
+import numpy as np
+import pandas as pd
+from normalitzacio import construir_historic_mensual_df
+
+COBERTURA_MINIMA_MODEL = 0.90
+MINIM_MESOS_RECENTS = 3
+MINIM_OBSERVACIONS_ESTACIONALS = 2
+
+
+def construir_base_prediccio_consum(historic_consum_df, cobertura_minima=COBERTURA_MINIMA_MODEL):
+    """Sèrie mensual. Agbar en m3; Endesa i Naturgy en kWh."""
+    if historic_consum_df is None or historic_consum_df.empty:
+        return pd.DataFrame()
+    mensual = construir_historic_mensual_df(historic_consum_df)
+    if mensual.empty:
+        return pd.DataFrame()
+    registres = []
+    for _, f in mensual.iterrows():
+        companyia = f["companyia_normalitzada"]
+        if companyia == "Agbar":
+            unitat, consum, dies, cobertura = "m3", f["consum_m3_historic_mes"], f["dies_coberts_m3"], f["cobertura_m3_pct"] / 100
+        elif companyia in ("Endesa", "Naturgy"):
+            unitat, consum, dies, cobertura = "kwh", f["consum_kwh_historic_mes"], f["dies_coberts_kwh"], f["cobertura_kwh_pct"] / 100
+        else:
+            continue
+        dies_mes = int(f["dies_mes"])
+        consum = pd.to_numeric(consum, errors="coerce")
+        dies = float(dies)
+        cobertura = float(cobertura)
+        consum_dia = float(consum) / dies if pd.notna(consum) and dies > 0 else np.nan
+        data_disponible = pd.to_datetime(f.get("data_disponible"), errors="coerce")
+        sense_dates = int(f.get("factures_sense_data_emissio", 0) or 0)
+        registres.append({
+            "companyia": companyia, "unitat": unitat, "mes": pd.Timestamp(f["mes"]),
+            "dies_mes": dies_mes, "dies_coberts": dies, "cobertura": cobertura,
+            "consum_observat": float(consum) if pd.notna(consum) else np.nan,
+            "consum_dia": consum_dia,
+            "consum_mes_equivalent": consum_dia * dies_mes if pd.notna(consum_dia) else np.nan,
+            "factures_contribuents": int(f.get("factures_contribuents", 0) or 0),
+            "factures_sense_data_emissio": sense_dates,
+            "data_disponible": data_disponible,
+            "mes_apte": bool(cobertura >= cobertura_minima and dies <= dies_mes and sense_dates == 0 and pd.notna(data_disponible) and pd.notna(consum_dia)),
+        })
+    return pd.DataFrame(registres).sort_values(["companyia", "unitat", "mes"]).reset_index(drop=True)
+
+
+def _preveure_des_de_historic(historic, mes_objectiu):
+    dies_mes = int(mes_objectiu.days_in_month)
+    historic = historic.sort_values("mes")
+    recents = historic.tail(MINIM_MESOS_RECENTS)
+    recent = float(recents["consum_dia"].median()) * dies_mes if len(recents) >= MINIM_MESOS_RECENTS else np.nan
+    mateix_mes = historic[historic["mes"].dt.month.eq(mes_objectiu.month)]
+    seasonal = float(mateix_mes["consum_dia"].median()) * dies_mes if len(mateix_mes) >= MINIM_OBSERVACIONS_ESTACIONALS else np.nan
+    return {
+        "prediccio_recent": recent, "prediccio_estacional": seasonal,
+        "observacions_entrenament": len(historic),
+        "observacions_mateix_mes": len(mateix_mes),
+        "ultim_mes_entrenament": historic["mes"].max() if not historic.empty else pd.NaT,
+        "ultima_data_disponible": historic["data_disponible"].max() if not historic.empty else pd.NaT,
+    }
+
+
+def preveure_consum_mensual(base_prediccio_df, mes_objectiu, data_origen=None):
+    """Només entrena amb mesos anteriors ja disponibles a data_origen."""
+    if base_prediccio_df is None or base_prediccio_df.empty:
+        return pd.DataFrame()
+    target = pd.Timestamp(mes_objectiu).to_period("M").to_timestamp()
+    origen = pd.Timestamp(data_origen) if data_origen is not None else target
+    df = base_prediccio_df.copy()
+    df["mes"] = pd.to_datetime(df["mes"], errors="coerce")
+    df["data_disponible"] = pd.to_datetime(df["data_disponible"], errors="coerce")
+    resultats = []
+    for (companyia, unitat), grup in df.groupby(["companyia", "unitat"]):
+        historic = grup[grup["mes"].lt(target) & grup["mes_apte"].fillna(False) & grup["data_disponible"].le(origen)].copy()
+        resultats.append({
+            "companyia": companyia, "unitat": unitat, "mes_objectiu": target, "data_origen": origen,
+            **_preveure_des_de_historic(historic, target),
+        })
+    return pd.DataFrame(resultats)
+
+
+def executar_backtesting_consum(base_prediccio_df, data_inici=None, data_fi=None, cobertura_minima=COBERTURA_MINIMA_MODEL):
+    """Backtesting rolling-origin mensual; cada mes s'entrena amb allò conegut al seu inici."""
+    if base_prediccio_df is None or base_prediccio_df.empty:
+        return pd.DataFrame(), pd.DataFrame()
+    df = base_prediccio_df.copy()
+    df["mes"] = pd.to_datetime(df["mes"], errors="coerce")
+    objectius = df[df["mes_apte"].fillna(False) & df["cobertura"].ge(cobertura_minima)]["mes"].dropna().drop_duplicates().sort_values()
+    if data_inici is not None:
+        objectius = objectius[objectius.ge(pd.Timestamp(data_inici).to_period("M").to_timestamp())]
+    if data_fi is not None:
+        objectius = objectius[objectius.le(pd.Timestamp(data_fi).to_period("M").to_timestamp())]
+    registres = []
+    for mes in objectius:
+        pred = preveure_consum_mensual(df, mes, mes)
+        real = df[df["mes"].eq(mes)][["companyia", "unitat", "consum_mes_equivalent"]]
+        if pred.empty or real.empty:
+            continue
+        comp = pred.merge(real, on=["companyia", "unitat"], how="inner")
+        for _, f in comp.iterrows():
+            for model, col in [("nivell_recent", "prediccio_recent"), ("estacional_mateix_mes", "prediccio_estacional")]:
+                estimat = f[col]
+                valor_real = f["consum_mes_equivalent"]
+                registres.append({
+                    "companyia": f["companyia"], "unitat": f["unitat"], "mes": mes, "model": model,
+                    "consum_real": valor_real, "consum_predicte": estimat,
+                    "error": estimat - valor_real if pd.notna(estimat) else np.nan,
+                    "error_absolut": abs(estimat - valor_real) if pd.notna(estimat) else np.nan,
+                    "error_pct": (estimat - valor_real) / valor_real * 100 if pd.notna(estimat) and valor_real != 0 else np.nan,
+                    "observacions_entrenament": f["observacions_entrenament"],
+                    "ultima_data_disponible": f["ultima_data_disponible"],
+                })
+    detall = pd.DataFrame(registres)
+    if detall.empty:
+        return detall, pd.DataFrame()
+    resum = detall.dropna(subset=["error_absolut"]).groupby(["companyia", "unitat", "model"], as_index=False).agg(
+        prediccions=("error_absolut", "count"),
+        error_absolut_mitja=("error_absolut", "mean"),
+        error_percentual_absolut_mitja=("error_pct", lambda s: s.abs().mean()),
+        biaix=("error", "mean"),
+    ).sort_values(["companyia", "unitat", "error_absolut_mitja"]).reset_index(drop=True)
+    return detall, resum
