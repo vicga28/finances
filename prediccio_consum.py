@@ -15,10 +15,10 @@ MINIM_OBSERVACIONS_ESTACIONALS = 3
 
 # Llindars orientatius per interpretar el backtesting.
 LLINDARS_MOSTRA_BACKTEST = (
-    (10, "insuficient"),
-    (20, "exploratoria"),
-    (30, "provisional"),
-    (50, "raonable"),
+    (10, "exploratoria"),
+    (20, "provisional"),
+    (30, "raonable"),
+    (50, "amplia"),
 )
 
 
@@ -163,10 +163,8 @@ def executar_backtesting_consum(base_prediccio_df, data_inici=None, data_fi=None
         "exploratoria": "10-19: indicis preliminars",
         "provisional": "20-29: comparació provisional",
         "raonable": "30-49: comparació útil, pendent de validar estabilitat",
+        "amplia": "50 o més: mostra més àmplia; comprovar dependència temporal i estabilitat",
     })
-    resum.loc[resum["prediccions"] >= 50, "interpretacio_mostra"] = (
-        "50 o més: mostra més àmplia; comprovar dependència temporal i estabilitat"
-    )
     resum = resum.sort_values(
         ["companyia", "unitat", "error_absolut_mitja"]
     ).reset_index(drop=True)
