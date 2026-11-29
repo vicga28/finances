@@ -1217,11 +1217,20 @@ def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
             r"TOTAL\s+FACTURA\s+(\d{8,})"
         )
 
+    # La data pot aparèixer abans o després de l'etiqueta
+    # "Data emissió", segons la plantilla de la factura.
     data_emissio_text = get_value(
         r"(?:Data\s+(?:d['’]?\s*)?emissi[oó])\s*:?\s*"
         r"(\d{1,2}\s*(?:[-/]\s*\d{1,2}|[-/]\s*[a-záéíóúüñç]{3,9}\.?)"
         r"\s*[-/]\s*\d{2,4})"
     )
+
+    if data_emissio_text is None:
+        data_emissio_text = get_value(
+            r"(\d{1,2}\s*[-/]\s*[a-záéíóúüñç]{3,9}\.?"
+            r"\s*[-/]\s*\d{2,4})\s*"
+            r"Data\s+(?:d['’]?\s*)?emissi[oó]"
+        )
 
     record["numero_factura"] = numero_factura
     record["data_emissio"] = parse_date_multilingual(
