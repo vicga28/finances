@@ -756,6 +756,8 @@ def construir_consums_df(
 
     columns = [
         "factura_id",
+        "data_emissio",
+        "data_carrec",
         "companyia",
         "companyia_normalitzada",
         "servei",
@@ -893,6 +895,8 @@ def construir_historic_consum_df(
 
     columnes = [
         "factura_id",
+        "data_emissio",
+        "data_carrec",
         "companyia",
         "companyia_normalitzada",
         "numero_factura",
@@ -1180,6 +1184,13 @@ def construir_historic_mensual_df(historic_consum_df):
 
     df = historic_consum_df.copy()
 
+    if "data_emissio" not in df.columns:
+        df["data_emissio"] = pd.NaT
+
+    df["data_emissio"] = pd.to_datetime(
+        df["data_emissio"], errors="coerce"
+    )
+
     columnes_requerides = [
         "companyia_normalitzada",
         "numero_factura",
@@ -1302,6 +1313,8 @@ def construir_historic_mensual_df(historic_consum_df):
                     "numero_factura":
                         factura["numero_factura"],
 
+                    "data_emissio": factura["data_emissio"],
+
                     "dies_mes": dies_mes,
 
                     "dies_coberts_m3": (
@@ -1357,6 +1370,13 @@ def construir_historic_mensual_df(historic_consum_df):
             ),
 
             factures_contribuents=("numero_factura", "nunique"),
+            data_disponible=(
+                "data_emissio",
+                lambda s: s.max() if s.notna().all() else pd.NaT,
+            ),
+            factures_sense_data_emissio=(
+                "data_emissio", lambda s: int(s.isna().sum())
+            ),
         )
     )
 
