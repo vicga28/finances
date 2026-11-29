@@ -1682,7 +1682,10 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
                 "observacions_valides",
                 "mitjana_consum_dia",
                 "desviacio_consum_dia",
+                "mitjana_index_estacional",
+                "desviacio_index_estacional",
                 "coeficient_variacio",
+                "metrica_estabilitat",
                 "estabilitat_consum",
             ]
         )
@@ -1729,8 +1732,9 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
         else:
             qualitat_cobertura = "sense_dades"
 
-        # Estabilitat del consum:
-        # només utilitzem mesos amb cobertura >= 75%.
+        # Estabilitat: comparem cada mes amb el nivell mitjà
+        # del mateix any. Això redueix la confusió entre estacionalitat
+        # i canvis generals de consum d'un any a l'altre.
         grup_valid = grup[
             (grup["cobertura"] >= 0.75)
             & grup["consum_dia"].notna()
@@ -1742,13 +1746,21 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
         mitjana_consum_dia = grup_valid["consum_dia"].mean()
         desviacio_consum_dia = grup_valid["consum_dia"].std()
 
-        if (
-            observacions_valides >= 2
-            and mitjana_consum_dia > 0
-        ):
-            coeficient_variacio = (
-                desviacio_consum_dia / mitjana_consum_dia
-            )
+        if "index_estacional_any" in grup_valid.columns:
+            valors_estabilitat = grup_valid[
+                "index_estacional_any"
+            ].dropna()
+            metrica_estabilitat = "index_anual_normalitzat"
+        else:
+            # Compatibilitat amb taules antigues sense índex anual.
+            valors_estabilitat = grup_valid["consum_dia"].dropna()
+            metrica_estabilitat = "consum_dia"
+
+        mitjana_index = valors_estabilitat.mean()
+        desviacio_index = valors_estabilitat.std()
+
+        if len(valors_estabilitat) >= 2 and mitjana_index > 0:
+            coeficient_variacio = desviacio_index / mitjana_index
         else:
             coeficient_variacio = float("nan")
 
@@ -1785,7 +1797,10 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
             "observacions_valides": observacions_valides,
             "mitjana_consum_dia": mitjana_consum_dia,
             "desviacio_consum_dia": desviacio_consum_dia,
+            "mitjana_index_estacional": mitjana_index,
+            "desviacio_index_estacional": desviacio_index,
             "coeficient_variacio": coeficient_variacio,
+            "metrica_estabilitat": metrica_estabilitat,
             "estabilitat_consum": estabilitat_consum,
         })
 
@@ -1996,6 +2011,52 @@ def construir_estacionalitat_df(historic_consum_df):
         ]
     ).reset_index(drop=True)
 
+    # Baseline anual: només utilitzem mesos amb cobertura >= 75%.
+    # Cada any queda normalitzat respecte del seu propi nivell de consum.
+    mensual["mes_valid_index"] = mensual["cobertura"] >= 0.75
+
+    base_anual = (
+        mensual[mensual["mes_valid_index"]]
+        .groupby(
+            ["companyia_normalitzada", "unitat", "any"],
+            as_index=False,
+        )
+        .agg(
+            consum_anual_observat=("consum_mes", "sum"),
+            dies_anuals_observats=("dies_coberts", "sum"),
+        )
+    )
+
+    base_anual["mitjana_anual_consum_dia"] = (
+        base_anual["consum_anual_observat"]
+        / base_anual["dies_anuals_observats"]
+    )
+
+    mensual = mensual.merge(
+        base_anual[
+            [
+                "companyia_normalitzada",
+                "unitat",
+                "any",
+                "mitjana_anual_consum_dia",
+            ]
+        ],
+        on=["companyia_normalitzada", "unitat", "any"],
+        how="left",
+    )
+
+    mensual["index_estacional_any"] = (
+        mensual["consum_dia"]
+        / mensual["mitjana_anual_consum_dia"]
+    ).where(
+        mensual["mes_valid_index"]
+        & mensual["mitjana_anual_consum_dia"].gt(0)
+    )
+
+    mensual["desviacio_anual_pct"] = (
+        mensual["index_estacional_any"] - 1
+    ) * 100
+
     # Resum estacional: compara el mateix mes entre diferents anys.
     estacional = (
         mensual
@@ -2019,6 +2080,10 @@ def construir_estacionalitat_df(historic_consum_df):
             desviacio_diaria=("consum_dia", "std"),
             minim_diari=("consum_dia", "min"),
             maxim_diari=("consum_dia", "max"),
+            observacions_index_valides=("index_estacional_any", "count"),
+            mitjana_index_estacional=("index_estacional_any", "mean"),
+            mediana_index_estacional=("index_estacional_any", "median"),
+            desviacio_index_estacional=("index_estacional_any", "std"),
         )
     )
 
