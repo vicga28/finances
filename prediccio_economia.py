@@ -352,3 +352,256 @@ def construir_historic_mensual_economia_df(
         "regularitzacions": regularitzacions,
         "exclosos": exclosos,
     }
+
+
+
+def auditar_integritat_economia(
+    factures_norm_df: pd.DataFrame,
+    economia_df: pd.DataFrame,
+    tolerancia_eur: float = 0.02,
+) -> dict[str, pd.DataFrame]:
+    """
+    Comprovacions estructurals abans de modelar la despesa.
+
+    Retorna:
+      - resum: comptadors generals de les comprovacions.
+      - duplicats_factures: mateix número de factura per companyia
+        associat a més d'un registre documental.
+      - duplicats_conceptes: més d'una fila del mateix concepte
+        per factura a economia_df.
+      - reconciliacio_agbar: suma dels sis conceptes d'Agbar
+        comparada amb l'import_total de la factura.
+
+    No modifica cap DataFrame d'entrada. La conciliació només es
+    considera verificable quan els sis conceptes i import_total
+    estan disponibles.
+    """
+    if tolerancia_eur < 0:
+        raise ValueError("tolerancia_eur no pot ser negativa.")
+
+    factures = (
+        factures_norm_df.copy()
+        if factures_norm_df is not None
+        else pd.DataFrame()
+    )
+    economia = (
+        economia_df.copy()
+        if economia_df is not None
+        else pd.DataFrame()
+    )
+
+    columnes_agbar = [
+        "import_subministrament_aigua",
+        "import_canon_aigua",
+        "import_iva_aigua",
+        "import_clavegueram",
+        "import_residus",
+        "import_tmtr",
+    ]
+
+    # ------------------------------------------------------------
+    # 1. Unicitat documental per companyia i número de factura
+    # ------------------------------------------------------------
+
+    duplicats_factures = pd.DataFrame()
+
+    if not factures.empty:
+        companyia_col = (
+            "companyia_normalitzada"
+            if "companyia_normalitzada" in factures.columns
+            else "companyia"
+        )
+
+        for columna in [companyia_col, "numero_factura", "factura_id"]:
+            if columna not in factures.columns:
+                factures[columna] = pd.NA
+
+        claus_valides = (
+            factures[companyia_col].notna()
+            & factures["numero_factura"].notna()
+            & factures["numero_factura"].astype(str).str.strip().ne("")
+        )
+
+        claus = factures.loc[claus_valides].copy()
+        if not claus.empty:
+            per_clau = (
+                claus.groupby(
+                    [companyia_col, "numero_factura"],
+                    dropna=False,
+                    as_index=False,
+                )
+                .agg(
+                    registres=("factura_id", "size"),
+                    factura_ids=(
+                        "factura_id",
+                        lambda s: tuple(sorted(set(s.dropna().astype(str)))),
+                    ),
+                )
+            )
+            duplicats_factures = per_clau[
+                per_clau["registres"] > 1
+            ].reset_index(drop=True)
+
+    # ------------------------------------------------------------
+    # 2. Unicitat de cada concepte dins de cada factura
+    # ------------------------------------------------------------
+
+    duplicats_conceptes = pd.DataFrame()
+
+    if not economia.empty:
+        for columna in ["factura_id", "concepte"]:
+            if columna not in economia.columns:
+                economia[columna] = pd.NA
+
+        claus_valides = (
+            economia["factura_id"].notna()
+            & economia["concepte"].notna()
+        )
+
+        per_concepte = (
+            economia.loc[claus_valides]
+            .groupby(
+                ["factura_id", "concepte"],
+                as_index=False,
+                dropna=False,
+            )
+            .size()
+            .rename(columns={"size": "registres"})
+        )
+
+        duplicats_conceptes = per_concepte[
+            per_concepte["registres"] > 1
+        ].reset_index(drop=True)
+
+    # ------------------------------------------------------------
+    # 3. Conciliació dels imports d'Agbar
+    # ------------------------------------------------------------
+
+    reconciliacio_agbar = pd.DataFrame()
+
+    if not factures.empty:
+        companyia_col = (
+            "companyia_normalitzada"
+            if "companyia_normalitzada" in factures.columns
+            else "companyia"
+        )
+
+        if companyia_col in factures.columns:
+            agbar = factures[
+                factures[companyia_col]
+                .astype(str)
+                .str.strip()
+                .str.lower()
+                .str.contains("agbar|aigues|aigües", regex=True)
+            ].copy()
+
+            if not agbar.empty:
+                for columna in [
+                    "factura_id",
+                    "numero_factura",
+                    "import_total",
+                    *columnes_agbar,
+                ]:
+                    if columna not in agbar.columns:
+                        agbar[columna] = pd.NA
+
+                for columna in ["import_total", *columnes_agbar]:
+                    agbar[columna] = pd.to_numeric(
+                        agbar[columna],
+                        errors="coerce",
+                    )
+
+                agbar["conceptes_complets"] = (
+                    agbar[columnes_agbar].notna().all(axis=1)
+                )
+                agbar["suma_conceptes_eur"] = agbar[
+                    columnes_agbar
+                ].sum(axis=1, min_count=1)
+
+                agbar["diferencia_eur"] = (
+                    agbar["suma_conceptes_eur"]
+                    - agbar["import_total"]
+                )
+
+                agbar["conciliable"] = (
+                    agbar["conceptes_complets"]
+                    & agbar["import_total"].notna()
+                )
+
+                agbar["conciliacio_correcta"] = (
+                    agbar["conciliable"]
+                    & (agbar["diferencia_eur"].abs() <= tolerancia_eur)
+                )
+
+                agbar["estat_conciliacio"] = "incompleta"
+                agbar.loc[
+                    agbar["conciliable"]
+                    & agbar["conciliacio_correcta"],
+                    "estat_conciliacio",
+                ] = "correcta"
+                agbar.loc[
+                    agbar["conciliable"]
+                    & ~agbar["conciliacio_correcta"],
+                    "estat_conciliacio",
+                ] = "diferencia"
+
+                reconciliacio_agbar = agbar[
+                    [
+                        "factura_id",
+                        "numero_factura",
+                        "import_total",
+                        "suma_conceptes_eur",
+                        "diferencia_eur",
+                        "conceptes_complets",
+                        "conciliable",
+                        "conciliacio_correcta",
+                        "estat_conciliacio",
+                    ]
+                ].reset_index(drop=True)
+
+    # ------------------------------------------------------------
+    # 4. Resum
+    # ------------------------------------------------------------
+
+    n_factures = len(factures)
+    n_docs_amb_numero = (
+        factures["numero_factura"].notna().sum()
+        if "numero_factura" in factures.columns
+        else 0
+    )
+
+    n_agbar = len(reconciliacio_agbar)
+    n_agbar_conciliables = (
+        int(reconciliacio_agbar["conciliable"].sum())
+        if n_agbar
+        else 0
+    )
+    n_agbar_correctes = (
+        int(reconciliacio_agbar["conciliacio_correcta"].sum())
+        if n_agbar
+        else 0
+    )
+
+    resum = pd.DataFrame([{
+        "factures_normalitzades": int(n_factures),
+        "factures_amb_numero": int(n_docs_amb_numero),
+        "claus_factura_duplicades": int(len(duplicats_factures)),
+        "parelles_factura_concepte_duplicades": int(len(duplicats_conceptes)),
+        "factures_agbar_revisades": int(n_agbar),
+        "factures_agbar_conciliables": n_agbar_conciliables,
+        "factures_agbar_conciliades": n_agbar_correctes,
+        "factures_agbar_amb_diferencia": (
+            n_agbar_conciliables - n_agbar_correctes
+        ),
+        "factures_agbar_incompletes": (
+            n_agbar - n_agbar_conciliables
+        ),
+        "tolerancia_eur": float(tolerancia_eur),
+    }])
+
+    return {
+        "resum": resum,
+        "duplicats_factures": duplicats_factures,
+        "duplicats_conceptes": duplicats_conceptes,
+        "reconciliacio_agbar": reconciliacio_agbar,
+    }
