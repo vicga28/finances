@@ -103,3 +103,19 @@ def test_exclou_duplicats_i_periodes_no_ocupacio():
 
     assert resultat["detall_mensual"].empty
     assert len(resultat["exclosos"]) == 2
+
+
+def test_detecta_solapament_encara_que_la_cobertura_no_superi_un():
+    economia = pd.DataFrame([
+        _fila("F1", "2023-08-01", "2023-08-16", 15.0),
+        _fila("F2", "2023-08-10", "2023-08-20", 10.0),
+    ])
+
+    mensual = construir_historic_mensual_economia_df(
+        economia
+    )["mensual"]
+
+    assert len(mensual) == 1
+    assert mensual.iloc[0]["cobertura"] == 19 / 31
+    assert bool(mensual.iloc[0]["solapament"])
+    assert not bool(mensual.iloc[0]["mes_apte_model"])
