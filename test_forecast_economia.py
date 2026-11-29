@@ -155,7 +155,78 @@ if "Agbar" in factures["companyia_normalitzada"].dropna().unique():
 else:
     st.info("No hi ha factures d'Agbar.")
 
-st.subheader("5. Descàrregues")
+st.subheader("5. Registres utilitzables després de l'ocupació")
+if not economia.empty:
+    economia_model = economia.copy()
+
+    if "duplicat_exclos" in economia_model.columns:
+        economia_model["duplicat_exclos"] = (
+            economia_model["duplicat_exclos"]
+            .fillna(False)
+            .astype(bool)
+        )
+        duplicats = int(economia_model["duplicat_exclos"].sum())
+        economia_model = economia_model[
+            ~economia_model["duplicat_exclos"]
+        ].copy()
+    else:
+        duplicats = 0
+
+    if "fase_ocupacio" in economia_model.columns:
+        anteriors_transicio = int(
+            economia_model["fase_ocupacio"].ne("ocupacio").sum()
+        )
+        economia_model = economia_model[
+            economia_model["fase_ocupacio"].eq("ocupacio")
+        ].copy()
+    else:
+        anteriors_transicio = 0
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Registres econòmics totals", len(economia))
+    c2.metric("Registres duplicats exclosos", duplicats)
+    c3.metric("Registres abans / transició", anteriors_transicio)
+
+    st.caption(
+        "Aquesta vista exclou duplicats i períodes anteriors o de transició. "
+        "Les regularitzacions es mantenen identificades separadament: no "
+        "s'han de barrejar amb les factures ordinàries en el model de consum."
+    )
+
+    resum_model = (
+        economia_model.groupby(
+            ["companyia", "concepte", "tipus_factura"],
+            dropna=False,
+            as_index=False,
+        )
+        .agg(
+            registres=("import_eur", "count"),
+            import_total_eur=("import_eur", "sum"),
+            import_mitja_eur=("import_eur", "mean"),
+            primer_periode=("data_inici", "min"),
+            ultim_periode=("data_fi", "max"),
+        )
+        .sort_values(["companyia", "concepte", "tipus_factura"])
+    )
+    st.dataframe(
+        resum_model.round(3),
+        hide_index=True,
+        use_container_width=True,
+    )
+
+    if "tipus_factura" in economia_model.columns:
+        no_identificades = economia_model[
+            economia_model["tipus_factura"].eq("no_identificada")
+        ]
+        if not no_identificades.empty:
+            st.warning(
+                f"Hi ha {len(no_identificades)} registres econòmics "
+                "d'ocupació sense tipus de factura identificat. "
+                "Cal classificar-los abans de separar ordinàries i "
+                "regularitzacions amb garanties."
+            )
+
+st.subheader("6. Descàrregues")
 st.download_button(
     "Descarregar economia_df",
     economia.to_csv(index=False).encode("utf-8-sig"),
