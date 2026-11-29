@@ -560,6 +560,36 @@ def classify_invoice_type(numero_factura=None):
     return "no_identificada"
 
 
+
+def classify_invoice_type_from_text(text: str) -> str:
+    """
+    Classifica factures d'Agbar i Endesa a partir d'indicis explícits.
+
+    Si no hi ha cap indici de regularització, considera que és una
+    factura ordinària. El tipus de lectura es tracta separadament.
+    """
+    flat = compact_text(text)
+
+    indicis_regularitzacio = (
+        r"\besta\s+factura\s+regulariza\b",
+        r"\bregularizaci[oó]n\b",
+        r"\bregularitzaci[oó]\b",
+        r"\bfactura\s+rectificativa\b",
+        r"\bnota\s+de\s+abono\b",
+        r"\bfactura\s+de\s+abono\b",
+        r"\babono\s+por\s+regularizaci[oó]n\b",
+        r"\bajuste\s+de\s+periodos?\s+anteriores\b",
+    )
+
+    if any(
+        re.search(pattern, flat, re.IGNORECASE)
+        for pattern in indicis_regularitzacio
+    ):
+        return "regularitzacio"
+
+    return "ordinaria"
+
+
 def classify_consumption(record: dict) -> dict:
     """
     Classifica el consum facturat segons el tipus de lectura actual.
@@ -934,19 +964,7 @@ def parse_endesa_legacy(text: str, metadata: dict) -> dict:
     # REGULARITZACIÓ
     # --------------------------------------------------
 
-    es_regularitzacio = bool(
-        re.search(
-            r"ESTA\s+FACTURA\s+REGULARIZA\s+SU\s+LECTURA\s+ANTERIOR",
-            flat,
-            re.IGNORECASE,
-        )
-    )
-
-    record["tipus_factura"] = (
-        "regularitzacio"
-        if es_regularitzacio
-        else "ordinaria"
-    )
+    record["tipus_factura"] = classify_invoice_type_from_text(flat)
 
     # --------------------------------------------------
     # QUALITAT DE LES DADES HORÀRIES
@@ -1172,6 +1190,7 @@ def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
     record = base_record(metadata)
 
     flat = compact_text(text)
+    record["tipus_factura"] = classify_invoice_type_from_text(flat)
 
 
 
@@ -1588,6 +1607,7 @@ def parse_endesa_tariff_consumption(text: str) -> dict:
 def parse_endesa(text: str, metadata: dict) -> dict:
     record = base_record(metadata)
     flat = compact_text(text)
+    record["tipus_factura"] = classify_invoice_type_from_text(flat)
 
     record["numero_factura"] = parse_invoice_number(flat)
     record["data_emissio"] = first_date(
