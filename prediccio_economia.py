@@ -607,6 +607,127 @@ def auditar_integritat_economia(
     }
 
 
+
+# ================================================================
+# 1B. BASE MENSUAL PER COMPONENTS D'AGBAR
+# ================================================================
+
+CONCEPTES_AGBAR_MODEL = [
+    "import_subministrament_aigua",
+    "import_canon_aigua",
+    "import_iva_aigua",
+    "import_clavegueram",
+    "import_residus",
+    "import_tmtr",
+]
+
+
+def construir_base_components_agbar(
+    factures_norm_df: pd.DataFrame,
+    cobertura_minima: float = 0.90,
+    tolerancia_eur: float = 0.02,
+) -> dict[str, pd.DataFrame]:
+    """
+    Construeix històric mensual dels sis conceptes d'Agbar.
+
+    Només imputa 0 € al clavegueram quan aquest és l'únic concepte
+    absent i la suma dels altres cinc conceptes concilia amb import_total.
+    La resta de dades incompletes no s'imputen.
+    """
+    columnes_diag = [
+        "factura_id", "numero_factura", "import_total",
+        "conceptes_absents", "suma_disponible_eur",
+        "diferencia_eur", "tractament",
+    ]
+    if factures_norm_df is None or factures_norm_df.empty:
+        buit = pd.DataFrame()
+        return {"mensual": buit, "detall_mensual": buit,
+                "diagnostic": pd.DataFrame(columns=columnes_diag),
+                "exclosos": buit}
+
+    df = factures_norm_df.copy()
+    companyia_col = (
+        "companyia_normalitzada"
+        if "companyia_normalitzada" in df.columns else "companyia"
+    )
+    if companyia_col not in df.columns:
+        raise ValueError("Falta la columna de companyia.")
+    agbar = df[
+        df[companyia_col].astype(str).str.strip().str.lower()
+        .str.contains("agbar|aigues|aigües", regex=True)
+    ].copy()
+
+    registres = []
+    diagnostic = []
+    for _, row in agbar.iterrows():
+        valors = {
+            c: pd.to_numeric(pd.Series([row.get(c)]), errors="coerce").iloc[0]
+            for c in CONCEPTES_AGBAR_MODEL
+        }
+        total = pd.to_numeric(
+            pd.Series([row.get("import_total")]), errors="coerce"
+        ).iloc[0]
+        absents = [c for c, v in valors.items() if pd.isna(v)]
+        suma = sum(v for v in valors.values() if pd.notna(v))
+        diferencia = suma - total if pd.notna(total) else float("nan")
+        tractament = "completa"
+        if absents == ["import_clavegueram"] and pd.notna(total) and abs(diferencia) <= tolerancia_eur:
+            valors["import_clavegueram"] = 0.0
+            tractament = "clavegueram_zero_conciliat"
+        elif absents:
+            tractament = "incompleta_exclosa"
+        elif pd.isna(total) or abs(diferencia) > tolerancia_eur:
+            tractament = "no_concilia_exclosa"
+
+        diagnostic.append({
+            "factura_id": row.get("factura_id"),
+            "numero_factura": row.get("numero_factura"),
+            "import_total": total,
+            "conceptes_absents": ", ".join(absents),
+            "suma_disponible_eur": suma,
+            "diferencia_eur": diferencia,
+            "tractament": tractament,
+        })
+        if tractament not in {"completa", "clavegueram_zero_conciliat"}:
+            continue
+
+        base = {
+            "factura_id": row.get("factura_id"),
+            "companyia": "Agbar",
+            "numero_factura": row.get("numero_factura"),
+            "data_inici": row.get("data_inici"),
+            "data_fi": row.get("data_fi"),
+            "data_emissio": row.get("data_emissio"),
+            "data_carrec": row.get("data_carrec"),
+            "fase_ocupacio": row.get("fase_ocupacio"),
+            "tipus_factura": row.get("tipus_factura_normalitzat", row.get("tipus_factura")),
+            "duplicat_exclos": row.get("duplicat_exclos", False),
+        }
+        for concepte, valor in valors.items():
+            registres.append({
+                **base, "concepte": concepte, "import_eur": float(valor)
+            })
+
+    economia_components = pd.DataFrame(registres)
+    if economia_components.empty:
+        historic = {
+            "mensual": pd.DataFrame(columns=COLUMNES_MENSUALS),
+            "detall_mensual": pd.DataFrame(columns=COLUMNES_DETALL),
+            "regularitzacions": pd.DataFrame(columns=COLUMNES_REGULARITZACIONS),
+            "exclosos": pd.DataFrame(columns=COLUMNES_EXCLUSIONS),
+        }
+    else:
+        historic = construir_historic_mensual_economia_df(
+            economia_components, cobertura_minima=cobertura_minima
+        )
+    return {
+        "mensual": historic["mensual"],
+        "detall_mensual": historic["detall_mensual"],
+        "diagnostic": pd.DataFrame(diagnostic, columns=columnes_diag),
+        "exclosos": historic["exclosos"],
+    }
+
+
 # ================================================================
 # 2. PREDICCIÓ DE L'IMPORT TOTAL DE FACTURA
 # ================================================================
