@@ -279,36 +279,63 @@ def construir_historic_mensual_economia_df(
     detall_df = pd.DataFrame(detall, columns=COLUMNES_DETALL)
 
     if not detall_df.empty:
-        mensual = (
-            detall_df.groupby(
-                ["companyia", "concepte", "mes"],
-                as_index=False,
-                dropna=False,
+        agregats = []
+
+        for (companyia, concepte, mes), grup in detall_df.groupby(
+            ["companyia", "concepte", "mes"],
+            dropna=False,
+            sort=True,
+        ):
+            dies_calendari = mes.days_in_month
+            ocupacio_dies = [0] * dies_calendari
+
+            for _, tram in grup.iterrows():
+                inici_tram = max(
+                    pd.Timestamp(tram["data_inici"]).normalize(),
+                    mes,
+                )
+                fi_tram = min(
+                    pd.Timestamp(tram["data_fi"]).normalize(),
+                    mes + pd.offsets.MonthBegin(1),
+                )
+                for dia in pd.date_range(
+                    inici_tram,
+                    fi_tram - pd.Timedelta(days=1),
+                    freq="D",
+                ):
+                    ocupacio_dies[dia.day - 1] += 1
+
+            dies_coberts = sum(valor > 0 for valor in ocupacio_dies)
+            solapament = any(valor > 1 for valor in ocupacio_dies)
+            sense_data = int(grup["data_emissio"].isna().sum())
+            data_disponible = (
+                grup["data_emissio"].max()
+                if sense_data == 0 else pd.NaT
             )
-            .agg(
-                dies_coberts=("dies_mes_facturats", "sum"),
-                factures_contribuents=("factura_id", "nunique"),
-                import_ordinari_eur=("import_ordinari_mes_eur", "sum"),
-                data_disponible=(
-                    "data_emissio",
-                    lambda s: s.max() if s.notna().all() else pd.NaT,
+
+            agregats.append({
+                "companyia": companyia,
+                "concepte": concepte,
+                "mes": mes,
+                "dies_calendari": dies_calendari,
+                "dies_coberts": dies_coberts,
+                "cobertura": dies_coberts / dies_calendari,
+                "factures_contribuents": grup["factura_id"].nunique(),
+                "factures_sense_data_emissio": sense_data,
+                "import_ordinari_eur": grup[
+                    "import_ordinari_mes_eur"
+                ].sum(),
+                "data_disponible": data_disponible,
+                "solapament": solapament,
+                "mes_apte_model": (
+                    dies_coberts / dies_calendari >= cobertura_minima
+                    and not solapament
+                    and sense_data == 0
                 ),
-                factures_sense_data_emissio=(
-                    "data_emissio", lambda s: int(s.isna().sum())
-                ),
-            )
-        )
-        mensual["dies_calendari"] = mensual["mes"].dt.days_in_month
-        mensual["cobertura"] = (
-            mensual["dies_coberts"] / mensual["dies_calendari"]
-        )
-        mensual["solapament"] = mensual["cobertura"] > 1.000001
-        mensual["mes_apte_model"] = (
-            mensual["cobertura"].ge(cobertura_minima)
-            & mensual["cobertura"].le(1.000001)
-            & mensual["factures_sense_data_emissio"].eq(0)
-        )
-        mensual = mensual[COLUMNES_MENSUALS].sort_values(
+            })
+
+        mensual = pd.DataFrame(agregats, columns=COLUMNES_MENSUALS)
+        mensual = mensual.sort_values(
             ["companyia", "concepte", "mes"]
         ).reset_index(drop=True)
     else:
