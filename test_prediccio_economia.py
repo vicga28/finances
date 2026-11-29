@@ -332,3 +332,60 @@ def test_backtesting_no_compara_mes_objectiu_no_apt():
         & detall["mes"].eq(pd.Timestamp("2024-04-01"))
     ).any()
 
+def test_components_agbar_zero_clavegueram_només_si_concilia():
+    from prediccio_economia import construir_base_components_agbar
+
+    base = {
+        "factura_id": "A1",
+        "companyia_normalitzada": "Agbar",
+        "numero_factura": "1001",
+        "data_inici": "2024-01-01",
+        "data_fi": "2024-02-01",
+        "data_emissio": "2024-02-05",
+        "data_carrec": None,
+        "fase_ocupacio": "ocupacio",
+        "tipus_factura_normalitzat": "ordinaria",
+        "duplicat_exclos": False,
+        "import_total": 30.0,
+        "import_subministrament_aigua": 10.0,
+        "import_canon_aigua": 5.0,
+        "import_iva_aigua": 2.0,
+        "import_clavegueram": None,
+        "import_residus": 8.0,
+        "import_tmtr": 5.0,
+    }
+    resultat = construir_base_components_agbar(pd.DataFrame([base]))
+    diag = resultat["diagnostic"].iloc[0]
+    assert diag["tractament"] == "clavegueram_zero_conciliat"
+    assert resultat["mensual"]["concepte"].nunique() == 6
+    clavegueram = resultat["mensual"].loc[
+        resultat["mensual"]["concepte"].eq("import_clavegueram")
+    ]
+    assert clavegueram["import_ordinari_eur"].iloc[0] == 0.0
+
+
+def test_components_agbar_no_imputa_altres_conceptes_absents():
+    from prediccio_economia import construir_base_components_agbar
+
+    factura = {
+        "factura_id": "A2",
+        "companyia_normalitzada": "Agbar",
+        "numero_factura": "1002",
+        "data_inici": "2024-01-01",
+        "data_fi": "2024-02-01",
+        "data_emissio": "2024-02-05",
+        "fase_ocupacio": "ocupacio",
+        "tipus_factura_normalitzat": "ordinaria",
+        "duplicat_exclos": False,
+        "import_total": 30.0,
+        "import_subministrament_aigua": 10.0,
+        "import_canon_aigua": None,
+        "import_iva_aigua": 2.0,
+        "import_clavegueram": 5.0,
+        "import_residus": 8.0,
+        "import_tmtr": 5.0,
+    }
+    resultat = construir_base_components_agbar(pd.DataFrame([factura]))
+    assert resultat["diagnostic"].iloc[0]["tractament"] == "incompleta_exclosa"
+    assert resultat["mensual"].empty
+
