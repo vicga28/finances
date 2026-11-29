@@ -193,3 +193,118 @@ def test_auditoria_integritat_marca_diferencia_agbar():
     assert resultat["reconciliacio_agbar"].iloc[0][
         "diferencia_eur"
     ] == -1.0
+
+
+def _factura_import(
+    factura_id,
+    inici,
+    fi,
+    emissio,
+    import_total,
+    tipus="ordinaria",
+    duplicat=False,
+):
+    return {
+        "factura_id": factura_id,
+        "companyia_normalitzada": "Endesa",
+        "numero_factura": factura_id,
+        "data_inici": inici,
+        "data_fi": fi,
+        "data_emissio": emissio,
+        "data_carrec": None,
+        "fase_ocupacio": "ocupacio",
+        "tipus_factura_normalitzat": tipus,
+        "duplicat_exclos": duplicat,
+        "import_total": import_total,
+    }
+
+
+def test_base_prediccio_imports_exclou_regularitzacions_i_duplicats():
+    from prediccio_economia import construir_base_prediccio_imports
+
+    factures = pd.DataFrame([
+        _factura_import(
+            "F1", "2023-08-01", "2023-09-01",
+            "2023-09-05", 30.0,
+        ),
+        _factura_import(
+            "F2", "2023-09-01", "2023-10-01",
+            "2023-10-05", 32.0,
+        ),
+        _factura_import(
+            "R1", "2023-10-01", "2023-11-01",
+            "2023-11-05", -5.0, tipus="regularitzacio",
+        ),
+        _factura_import(
+            "D1", "2023-10-01", "2023-11-01",
+            "2023-11-05", 32.0, duplicat=True,
+        ),
+    ])
+
+    base = construir_base_prediccio_imports(factures)
+
+    assert set(base["mes"]) == {
+        pd.Timestamp("2023-08-01"),
+        pd.Timestamp("2023-09-01"),
+    }
+    assert base["import_observat_eur"].sum() == 62.0
+    assert base["mes_apte"].all()
+
+
+def test_prediccio_imports_no_utilitza_mesos_no_disponibles():
+    from prediccio_economia import (
+        construir_base_prediccio_imports,
+        preveure_import_mensual,
+    )
+
+    factures = pd.DataFrame([
+        _factura_import(
+            "F1", "2023-08-01", "2023-09-01",
+            "2023-09-05", 10.0,
+        ),
+        _factura_import(
+            "F2", "2023-09-01", "2023-10-01",
+            "2023-10-05", 20.0,
+        ),
+        _factura_import(
+            "F3", "2023-10-01", "2023-11-01",
+            "2023-11-05", 30.0,
+        ),
+    ])
+
+    base = construir_base_prediccio_imports(factures)
+    pred = preveure_import_mensual(
+        base,
+        "2023-11-01",
+        data_origen="2023-11-01",
+    )
+
+    assert len(pred) == 1
+    # El mes d'octubre no estava disponible l'1 de novembre.
+    assert pred.iloc[0]["observacions_entrenament"] == 2
+    assert pd.isna(pred.iloc[0]["prediccio_recent_eur"])
+
+
+def test_backtesting_imports_retorn_no_buit_amb_quatre_mesos():
+    from prediccio_economia import (
+        construir_base_prediccio_imports,
+        executar_backtesting_imports,
+    )
+
+    factures = pd.DataFrame([
+        _factura_import(
+            f"F{i}", f"2023-{i:02d}-01",
+            f"2023-{i+1:02d}-01",
+            f"2023-{i+1:02d}-05", float(i * 10),
+        )
+        for i in range(1, 5)
+    ])
+
+    base = construir_base_prediccio_imports(factures)
+    detall, resum = executar_backtesting_imports(base)
+
+    assert not detall.empty
+    assert not resum.empty
+    assert set(resum["model"]).issubset({
+        "nivell_recent", "estacional_mateix_mes"
+    })
