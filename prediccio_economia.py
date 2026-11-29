@@ -669,9 +669,13 @@ def _preveure_import_des_de_historic(
     """Calcula dues referències simples sense extrapolar tendències."""
     historic = historic.sort_values("mes").copy()
     recents = historic.tail(3)
+    mesos_recents_consecutius = (
+        len(recents) == 3
+        and recents["mes"].dt.to_period("M").diff().dropna().eq(1).all()
+    )
     prediccio_recent = (
         float(recents["import_observat_eur"].median())
-        if len(recents) >= 3 else float("nan")
+        if mesos_recents_consecutius else float("nan")
     )
 
     mateix_mes = historic[
