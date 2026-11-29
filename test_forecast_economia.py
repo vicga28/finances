@@ -7,7 +7,10 @@ import streamlit as st
 
 from invoice_reader import process_invoice_files
 from normalitzacio import construir_taules_normalitzades
-from prediccio_economia import construir_historic_mensual_economia_df
+from prediccio_economia import (
+    construir_historic_mensual_economia_df,
+    auditar_integritat_economia,
+)
 
 st.set_page_config(page_title="Auditoria econòmica", layout="wide")
 st.title("Auditoria econòmica de factures")
@@ -318,7 +321,141 @@ if not economia_exclosos.empty:
             use_container_width=True,
         )
 
-st.subheader("7. Descàrregues")
+st.subheader("7. Auditoria d'integritat econòmica")
+
+resultat_integritat = auditar_integritat_economia(
+    factures,
+    economia,
+    tolerancia_eur=0.02,
+)
+
+resum_integritat = resultat_integritat["resum"]
+if not resum_integritat.empty:
+    fila_integritat = resum_integritat.iloc[0]
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric(
+        "Claus de factura repetides",
+        int(fila_integritat["claus_factura_duplicades"]),
+    )
+    c2.metric(
+        "Conceptes repetits per factura",
+        int(fila_integritat["parelles_factura_concepte_duplicades"]),
+    )
+    c3.metric(
+        "Agbar conciliades",
+        f'{int(fila_integritat["factures_agbar_conciliades"])} / '
+        f'{int(fila_integritat["factures_agbar_conciliables"])}',
+    )
+    c4.metric(
+        "Agbar amb diferències",
+        int(fila_integritat["factures_agbar_amb_diferencia"]),
+    )
+    st.dataframe(resum_integritat, hide_index=True, use_container_width=True)
+
+with st.expander("Claus de factura repetides"):
+    st.dataframe(
+        resultat_integritat["duplicats_factures"],
+        hide_index=True,
+        use_container_width=True,
+    )
+
+with st.expander("Conceptes econòmics repetits dins d'una factura"):
+    st.dataframe(
+        resultat_integritat["duplicats_conceptes"],
+        hide_index=True,
+        use_container_width=True,
+    )
+
+with st.expander("Conciliació dels imports d'Agbar"):
+    st.caption(
+        "La conciliació només és concloent quan tots sis conceptes "
+        "desglossats i l'import total estan disponibles. Tolerància: 0,02 €."
+    )
+    st.dataframe(
+        resultat_integritat["reconciliacio_agbar"].round(3),
+        hide_index=True,
+        use_container_width=True,
+    )
+
+# Comprovem que la distribució mensual conserva l'import de cada
+# factura/concepte ordinari vàlid, sense extrapolacions ni pèrdues.
+if not economia.empty and not economia_detall_mensual.empty:
+    base_conservacio = economia.copy()
+    base_conservacio["data_inici"] = pd.to_datetime(
+        base_conservacio["data_inici"], errors="coerce"
+    )
+    base_conservacio["data_fi"] = pd.to_datetime(
+        base_conservacio["data_fi"], errors="coerce"
+    )
+    base_conservacio["import_eur"] = pd.to_numeric(
+        base_conservacio["import_eur"], errors="coerce"
+    )
+    base_conservacio["duplicat_exclos"] = (
+        base_conservacio["duplicat_exclos"]
+        .fillna(False)
+        .astype(bool)
+    )
+    base_conservacio = base_conservacio[
+        base_conservacio["tipus_factura"].eq("ordinaria")
+        & base_conservacio["fase_ocupacio"].eq("ocupacio")
+        & ~base_conservacio["duplicat_exclos"]
+        & base_conservacio["import_eur"].notna()
+        & base_conservacio["data_inici"].notna()
+        & base_conservacio["data_fi"].notna()
+        & (base_conservacio["data_fi"] > base_conservacio["data_inici"])
+    ].copy()
+
+    totals_origen = (
+        base_conservacio.groupby(
+            ["factura_id", "concepte"], as_index=False, dropna=False
+        )
+        .agg(import_origen_eur=("import_eur", "sum"))
+    )
+    totals_distribuits = (
+        economia_detall_mensual.groupby(
+            ["factura_id", "concepte"], as_index=False, dropna=False
+        )
+        .agg(import_distribuit_eur=("import_ordinari_mes_eur", "sum"))
+    )
+    conservacio = totals_origen.merge(
+        totals_distribuits,
+        on=["factura_id", "concepte"],
+        how="left",
+    )
+    conservacio["import_distribuit_eur"] = (
+        conservacio["import_distribuit_eur"].fillna(0)
+    )
+    conservacio["diferencia_eur"] = (
+        conservacio["import_distribuit_eur"]
+        - conservacio["import_origen_eur"]
+    )
+    conservacio["conserva_import"] = (
+        conservacio["diferencia_eur"].abs() <= 0.02
+    )
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Imports origen comprovats", len(conservacio))
+    c2.metric(
+        "Imports conservats",
+        int(conservacio["conserva_import"].sum()),
+    )
+    c3.metric(
+        "Diferències de distribució",
+        int((~conservacio["conserva_import"]).sum()),
+    )
+    with st.expander("Detall de conservació dels imports mensuals"):
+        st.dataframe(
+            conservacio.round(4),
+            hide_index=True,
+            use_container_width=True,
+        )
+else:
+    st.info(
+        "No hi ha prou detall mensual per executar la comprovació "
+        "de conservació d'imports."
+    )
+
+st.subheader("8. Descàrregues")
 st.download_button(
     "Descarregar històric econòmic mensual",
     economia_mensual.to_csv(index=False).encode("utf-8-sig"),
