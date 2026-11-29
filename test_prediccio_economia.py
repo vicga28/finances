@@ -119,3 +119,77 @@ def test_detecta_solapament_encara_que_la_cobertura_no_superi_un():
     assert mensual.iloc[0]["cobertura"] == 19 / 31
     assert bool(mensual.iloc[0]["solapament"])
     assert not bool(mensual.iloc[0]["mes_apte_model"])
+
+
+
+def test_auditoria_integritat_detecta_duplicats_i_concilia_agbar():
+    from prediccio_economia import auditar_integritat_economia
+
+    factures = pd.DataFrame([
+        {
+            "factura_id": "A1",
+            "companyia_normalitzada": "Agbar",
+            "numero_factura": "1001",
+            "import_total": 20.00,
+            "import_subministrament_aigua": 5.00,
+            "import_canon_aigua": 3.00,
+            "import_iva_aigua": 1.00,
+            "import_clavegueram": 2.00,
+            "import_residus": 6.00,
+            "import_tmtr": 3.00,
+        },
+        {
+            "factura_id": "A1-copia",
+            "companyia_normalitzada": "Agbar",
+            "numero_factura": "1001",
+            "import_total": 20.00,
+            "import_subministrament_aigua": 5.00,
+            "import_canon_aigua": 3.00,
+            "import_iva_aigua": 1.00,
+            "import_clavegueram": 2.00,
+            "import_residus": 6.00,
+            "import_tmtr": 3.00,
+        },
+    ])
+
+    economia = pd.DataFrame([
+        {"factura_id": "A1", "concepte": "import_subministrament_aigua"},
+        {"factura_id": "A1", "concepte": "import_subministrament_aigua"},
+    ])
+
+    resultat = auditar_integritat_economia(factures, economia)
+
+    assert len(resultat["duplicats_factures"]) == 1
+    assert len(resultat["duplicats_conceptes"]) == 1
+    assert resultat["reconciliacio_agbar"].iloc[0][
+        "estat_conciliacio"
+    ] == "correcta"
+
+
+def test_auditoria_integritat_marca_diferencia_agbar():
+    from prediccio_economia import auditar_integritat_economia
+
+    factura = {
+        "factura_id": "A2",
+        "companyia_normalitzada": "Agbar",
+        "numero_factura": "1002",
+        "import_total": 20.00,
+        "import_subministrament_aigua": 5.00,
+        "import_canon_aigua": 3.00,
+        "import_iva_aigua": 1.00,
+        "import_clavegueram": 2.00,
+        "import_residus": 6.00,
+        "import_tmtr": 2.00,
+    }
+
+    resultat = auditar_integritat_economia(
+        pd.DataFrame([factura]),
+        pd.DataFrame(),
+    )
+
+    assert resultat["reconciliacio_agbar"].iloc[0][
+        "estat_conciliacio"
+    ] == "diferencia"
+    assert resultat["reconciliacio_agbar"].iloc[0][
+        "diferencia_eur"
+    ] == -1.0
