@@ -297,7 +297,7 @@ def test_backtesting_imports_retorn_no_buit_amb_quatre_mesos():
             f"2023-{i+1:02d}-01",
             f"2023-{i+1:02d}-05", float(i * 10),
         )
-        for i in range(1, 5)
+        for i in range(1, 6)
     ])
 
     base = construir_base_prediccio_imports(factures)
