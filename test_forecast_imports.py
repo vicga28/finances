@@ -151,7 +151,7 @@ else:
         st.dataframe(
             mensual_comp.groupby("concepte", as_index=False).agg(
                 mesos=("mes", "nunique"),
-                mesos_aptes=("mes_apte", "sum"),
+                mesos_aptes=("mes_apte_model", "sum"),
                 primer_mes=("mes", "min"),
                 ultim_mes=("mes", "max"),
             ),
