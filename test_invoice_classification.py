@@ -1,14 +1,14 @@
 from invoice_reader import classify_invoice_type, classify_invoice_type_from_text
 
 
-def test_factura_sense_indicis_es_ordinaria():
+def test_factura_sense_indicis_queda_no_identificada():
     text = "Factura de subministrament. Import factura: 42,50 EUR."
-    assert classify_invoice_type_from_text(text) == "ordinaria"
+    assert classify_invoice_type_from_text(text) == "no_identificada"
 
 
 def test_lectura_estimada_no_implica_regularitzacio():
     text = "Lectura estimada del comptador. Total factura: 35,20 EUR."
-    assert classify_invoice_type_from_text(text) == "ordinaria"
+    assert classify_invoice_type_from_text(text) == "no_identificada"
 
 
 def test_detecta_regularitzacio_endesa_plantilla_antiga():
