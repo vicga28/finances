@@ -605,3 +605,272 @@ def auditar_integritat_economia(
         "duplicats_conceptes": duplicats_conceptes,
         "reconciliacio_agbar": reconciliacio_agbar,
     }
+
+
+# ================================================================
+# 2. PREDICCIÓ DE L'IMPORT TOTAL DE FACTURA
+# ================================================================
+
+def construir_base_prediccio_imports(
+    factures_norm_df: pd.DataFrame,
+    cobertura_minima: float = 0.90,
+) -> pd.DataFrame:
+    """
+    Construeix una sèrie mensual d'import total per companyia.
+
+    A diferència de economia_df, que desglossa Agbar per conceptes,
+    aquesta base utilitza import_total per a totes les companyies.
+    Això permet comparar una primera predicció homogènia de l'import
+    total de factura abans d'afegir models per components.
+    """
+    if factures_norm_df is None or factures_norm_df.empty:
+        return pd.DataFrame()
+
+    columnes = [
+        "factura_id", "companyia", "numero_factura",
+        "data_inici", "data_fi", "data_emissio", "data_carrec",
+        "fase_ocupacio", "tipus_factura", "duplicat_exclos",
+        "import_eur",
+    ]
+    df = factures_norm_df.copy()
+
+    if "companyia_normalitzada" in df.columns:
+        df["companyia"] = df["companyia_normalitzada"]
+    elif "companyia" not in df.columns:
+        raise ValueError("Falta companyia_normalitzada o companyia.")
+
+    if "tipus_factura_normalitzat" in df.columns:
+        df["tipus_factura"] = df["tipus_factura_normalitzat"]
+    elif "tipus_factura" not in df.columns:
+        df["tipus_factura"] = "no_identificada"
+
+    if "import_total" not in df.columns:
+        raise ValueError("Falta la columna import_total.")
+
+    df["import_eur"] = pd.to_numeric(df["import_total"], errors="coerce")
+    for columna in columnes:
+        if columna not in df.columns:
+            df[columna] = pd.NA
+
+    df["concepte"] = "import_total"
+    return construir_historic_mensual_economia_df(
+        df[columnes + ["concepte"]],
+        cobertura_minima=cobertura_minima,
+    )["mensual"].rename(columns={
+        "import_ordinari_eur": "import_observat_eur",
+        "mes_apte_model": "mes_apte",
+    })
+
+
+def _preveure_import_des_de_historic(
+    historic: pd.DataFrame,
+    mes_objectiu: pd.Timestamp,
+) -> dict:
+    """Calcula dues referències simples sense extrapolar tendències."""
+    historic = historic.sort_values("mes").copy()
+    recents = historic.tail(3)
+    prediccio_recent = (
+        float(recents["import_observat_eur"].median())
+        if len(recents) >= 3 else float("nan")
+    )
+
+    mateix_mes = historic[
+        historic["mes"].dt.month.eq(mes_objectiu.month)
+    ]
+    prediccio_estacional = (
+        float(mateix_mes["import_observat_eur"].median())
+        if len(mateix_mes) >= 3 else float("nan")
+    )
+
+    return {
+        "prediccio_recent_eur": prediccio_recent,
+        "prediccio_estacional_eur": prediccio_estacional,
+        "observacions_entrenament": len(historic),
+        "observacions_mateix_mes": len(mateix_mes),
+        "mesos_recents_utilitzats": tuple(
+            recents["mes"].dt.strftime("%Y-%m").tolist()
+        ),
+        "ultim_mes_entrenament": (
+            historic["mes"].max() if not historic.empty else pd.NaT
+        ),
+        "ultima_data_disponible": (
+            historic["data_disponible"].max()
+            if not historic.empty else pd.NaT
+        ),
+    }
+
+
+def preveure_import_mensual(
+    base_prediccio_df: pd.DataFrame,
+    mes_objectiu,
+    data_origen=None,
+) -> pd.DataFrame:
+    """
+    Prediu l'import total per companyia per al mes objectiu.
+
+    Només utilitza mesos anteriors al mes objectiu que ja fossin
+    disponibles en la data_origen. Per defecte, l'origen és el primer
+    dia del mes objectiu.
+    """
+    if base_prediccio_df is None or base_prediccio_df.empty:
+        return pd.DataFrame()
+
+    target = pd.Timestamp(mes_objectiu).to_period("M").to_timestamp()
+    origen = (
+        pd.Timestamp(data_origen)
+        if data_origen is not None
+        else target
+    )
+
+    df = base_prediccio_df.copy()
+    df["mes"] = pd.to_datetime(df["mes"], errors="coerce")
+    df["data_disponible"] = pd.to_datetime(
+        df["data_disponible"], errors="coerce"
+    )
+    df["import_observat_eur"] = pd.to_numeric(
+        df["import_observat_eur"], errors="coerce"
+    )
+
+    resultats = []
+    for companyia, grup in df.groupby("companyia", dropna=False):
+        historic = grup[
+            grup["mes"].lt(target)
+            & grup["mes_apte"].fillna(False)
+            & grup["data_disponible"].notna()
+            & grup["data_disponible"].le(origen)
+            & grup["import_observat_eur"].notna()
+        ].copy()
+
+        resultats.append({
+            "companyia": companyia,
+            "mes_objectiu": target,
+            "data_origen": origen,
+            **_preveure_import_des_de_historic(historic, target),
+        })
+
+    return pd.DataFrame(resultats)
+
+
+def executar_backtesting_imports(
+    base_prediccio_df: pd.DataFrame,
+    data_inici=None,
+    data_fi=None,
+    cobertura_minima: float = 0.90,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Backtesting rolling-origin mensual.
+
+    Per a cada mes objectiu, el model només veu imports de mesos
+    anteriors que ja tenien data_disponible <= primer dia del target.
+    """
+    if base_prediccio_df is None or base_prediccio_df.empty:
+        return pd.DataFrame(), pd.DataFrame()
+
+    df = base_prediccio_df.copy()
+    df["mes"] = pd.to_datetime(df["mes"], errors="coerce")
+    df["import_observat_eur"] = pd.to_numeric(
+        df["import_observat_eur"], errors="coerce"
+    )
+
+    objectius = (
+        df[
+            df["mes_apte"].fillna(False)
+            & df["cobertura"].ge(cobertura_minima)
+            & df["import_observat_eur"].notna()
+        ]["mes"]
+        .dropna()
+        .drop_duplicates()
+        .sort_values()
+    )
+    if data_inici is not None:
+        inici = pd.Timestamp(data_inici).to_period("M").to_timestamp()
+        objectius = objectius[objectius.ge(inici)]
+    if data_fi is not None:
+        fi = pd.Timestamp(data_fi).to_period("M").to_timestamp()
+        objectius = objectius[objectius.le(fi)]
+
+    registres = []
+    for mes in objectius:
+        prediccions = preveure_import_mensual(
+            df, mes, data_origen=mes
+        )
+        reals = df.loc[
+            df["mes"].eq(mes),
+            ["companyia", "import_observat_eur"],
+        ]
+        if prediccions.empty or reals.empty:
+            continue
+
+        comparacio = prediccions.merge(
+            reals, on="companyia", how="inner"
+        )
+        for _, fila in comparacio.iterrows():
+            for model, columna in [
+                ("nivell_recent", "prediccio_recent_eur"),
+                ("estacional_mateix_mes", "prediccio_estacional_eur"),
+            ]:
+                estimat = fila[columna]
+                real = fila["import_observat_eur"]
+                valid = pd.notna(estimat) and pd.notna(real)
+                error = float(estimat - real) if valid else float("nan")
+                registres.append({
+                    "companyia": fila["companyia"],
+                    "mes": mes,
+                    "model": model,
+                    "import_real_eur": real,
+                    "import_predicte_eur": estimat,
+                    "error_eur": error,
+                    "error_absolut_eur": abs(error) if valid else float("nan"),
+                    "error_pct": (
+                        error / real * 100
+                        if valid and real != 0 else float("nan")
+                    ),
+                    "observacions_entrenament": fila[
+                        "observacions_entrenament"
+                    ],
+                    "ultima_data_disponible": fila[
+                        "ultima_data_disponible"
+                    ],
+                })
+
+    detall = pd.DataFrame(registres)
+    if detall.empty:
+        return detall, pd.DataFrame()
+
+    valid = detall.dropna(subset=["error_absolut_eur"]).copy()
+    if valid.empty:
+        return detall, pd.DataFrame()
+
+    resum = valid.groupby(
+        ["companyia", "model"], as_index=False
+    ).agg(
+        prediccions=("error_absolut_eur", "count"),
+        error_absolut_mitja_eur=("error_absolut_eur", "mean"),
+        error_absolut_mitja_pct=("error_pct", lambda s: s.abs().mean()),
+        biaix_eur=("error_eur", "mean"),
+        import_real_total_eur=("import_real_eur", "sum"),
+        error_absolut_total_eur=("error_absolut_eur", "sum"),
+    )
+    resum["error_absolut_ponderat_pct"] = (
+        resum["error_absolut_total_eur"]
+        / resum["import_real_total_eur"].replace(0, float("nan"))
+        * 100
+    )
+
+    def qualitat_mostra(n):
+        if n < 10:
+            return "insuficient"
+        if n < 20:
+            return "exploratoria"
+        if n < 30:
+            return "provisional"
+        if n < 50:
+            return "raonable"
+        return "amplia"
+
+    resum["qualitat_mostra"] = resum["prediccions"].apply(
+        qualitat_mostra
+    )
+    return detall, resum.sort_values(
+        ["companyia", "error_absolut_mitja_eur"]
+    ).reset_index(drop=True)
