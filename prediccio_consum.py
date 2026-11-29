@@ -34,7 +34,8 @@ def construir_base_prediccio_consum(historic_consum_df, cobertura_minima=COBERTU
         cobertura = float(cobertura)
         consum_dia = float(consum) / dies if pd.notna(consum) and dies > 0 else np.nan
         data_disponible = pd.to_datetime(f.get("data_disponible"), errors="coerce")
-        sense_dates = int(f.get("factures_sense_data_emissio", 0) or 0)
+        valor_sense_dates = f.get("factures_sense_data_emissio", 0)
+        sense_dates = int(valor_sense_dates) if pd.notna(valor_sense_dates) else 0
         registres.append({
             "companyia": companyia, "unitat": unitat, "mes": pd.Timestamp(f["mes"]),
             "dies_mes": dies_mes, "dies_coberts": dies, "cobertura": cobertura,
