@@ -1656,242 +1656,6 @@ def construir_resum_estadistic_factures(historic_consum_df):
     return pd.DataFrame(resultats)
 
 
-def construir_estacionalitat_df(historic_consum_df):
-    """
-    Construeix:
-      1. Un històric mensual detallat per any i mes.
-      2. Un resum estacional agrupat per mes de l'any.
-
-    Només utilitza factures aptes per al model.
-    El resum estacional considera mesos amb cobertura >= 90%.
-    """
-
-    import pandas as pd
-
-    df = historic_consum_df.copy()
-
-    mesos_noms = {
-        1: "Gener",
-        2: "Febrer",
-        3: "Març",
-        4: "Abril",
-        5: "Maig",
-        6: "Juny",
-        7: "Juliol",
-        8: "Agost",
-        9: "Setembre",
-        10: "Octubre",
-        11: "Novembre",
-        12: "Desembre",
-    }
-
-    configuracions = [
-        {
-            "unitat": "m3",
-            "consum": "consum_m3_normalitzat",
-        },
-        {
-            "unitat": "kwh",
-            "consum": "consum_kwh_normalitzat",
-        },
-    ]
-
-    registres = []
-
-    dades = df[
-        df["apte_historic_consum"] == True
-    ].copy()
-
-    dades["data_inici"] = pd.to_datetime(
-        dades["data_inici"],
-        errors="coerce"
-    )
-
-    dades["data_fi"] = pd.to_datetime(
-        dades["data_fi"],
-        errors="coerce"
-    )
-
-    for _, factura in dades.iterrows():
-
-        inici = factura["data_inici"]
-        fi = factura["data_fi"]
-
-        if pd.isna(inici) or pd.isna(fi):
-            continue
-
-        dies_factura = (fi - inici).days
-
-        if dies_factura <= 0:
-            continue
-
-        cursor = inici
-
-        while cursor < fi:
-
-            inici_mes = cursor.to_period("M").to_timestamp()
-
-            fi_mes = inici_mes + pd.offsets.MonthBegin(1)
-
-            final_tram = min(fi, fi_mes)
-
-            dies_tram = (final_tram - cursor).days
-
-            any_mes = cursor.year
-            numero_mes = cursor.month
-
-            for config in configuracions:
-
-                consum_total = factura[config["consum"]]
-
-                if pd.isna(consum_total):
-                    continue
-
-                consum_diari = consum_total / dies_factura
-
-                registres.append({
-                    "companyia_normalitzada":
-                        factura["companyia_normalitzada"],
-
-                    "unitat": config["unitat"],
-
-                    "any": any_mes,
-
-                    "mes_num": numero_mes,
-
-                    "mes": mesos_noms[numero_mes],
-
-                    "dies_coberts": dies_tram,
-
-                    "dies_mes": fi_mes.days_in_month,
-
-                    "consum": consum_diari * dies_tram,
-
-                    "consum_diari": consum_diari,
-
-                    "factures_aportadores": 1,
-                })
-
-            cursor = final_tram
-
-    trams_df = pd.DataFrame(registres)
-
-    if trams_df.empty:
-        return pd.DataFrame(), pd.DataFrame()
-
-    # --------------------------------------------------
-    # 1. HISTÒRIC MENSUAL DETALLAT
-    # --------------------------------------------------
-
-    mensual_df = (
-        trams_df
-        .groupby(
-            [
-                "companyia_normalitzada",
-                "unitat",
-                "any",
-                "mes_num",
-                "mes",
-                "dies_mes",
-            ],
-            as_index=False
-        )
-        .agg(
-            dies_coberts=("dies_coberts", "sum"),
-            consum=("consum", "sum"),
-            factures_aportadores=(
-                "factures_aportadores",
-                "sum"
-            ),
-        )
-    )
-
-    mensual_df["cobertura"] = (
-        mensual_df["dies_coberts"]
-        / mensual_df["dies_mes"]
-    )
-
-    mensual_df["consum_diari"] = (
-        mensual_df["consum"]
-        / mensual_df["dies_coberts"]
-    )
-
-    mensual_df["qualitat"] = "baixa"
-
-    mensual_df.loc[
-        mensual_df["cobertura"] >= 0.90,
-        "qualitat"
-    ] = "alta"
-
-    mensual_df.loc[
-        (mensual_df["cobertura"] >= 0.50)
-        & (mensual_df["cobertura"] < 0.90),
-        "qualitat"
-    ] = "mitjana"
-
-    mensual_df = mensual_df.sort_values(
-        ["companyia_normalitzada", "unitat", "any", "mes_num"]
-    ).reset_index(drop=True)
-
-    # --------------------------------------------------
-    # 2. RESUM ESTACIONAL
-    # --------------------------------------------------
-
-    mensuals_aptes = mensual_df[
-        mensual_df["cobertura"] >= 0.90
-    ].copy()
-
-    estacionalitat_df = (
-        mensuals_aptes
-        .groupby(
-            [
-                "companyia_normalitzada",
-                "unitat",
-                "mes_num",
-                "mes",
-            ],
-            as_index=False
-        )
-        .agg(
-            mesos_complets=("any", "count"),
-            anys_observats=("any", "nunique"),
-            dies_coberts=("dies_coberts", "sum"),
-            consum_total=("consum", "sum"),
-            factures_aportadores=(
-                "factures_aportadores",
-                "sum"
-            ),
-            mediana_diaria_mensual=(
-                "consum_diari",
-                "median"
-            ),
-            minim_diari=(
-                "consum_diari",
-                "min"
-            ),
-            maxim_diari=(
-                "consum_diari",
-                "max"
-            ),
-            desviacio_diaria_mensual=(
-                "consum_diari",
-                "std"
-            ),
-        )
-    )
-
-    estacionalitat_df["mitjana_diaria_ponderada"] = (
-        estacionalitat_df["consum_total"]
-        / estacionalitat_df["dies_coberts"]
-    )
-
-    estacionalitat_df = estacionalitat_df.sort_values(
-        ["unitat", "companyia_normalitzada", "mes_num"]
-    ).reset_index(drop=True)
-
-    return mensual_df, estacionalitat_df
-
-
 def construir_solidesa_estacional_df(estacionalitat_mensual_df):
     """
     Avalua separadament:
@@ -1901,6 +1665,27 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
     Per calcular l'estabilitat només es consideren observacions
     amb una cobertura mensual igual o superior al 75%.
     """
+
+    if estacionalitat_mensual_df is None or estacionalitat_mensual_df.empty:
+        return pd.DataFrame(
+            columns=[
+                "companyia_normalitzada",
+                "unitat",
+                "mes_num",
+                "mes_nom",
+                "anys_observats",
+                "observacions",
+                "cobertura_mitjana",
+                "cobertura_minima",
+                "qualitat_cobertura",
+                "anys_valids_estabilitat",
+                "observacions_valides",
+                "mitjana_consum_dia",
+                "desviacio_consum_dia",
+                "coeficient_variacio",
+                "estabilitat_consum",
+            ]
+        )
 
     claus = [
         "companyia_normalitzada",
@@ -2014,80 +1799,6 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
     return solidesa_df
 
 
-def comparar_estacionalitat_factures(
-    estacionalitat_df,
-    resum_factures_df
-):
-
-    estacional = estacionalitat_df.copy()
-    factures = resum_factures_df.copy()
-
-    # Normalitzar el nom de la companyia per poder fer el merge
-    factures = factures.rename(
-        columns={
-            "companyia": "companyia_normalitzada",
-            "mitjana_ponderada_dia": "mitjana_factura_dia",
-            "mediana_diaria": "mediana_factura_dia",
-            "desviacio_diaria": "desviacio_factura_dia",
-            "factures": "nombre_factures"
-        }
-    )
-
-    # Naturgy: utilitzem kWh com a unitat de referència.
-    # Els m3 són una altra representació del mateix gas.
-    estacional = estacional[
-        ~(
-            (estacional["companyia_normalitzada"] == "Naturgy")
-            & (estacional["unitat"] == "m3")
-        )
-    ]
-
-    factures = factures[
-        ~(
-            (factures["companyia_normalitzada"] == "Naturgy")
-            & (factures["unitat"] == "m3")
-        )
-    ]
-
-    comparacio = estacional.merge(
-        factures[
-            [
-                "companyia_normalitzada",
-                "unitat",
-                "nombre_factures",
-                "mitjana_factura_dia",
-                "mediana_factura_dia",
-                "desviacio_factura_dia"
-            ]
-        ],
-        on=[
-            "companyia_normalitzada",
-            "unitat"
-        ],
-        how="left"
-    )
-
-    comparacio["diferencia_diaria"] = (
-        comparacio["mitjana_diaria_ponderada"]
-        - comparacio["mitjana_factura_dia"]
-    )
-
-    comparacio["diferencia_pct"] = (
-        comparacio["diferencia_diaria"]
-        / comparacio["mitjana_factura_dia"]
-        * 100
-    )
-
-    comparacio["relacio_estacional_global"] = (
-        comparacio["mitjana_diaria_ponderada"]
-        / comparacio["mitjana_factura_dia"]
-    )
-
-    return comparacio
-
-
-import pandas as pd
-import numpy as np
 
 
 def construir_estacionalitat_df(historic_consum_df):
@@ -2323,63 +2034,6 @@ def construir_estacionalitat_df(historic_consum_df):
 
     return mensual, estacional
 
-
-def construir_solidesa_estacional_df(estacionalitat_mensual_df):
-    """
-    Classifica la solidesa de cada mes estacional segons
-    els anys observats i el nombre d'observacions any-mes.
-    """
-
-    if estacionalitat_mensual_df.empty:
-        return pd.DataFrame()
-
-    resum = (
-        estacionalitat_mensual_df
-        .groupby(
-            [
-                "companyia_normalitzada",
-                "unitat",
-                "mes_num",
-                "mes_nom",
-            ],
-            as_index=False,
-        )
-        .agg(
-            anys_observats=("any", "nunique"),
-            observacions=("any", "count"),
-            cobertura_mitjana=("cobertura", "mean"),
-            cobertura_minima=("cobertura", "min"),
-        )
-    )
-
-    def classificar(row):
-
-        anys = row["anys_observats"]
-        cobertura = row["cobertura_mitjana"]
-
-        if anys >= 3 and cobertura >= 0.90:
-            return "alta"
-
-        if anys >= 2 and cobertura >= 0.75:
-            return "mitjana"
-
-        if anys >= 1:
-            return "baixa"
-
-        return "sense_dades"
-
-    resum["solidesa_estacional"] = resum.apply(
-        classificar,
-        axis=1,
-    )
-
-    return resum.sort_values(
-        [
-            "companyia_normalitzada",
-            "unitat",
-            "mes_num",
-        ]
-    ).reset_index(drop=True)
 
 
 def comparar_estacionalitat_factures(
