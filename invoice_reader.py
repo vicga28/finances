@@ -1147,38 +1147,6 @@ def parse_endesa_legacy(text: str, metadata: dict) -> dict:
     return finalize_record(record)
 
 
-def debug_text_agbar(text: str):
-    """Mostra les línies rellevants del text original d'Agbar."""
-
-    lines = normalize_text(text).splitlines()
-
-    paraules_clau = (
-        "lectura",
-        "consum",
-        "total factura",
-        "total a pagar",
-        "subministrament",
-        "cànon",
-        "claveguera",
-        "iva",
-        "residus",
-        "metropolitana",
-    )
-
-    st.markdown("### Diagnòstic del text original d'Agbar")
-
-    for i, line in enumerate(lines):
-        if any(
-            paraula in line.lower()
-            for paraula in paraules_clau
-        ):
-            inici = max(0, i - 1)
-            final = min(len(lines), i + 4)
-
-            st.caption(f"Línia {i}")
-            st.code("\n".join(lines[inici:final]))
-
-
 def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
     """
     Parser d'Aigües de Barcelona.
@@ -1190,26 +1158,6 @@ def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
     record = base_record(metadata)
 
     flat = compact_text(text)
-
-    # DIAGNÒSTIC TEMPORAL — FACTURES AGBAR
-    if (
-        "20224760936" in flat
-        or "20243371921" in flat
-    ):
-        st.write("### TEXT NORMALITZAT AGBAR")
-        st.code(flat)
-
-    # DIAGNÒSTIC TEMPORAL: factura amb regularització
-    if re.search(r"CONSUM TOTAL\s+9\s*m3", flat, re.IGNORECASE):
-        inici = flat.find("Lectura actual")
-        final = flat.find("CONSUM TOTAL", inici)
-
-        st.write("### DIAGNÒSTIC — MÚLTIPLES TRAMS AGBAR")
-
-        if inici >= 0 and final >= 0:
-            st.code(flat[inici:final + 100])
-        else:
-            st.code(flat[:2500])
 
 
 
@@ -1256,8 +1204,8 @@ def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
         )
 
     data_emissio_text = get_value(
-        r"Data\s+emissi[oó]\s+"
-        r"(\d{1,2}[-/][a-z]{3}[-/]\d{2,4})"
+        r"Data\s+emissi[oó]\s*:?[\s]*"
+        r"(\d{1,2}(?:[-/]\d{1,2}[-/]\d{2,4}|[-/][a-z]{3,4}[-/]\d{2,4}))"
     )
 
     record["numero_factura"] = numero_factura
