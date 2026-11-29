@@ -1740,21 +1740,29 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
             & grup["consum_dia"].notna()
         ].copy()
 
-        observacions_valides = len(grup_valid)
-        anys_valids = grup_valid["any"].nunique()
-
         mitjana_consum_dia = grup_valid["consum_dia"].mean()
         desviacio_consum_dia = grup_valid["consum_dia"].std()
 
         if "index_estacional_any" in grup_valid.columns:
-            valors_estabilitat = grup_valid[
+            mostra_estabilitat = grup_valid[
+                grup_valid["index_estacional_any"].notna()
+            ].copy()
+            valors_estabilitat = mostra_estabilitat[
                 "index_estacional_any"
-            ].dropna()
+            ]
             metrica_estabilitat = "index_anual_normalitzat"
         else:
             # Compatibilitat amb taules antigues sense índex anual.
+            mostra_estabilitat = grup_valid
             valors_estabilitat = grup_valid["consum_dia"].dropna()
             metrica_estabilitat = "consum_dia"
+
+        # El nombre d'anys vàlids ha de reflectir exactament la mètrica
+        # emprada per al CV, no només els mesos amb cobertura suficient.
+        observacions_valides = len(valors_estabilitat)
+        anys_valids = mostra_estabilitat.loc[
+            valors_estabilitat.index, "any"
+        ].nunique()
 
         mitjana_index = valors_estabilitat.mean()
         desviacio_index = valors_estabilitat.std()
