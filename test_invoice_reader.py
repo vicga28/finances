@@ -13,9 +13,11 @@ Aquest script no modifica Google Drive ni Google Sheets.
 Els PDFs es processen mitjançant invoice_reader.py.
 """
 
+import json
+
 import pandas as pd
-import streamlit as st
 import plotly.express as px
+import streamlit as st
 
 from invoice_reader import (
     process_invoice_files,
@@ -39,10 +41,17 @@ from invoice_reader import (
     audit_endesa_invoices,
 )
 
-
-import pandas as pd
-import json
-import streamlit as st
+from normalitzacio import (
+    construir_taules_normalitzades,
+    construir_historic_mensual_df,
+    afegir_consum_diari_mensual,
+    classificar_qualitat_historic_mensual,
+    construir_resum_estadistic_mensual,
+    construir_resum_estadistic_factures,
+    construir_estacionalitat_df,
+    construir_solidesa_estacional_df,
+    comparar_estacionalitat_factures,
+)
 
 
 def audit_aigues_barcelona(df, tolerancia=0.03):
@@ -558,11 +567,6 @@ show_invoice_results(df)
 
 
 
-
-from normalitzacio import (construir_taules_normalitzades, construir_historic_mensual_df,
-                           afegir_consum_diari_mensual, classificar_qualitat_historic_mensual,
-                           construir_resum_estadistic_mensual, construir_resum_estadistic_factures,
-                           construir_estacionalitat_df, construir_solidesa_estacional_df, comparar_estacionalitat_factures)
 
 
 
@@ -1240,46 +1244,55 @@ solidesa_estacional_df = construir_solidesa_estacional_df(
 
 st.write("### Qualitat de cobertura i estabilitat estacional")
 
-st.dataframe(
-    solidesa_estacional_df[
-        [
-            "companyia_normalitzada",
-            "unitat",
-            "mes_num",
-            "mes_nom",
-            "anys_observats",
-            "cobertura_mitjana",
-            "cobertura_minima",
-            "qualitat_cobertura",
-            "anys_valids_estabilitat",
-            "coeficient_variacio",
-            "estabilitat_consum",
-        ]
-    ].round(3),
-    use_container_width=True,
-    hide_index=True,
-)
+columnes_solidesa = [
+    "companyia_normalitzada",
+    "unitat",
+    "mes_num",
+    "mes_nom",
+    "anys_observats",
+    "observacions_valides",
+    "cobertura_mitjana",
+    "cobertura_minima",
+    "qualitat_cobertura",
+    "anys_valids_estabilitat",
+    "mitjana_consum_dia",
+    "coeficient_variacio",
+    "estabilitat_consum",
+]
 
-st.write("### Resum de solidesa estacional")
+if not solidesa_estacional_df.empty:
+    st.dataframe(
+        solidesa_estacional_df[columnes_solidesa].round(3),
+        use_container_width=True,
+        hide_index=True,
+    )
 
-resum_solidesa_df = (
-    solidesa_estacional_df
-    .groupby(
-        [
-            "companyia_normalitzada",
-            "unitat",
-            "qualitat_cobertura",
-            "estabilitat_consum",
-        ])
-    .size()
-    .reset_index(name="nombre_mesos")
-)
+    resum_solidesa_df = (
+        solidesa_estacional_df
+        .groupby(
+            [
+                "companyia_normalitzada",
+                "unitat",
+                "qualitat_cobertura",
+                "estabilitat_consum",
+            ],
+            dropna=False,
+        )
+        .size()
+        .reset_index(name="nombre_mesos")
+        .sort_values(
+            ["companyia_normalitzada", "unitat", "qualitat_cobertura"]
+        )
+    )
 
-st.dataframe(
-    resum_solidesa_df,
-    use_container_width=True,
-    hide_index=True,
-)
+    st.write("### Resum de solidesa estacional")
+    st.dataframe(
+        resum_solidesa_df,
+        use_container_width=True,
+        hide_index=True,
+    )
+else:
+    st.info("No hi ha dades suficients per avaluar la solidesa estacional.")
 
 # ------------------------------------------------
 # 4. COMPARACIÓ AMB LES FACTURES
@@ -1301,6 +1314,7 @@ columnes_comparacio = [
     "mitjana_diaria_ponderada",
     "nombre_factures",
     "mitjana_factura_dia",
+    "mitjana_ponderada_factura_dia",
     "mediana_factura_dia",
     "desviacio_factura_dia",
     "diferencia_pct",
