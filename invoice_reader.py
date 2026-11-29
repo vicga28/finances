@@ -563,11 +563,11 @@ def classify_invoice_type(numero_factura=None):
 
 def classify_invoice_type_from_text(text: str) -> str:
     """
-    Classifica el tipus de factura només quan hi ha evidència textual.
+    Classifica factures d'Agbar i Endesa a partir del text.
 
-    Una factura sense indicis de regularització no es pot donar per
-    ordinària automàticament: es retorna "no_identificada".
-    El tipus de lectura es tracta separadament.
+    Les regularitzacions s'identifiquen per indicis explícits.
+    Si no n'hi ha cap, es considera ordinària, igual que feia
+    el parser original d'Endesa. El tipus de lectura és independent.
     """
     flat = compact_text(text)
 
@@ -588,7 +588,7 @@ def classify_invoice_type_from_text(text: str) -> str:
     ):
         return "regularitzacio"
 
-    return "no_identificada"
+    return "ordinaria"
 
 
 def classify_consumption(record: dict) -> dict:
