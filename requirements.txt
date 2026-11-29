@@ -8,3 +8,5 @@ openpyxl==3.1.2
 gspread==5.12.4
 gspread-dataframe==3.3.1
 google-auth==2.23.4
+google-api-python-client
+pymupdf
