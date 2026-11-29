@@ -392,8 +392,15 @@ if not economia.empty and not economia_detall_mensual.empty:
     )
     base_conservacio["duplicat_exclos"] = (
         base_conservacio["duplicat_exclos"]
+        .map(
+            lambda valor: (
+                valor
+                if isinstance(valor, bool)
+                else str(valor).strip().lower()
+                in {"true", "1", "sí", "si", "yes"}
+            )
+        )
         .fillna(False)
-        .astype(bool)
     )
     base_conservacio = base_conservacio[
         base_conservacio["tipus_factura"].eq("ordinaria")
