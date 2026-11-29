@@ -2024,8 +2024,15 @@ def construir_estacionalitat_df(historic_consum_df):
         .agg(
             consum_anual_observat=("consum_mes", "sum"),
             dies_anuals_observats=("dies_coberts", "sum"),
+            mesos_valids_any=("mes_num", "nunique"),
         )
     )
+
+    # Evitem calcular una "mitjana anual" a partir d'uns pocs mesos
+    # consecutius: podria confondre l'estació observada amb el nivell anual.
+    base_anual = base_anual[
+        base_anual["mesos_valids_any"] >= 9
+    ].copy()
 
     base_anual["mitjana_anual_consum_dia"] = (
         base_anual["consum_anual_observat"]
@@ -2038,6 +2045,7 @@ def construir_estacionalitat_df(historic_consum_df):
                 "companyia_normalitzada",
                 "unitat",
                 "any",
+                "mesos_valids_any",
                 "mitjana_anual_consum_dia",
             ]
         ],
