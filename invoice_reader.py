@@ -678,63 +678,77 @@ def parse_local_number(value: str | None) -> float | None:
 
 def parse_date_multilingual(value: str | None) -> date | None:
     """
-    Interpreta dates en format numèric o amb mesos abreujats
-    en català i castellà.
+    Interpreta dates numèriques i dates amb mesos abreujats o complets
+    en català i castellà (per exemple, 17-mai-2024).
     """
 
-    if not value:
+    if value is None:
         return None
 
-    value = value.strip().lower()
+    value = str(value).strip().lower().replace("’", "'")
+    value = re.sub(r"\s+", "", value).rstrip(".,;:")
 
-    # Formats numèrics
-    for fmt in ("%d/%m/%Y", "%d/%m/%y",
-                "%d-%m-%Y", "%d-%m-%y"):
+    # Formats numèrics: dia/mes/any, dia-mes-any o dia.mes.any.
+    for fmt in (
+        "%d/%m/%Y", "%d/%m/%y",
+        "%d-%m-%Y", "%d-%m-%y",
+        "%d.%m.%Y", "%d.%m.%y",
+    ):
         try:
             return datetime.strptime(value, fmt).date()
         except ValueError:
             pass
 
     mesos = {
-        "ene": 1, "jan": 1,
-        "feb": 2,
-        "mar": 3,
-        "abr": 4, "apr": 4,
-        "may": 5, "mai": 5,
-        "jun": 6,
-        "jul": 7,
-        "ago": 8,
-        "sep": 9, "set": 9, "sept": 9,
-        "oct": 10,
-        "nov": 11,
-        "dic": 12, "des": 12,
+        # Català
+        "gen": 1, "gener": 1,
+        "feb": 2, "febrer": 2,
+        "mar": 3, "març": 3, "marc": 3, "marzo": 3,
+        "abr": 4, "abril": 4,
+        "mai": 5, "maig": 5,
+        "jun": 6, "juny": 6,
+        "jul": 7, "juliol": 7,
+        "ago": 8, "agost": 8,
+        "set": 9, "sept": 9, "setembre": 9,
+        "oct": 10, "octubre": 10,
+        "nov": 11, "novembre": 11,
+        "des": 12, "desembre": 12,
+        # Castellà
+        "ene": 1, "enero": 1,
+        "febrero": 2,
+        "marzo": 3,
+        "apr": 4,
+        "may": 5, "mayo": 5,
+        "junio": 6,
+        "julio": 7,
+        "sep": 9, "septiembre": 9, "setiembre": 9,
+        "octubre": 10,
+        "noviembre": 11,
+        "dic": 12, "diciembre": 12,
     }
 
     match = re.fullmatch(
-        r"(\d{1,2})[-/ ]([a-z]{3,4})[-/ ](\d{2,4})",
-        value
+        r"(\d{1,2})[-/ ]([a-záéíóúüñç]{3,9})\.?[-/ ](\d{2,4})",
+        value,
     )
 
-    if match:
-        dia = int(match.group(1))
-        mes_text = match.group(2)
-        any_text = int(match.group(3))
+    if not match:
+        return None
 
-        mes = mesos.get(mes_text)
+    dia = int(match.group(1))
+    mes_text = match.group(2)
+    any_text = int(match.group(3))
+    mes = mesos.get(mes_text)
 
-        if mes is None:
-            return None
+    if mes is None:
+        return None
 
-        any_valor = (
-            2000 + any_text if any_text < 100 else any_text
-        )
+    any_valor = 2000 + any_text if any_text < 100 else any_text
 
-        try:
-            return date(any_valor, mes, dia)
-        except ValueError:
-            return None
-
-    return None
+    try:
+        return date(any_valor, mes, dia)
+    except ValueError:
+        return None
 
 
 def parse_endesa_legacy_tariff_consumption(lectures: list) -> dict:
@@ -1204,8 +1218,9 @@ def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
         )
 
     data_emissio_text = get_value(
-        r"Data\s+emissi[oó]\s*:?[\s]*"
-        r"(\d{1,2}(?:[-/]\d{1,2}[-/]\d{2,4}|[-/][a-z]{3,4}[-/]\d{2,4}))"
+        r"(?:Data\s+(?:d['’]?\s*)?emissi[oó])\s*:?\s*"
+        r"(\d{1,2}\s*(?:[-/]\s*\d{1,2}|[-/]\s*[a-záéíóúüñç]{3,9}\.?)"
+        r"\s*[-/]\s*\d{2,4})"
     )
 
     record["numero_factura"] = numero_factura
