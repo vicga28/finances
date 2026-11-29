@@ -9,7 +9,17 @@ from normalitzacio import construir_historic_mensual_df
 
 COBERTURA_MINIMA_MODEL = 0.90
 MINIM_MESOS_RECENTS = 3
-MINIM_OBSERVACIONS_ESTACIONALS = 2
+# Tres anys/observacions del mateix mes com a mínim per activar
+# una predicció estacional. Amb dues observacions la mediana és massa fràgil.
+MINIM_OBSERVACIONS_ESTACIONALS = 3
+
+# Llindars orientatius per interpretar el backtesting.
+LLINDARS_MOSTRA_BACKTEST = (
+    (10, "insuficient"),
+    (20, "exploratoria"),
+    (30, "provisional"),
+    (50, "raonable"),
+)
 
 
 def construir_base_prediccio_consum(historic_consum_df, cobertura_minima=COBERTURA_MINIMA_MODEL):
@@ -36,6 +46,19 @@ def construir_base_prediccio_consum(historic_consum_df, cobertura_minima=COBERTU
         data_disponible = pd.to_datetime(f.get("data_disponible"), errors="coerce")
         valor_sense_dates = f.get("factures_sense_data_emissio", 0)
         sense_dates = int(valor_sense_dates) if pd.notna(valor_sense_dates) else 0
+        # Diagnòstic explícit: els motius poden coincidir en un mateix mes.
+        motius = []
+        if not pd.notna(consum_dia) or dies <= 0:
+            motius.append("consum_diari_invalid")
+        if cobertura < cobertura_minima:
+            motius.append("cobertura_insuficient")
+        if dies > dies_mes:
+            motius.append("dies_coberts_superiors_al_mes")
+        if sense_dates > 0:
+            motius.append("factures_sense_data_emissio")
+        if pd.isna(data_disponible):
+            motius.append("data_disponible_absent")
+
         registres.append({
             "companyia": companyia, "unitat": unitat, "mes": pd.Timestamp(f["mes"]),
             "dies_mes": dies_mes, "dies_coberts": dies, "cobertura": cobertura,
@@ -45,7 +68,8 @@ def construir_base_prediccio_consum(historic_consum_df, cobertura_minima=COBERTU
             "factures_contribuents": int(f.get("factures_contribuents", 0) or 0),
             "factures_sense_data_emissio": sense_dates,
             "data_disponible": data_disponible,
-            "mes_apte": bool(cobertura >= cobertura_minima and dies <= dies_mes and sense_dates == 0 and pd.notna(data_disponible) and pd.notna(consum_dia)),
+            "motius_no_apte": "; ".join(motius),
+            "mes_apte": len(motius) == 0,
         })
     return pd.DataFrame(registres).sort_values(["companyia", "unitat", "mes"]).reset_index(drop=True)
 
@@ -124,5 +148,26 @@ def executar_backtesting_consum(base_prediccio_df, data_inici=None, data_fi=None
         error_absolut_mitja=("error_absolut", "mean"),
         error_percentual_absolut_mitja=("error_pct", lambda s: s.abs().mean()),
         biaix=("error", "mean"),
-    ).sort_values(["companyia", "unitat", "error_absolut_mitja"]).reset_index(drop=True)
+    )
+
+    def classificar_mostra(n):
+        nivell = "insuficient"
+        for minim, etiqueta in LLINDARS_MOSTRA_BACKTEST:
+            if n >= minim:
+                nivell = etiqueta
+        return nivell
+
+    resum["qualitat_mostra"] = resum["prediccions"].apply(classificar_mostra)
+    resum["interpretacio_mostra"] = resum["qualitat_mostra"].map({
+        "insuficient": "Menys de 10 prediccions: no comparar models",
+        "exploratoria": "10-19: indicis preliminars",
+        "provisional": "20-29: comparació provisional",
+        "raonable": "30-49: comparació útil, pendent de validar estabilitat",
+    })
+    resum.loc[resum["prediccions"] >= 50, "interpretacio_mostra"] = (
+        "50 o més: mostra més àmplia; comprovar dependència temporal i estabilitat"
+    )
+    resum = resum.sort_values(
+        ["companyia", "unitat", "error_absolut_mitja"]
+    ).reset_index(drop=True)
     return detall, resum
