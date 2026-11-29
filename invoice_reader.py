@@ -563,10 +563,11 @@ def classify_invoice_type(numero_factura=None):
 
 def classify_invoice_type_from_text(text: str) -> str:
     """
-    Classifica factures d'Agbar i Endesa a partir d'indicis explícits.
+    Classifica el tipus de factura només quan hi ha evidència textual.
 
-    Si no hi ha cap indici de regularització, considera que és una
-    factura ordinària. El tipus de lectura es tracta separadament.
+    Una factura sense indicis de regularització no es pot donar per
+    ordinària automàticament: es retorna "no_identificada".
+    El tipus de lectura es tracta separadament.
     """
     flat = compact_text(text)
 
@@ -587,7 +588,7 @@ def classify_invoice_type_from_text(text: str) -> str:
     ):
         return "regularitzacio"
 
-    return "ordinaria"
+    return "no_identificada"
 
 
 def classify_consumption(record: dict) -> dict:
@@ -964,7 +965,16 @@ def parse_endesa_legacy(text: str, metadata: dict) -> dict:
     # REGULARITZACIÓ
     # --------------------------------------------------
 
-    record["tipus_factura"] = classify_invoice_type_from_text(flat)
+    es_regularitzacio = bool(
+        re.search(
+            r"ESTA\s+FACTURA\s+REGULARIZA\s+SU\s+LECTURA\s+ANTERIOR",
+            flat,
+            re.IGNORECASE,
+        )
+    )
+    record["tipus_factura"] = (
+        "regularitzacio" if es_regularitzacio else "ordinaria"
+    )
 
     # --------------------------------------------------
     # QUALITAT DE LES DADES HORÀRIES
