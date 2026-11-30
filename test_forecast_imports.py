@@ -13,6 +13,8 @@ from prediccio_economia import (
     executar_backtesting_imports,
     construir_base_components_agbar,
     executar_backtesting_components_agbar,
+    construir_base_subministrament_agbar,
+    executar_backtesting_subministrament_agbar,
 )
 
 st.set_page_config(page_title="Predicció d'imports", layout="wide")
@@ -34,6 +36,9 @@ if st.button("Actualitzar dades des de Google Drive", type="primary"):
             "factures_norm_df", pd.DataFrame()
         )
         st.session_state["forecast_agbar_components"] = construir_base_components_agbar(
+            taules.get("factures_norm_df", pd.DataFrame())
+        )
+        st.session_state["forecast_agbar_subministrament"] = construir_base_subministrament_agbar(
             taules.get("factures_norm_df", pd.DataFrame())
         )
     st.success("Base econòmica actualitzada.")
@@ -186,6 +191,58 @@ else:
                     ).round(3),
                     hide_index=True, use_container_width=True,
                 )
+
+        st.write("Experiment específic: quota fixa + consum × tarifa variable")
+        base_sub = st.session_state.get(
+            "forecast_agbar_subministrament", pd.DataFrame()
+        )
+        if base_sub.empty:
+            st.info(
+                "No hi ha prou factures Agbar amb lectura real i desglossament "
+                "de quota, variable i consum per construir aquesta sèrie."
+            )
+        else:
+            mesos_comuns = (
+                detall_comp.loc[
+                    detall_comp["component"].eq("total_directe"), "mes"
+                ].drop_duplicates()
+                if not detall_comp.empty else pd.Series(dtype="datetime64[ns]")
+            )
+            detall_sub, resum_sub = executar_backtesting_subministrament_agbar(
+                base_sub, mesos_objectiu=mesos_comuns
+            )
+            st.caption(
+                "Comparació restringida als mesos objectiu del backtest "
+                "d'Agbar per components, sempre que el subministrament tingui "
+                "cobertura vàlida. Els dos models s'avaluen exactament sobre "
+                "els mateixos mesos: import directe recent versus quota "
+                "coneguda + consum recent × preu variable conegut."
+            )
+            st.write("Cobertura de la nova base mensual")
+            st.dataframe(
+                base_sub[[
+                    "mes", "quota_fixa", "import_variable", "consum_m3",
+                    "preu_variable_eur_m3", "import_subministrament_eur",
+                    "cobertura", "mes_apte_model", "data_disponible",
+                ]].round(4),
+                hide_index=True, use_container_width=True,
+            )
+            if resum_sub.empty:
+                st.warning(
+                    "No hi ha prou mesos comuns amb tres mesos previs "
+                    "consecutius disponibles per fer la comparació."
+                )
+            else:
+                st.dataframe(
+                    resum_sub.round(3),
+                    hide_index=True, use_container_width=True,
+                )
+                with st.expander("Detall mensual de les dues prediccions"):
+                    st.dataframe(
+                        detall_sub.sort_values(["mes", "model"]).round(3),
+                        hide_index=True, use_container_width=True,
+                    )
+
 
 st.subheader("5. Anàlisi del subministrament d'aigua")
 factures_agbar = st.session_state.get(
