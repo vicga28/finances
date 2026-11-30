@@ -1223,30 +1223,43 @@ def parse_aigues_subministrament_detall(text: str) -> dict:
     quota_index = None
     for index, line in enumerate(lines):
         if re.search(r"\bQuota\s+(?:del\s+)?servei\b", line, re.IGNORECASE):
-            for candidate in lines[index + 1:index + 5]:
-                if re.search(r"\b(?:Consum|Tram|SUBMINISTRAMENT)\b", candidate, re.IGNORECASE):
-                    break
-                valors = numeros_sense_percentatge([candidate])
-                if valors:
-                    quota = valors[0]
-                    quota_index = index
-                    break
+            etiqueta_tallada = re.sub(
+                r"^.*?\bQuota\s+(?:del\s+)?servei\b", "", line,
+                flags=re.IGNORECASE,
+            )
+            valors_mateixa_linia = numeros_sense_percentatge([etiqueta_tallada])
+            if valors_mateixa_linia:
+                quota = valors_mateixa_linia[0]
+                quota_index = index
+            else:
+                for candidate in lines[index + 1:index + 5]:
+                    if re.search(r"\b(?:Consum|Tram|SUBMINISTRAMENT)\b", candidate, re.IGNORECASE):
+                        break
+                    valors = numeros_sense_percentatge([candidate])
+                    if valors:
+                        quota = valors[0]
+                        quota_index = index
+                        break
             if quota is not None:
                 break
 
     trams = []
     if quota_index is not None:
-        for index, line in enumerate(lines[quota_index + 1:], start=quota_index + 1):
+        final_bloc = next(
+            (
+                i for i in range(quota_index + 1, len(lines))
+                if re.search(r"SUBMINISTRAMENT\s+D['’]AIGUA", lines[i], re.IGNORECASE)
+            ),
+            len(lines),
+        )
+        for index in range(quota_index + 1, final_bloc):
+            line = lines[index]
             if not re.search(r"\bTram\b", line, re.IGNORECASE):
                 continue
 
             bloc_valors = []
-            for candidate in lines[index + 1:]:
-                if re.search(
-                    r"\b(?:Tram|SUBMINISTRAMENT\s+D['’]AIGUA)\b",
-                    candidate,
-                    re.IGNORECASE,
-                ):
+            for candidate in lines[index + 1:final_bloc]:
+                if re.search(r"\bTram\b", candidate, re.IGNORECASE):
                     break
                 bloc_valors.append(candidate)
 
@@ -1254,7 +1267,8 @@ def parse_aigues_subministrament_detall(text: str) -> dict:
             if len(valors) < 3:
                 # Compatibilitat amb extractors que mantenen els valors
                 # a la mateixa línia de l'etiqueta del tram.
-                valors = numeros_sense_percentatge([line]) + valors
+                etiqueta_tallada = re.sub(r"^.*?\bm[³3]\b", "", line, flags=re.IGNORECASE)
+                valors = numeros_sense_percentatge([etiqueta_tallada]) + valors
             if len(valors) < 3:
                 continue
 
