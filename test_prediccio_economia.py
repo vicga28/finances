@@ -332,6 +332,90 @@ def test_backtesting_no_compara_mes_objectiu_no_apt():
         & detall["mes"].eq(pd.Timestamp("2024-04-01"))
     ).any()
 
+
+def test_backtesting_components_agbar_compara_suma_i_total_en_mateixos_mesos():
+    from prediccio_economia import (
+        CONCEPTES_AGBAR_MODEL,
+        executar_backtesting_components_agbar,
+    )
+
+    mesos = pd.date_range("2024-01-01", periods=5, freq="MS")
+    components = []
+    totals = []
+    for i, mes in enumerate(mesos):
+        disponible = mes + pd.offsets.MonthBegin(1)
+        for concepte in CONCEPTES_AGBAR_MODEL:
+            components.append({
+                "companyia": "Agbar",
+                "concepte": concepte,
+                "mes": mes,
+                "cobertura": 1.0,
+                "mes_apte_model": True,
+                "import_ordinari_eur": 1.0 + i * 0.1,
+                "data_disponible": disponible,
+            })
+        totals.append({
+            "companyia": "Agbar",
+            "mes": mes,
+            "cobertura": 1.0,
+            "mes_apte": True,
+            "import_observat_eur": 6.0 + i * 0.6,
+            "data_disponible": disponible,
+        })
+
+    detall, resum = executar_backtesting_components_agbar(
+        pd.DataFrame(components),
+        pd.DataFrame(totals),
+    )
+
+    agregat = detall[detall["model"].eq("suma_components")]
+    directe = detall[detall["model"].eq("total_directe_nivell_recent")]
+    assert len(agregat) == 2
+    assert len(directe) == 2
+    assert set(agregat["mes"]) == set(directe["mes"])
+    assert (agregat["import_predicte_eur"] - directe["import_predicte_eur"]).abs().max() < 1e-9
+    assert {"suma_components", "total_directe_nivell_recent"}.issubset(
+        set(resum["model"])
+    )
+
+
+def test_backtesting_components_agbar_exigeix_tots_els_conceptes_aptes():
+    from prediccio_economia import (
+        CONCEPTES_AGBAR_MODEL,
+        executar_backtesting_components_agbar,
+    )
+
+    mesos = pd.date_range("2024-01-01", periods=4, freq="MS")
+    components = []
+    totals = []
+    for mes in mesos:
+        for concepte in CONCEPTES_AGBAR_MODEL:
+            components.append({
+                "companyia": "Agbar",
+                "concepte": concepte,
+                "mes": mes,
+                "cobertura": 1.0,
+                "mes_apte_model": not (
+                    concepte == "import_tmtr" and mes == mesos[-1]
+                ),
+                "import_ordinari_eur": 1.0,
+                "data_disponible": mes + pd.offsets.MonthBegin(1),
+            })
+        totals.append({
+            "companyia": "Agbar",
+            "mes": mes,
+            "cobertura": 1.0,
+            "mes_apte": True,
+            "import_observat_eur": 6.0,
+            "data_disponible": mes + pd.offsets.MonthBegin(1),
+        })
+
+    detall, _ = executar_backtesting_components_agbar(
+        pd.DataFrame(components),
+        pd.DataFrame(totals),
+    )
+    assert not detall["mes"].eq(mesos[-1]).any()
+
 def test_components_agbar_zero_clavegueram_només_si_concilia():
     from prediccio_economia import construir_base_components_agbar
 
