@@ -577,7 +577,90 @@ else:
                 "text/csv",
             )
 
-st.subheader("6. Descàrregues")
+st.subheader("6. Auditoria de factures d'electricitat — Endesa")
+factures_endesa = st.session_state.get(
+    "forecast_imports_factures", pd.DataFrame()
+).copy()
+
+if factures_endesa.empty:
+    st.info("Actualitza les dades per analitzar les factures d'Endesa.")
+else:
+    if "companyia_normalitzada" in factures_endesa.columns:
+        factures_endesa = factures_endesa[
+            factures_endesa["companyia_normalitzada"].eq("Endesa")
+        ].copy()
+
+    if factures_endesa.empty:
+        st.info("No s'han trobat factures d'Endesa en les dades importades.")
+    else:
+        # Aquesta taula és d'auditoria: mostra també regularitzacions i
+        # duplicats, però els identifica perquè no es confonguin amb mesos
+        # ordinaris aptes per al model.
+        columnes_endesa = [
+            "numero_factura", "data_inici", "data_fi", "data_emissio",
+            "tipus_factura_normalitzat", "fase_ocupacio", "duplicat_exclos",
+            "consum", "consum_p1_kwh", "consum_p2_kwh", "consum_p3_kwh",
+            "import_total",
+        ]
+        columnes_endesa = [
+            c for c in columnes_endesa if c in factures_endesa.columns
+        ]
+        diagnostics_endesa = factures_endesa.copy()
+        for col in [
+            "consum", "consum_p1_kwh", "consum_p2_kwh",
+            "consum_p3_kwh", "import_total",
+        ]:
+            if col in diagnostics_endesa.columns:
+                diagnostics_endesa[col] = pd.to_numeric(
+                    diagnostics_endesa[col], errors="coerce"
+                )
+
+        camps_tarifa = [
+            c for c in ["consum_p1_kwh", "consum_p2_kwh", "consum_p3_kwh"]
+            if c in diagnostics_endesa.columns
+        ]
+        if len(camps_tarifa) == 3 and "consum" in diagnostics_endesa.columns:
+            diagnostics_endesa["consum_tarifes_sum_kwh"] = (
+                diagnostics_endesa[camps_tarifa].sum(axis=1, min_count=1)
+            )
+            diagnostics_endesa["diferencia_tarifes_kwh"] = (
+                diagnostics_endesa["consum_tarifes_sum_kwh"]
+                - diagnostics_endesa["consum"]
+            )
+            diagnostics_endesa["tarifes_conciliades"] = (
+                diagnostics_endesa["diferencia_tarifes_kwh"].abs() <= 0.02
+            )
+            columnes_endesa += [
+                "consum_tarifes_sum_kwh",
+                "diferencia_tarifes_kwh",
+                "tarifes_conciliades",
+            ]
+
+        if "data_inici" in diagnostics_endesa.columns:
+            diagnostics_endesa = diagnostics_endesa.sort_values(
+                "data_inici", na_position="last"
+            )
+
+        st.caption(
+            "Una fila per factura Endesa. Es mostren totes les factures "
+            "detectades, incloses les regularitzacions i els duplicats, "
+            "amb la seva classificació per evitar barrejar-les amb el model."
+        )
+        st.dataframe(
+            diagnostics_endesa[columnes_endesa].round(4),
+            hide_index=True,
+            use_container_width=True,
+        )
+        st.download_button(
+            "Descarregar auditoria de factures Endesa",
+            diagnostics_endesa[columnes_endesa].to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "endesa_factures_auditoria.csv",
+            "text/csv",
+        )
+
+st.subheader("7. Descàrregues")
 st.download_button(
     "Descarregar base mensual",
     base.to_csv(index=False).encode("utf-8-sig"),
