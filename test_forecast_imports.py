@@ -158,6 +158,34 @@ else:
             hide_index=True, use_container_width=True,
         )
 
+        st.write("Backtesting: suma dels components vs import total directe")
+        detall_comp, resum_comp = executar_backtesting_components_agbar(
+            mensual_comp, base
+        )
+        if resum_comp.empty:
+            st.info(
+                "Encara no hi ha prou mesos comuns amb els sis components aptes "
+                "i tres mesos previs disponibles per comparar els dos models."
+            )
+        else:
+            st.caption(
+                "Comparació estricta sobre els mateixos mesos objectiu. "
+                "Cada component i el total directe utilitzen la mediana dels "
+                "tres últims mesos aptes, consecutius i disponibles a l'inici "
+                "del mes objectiu."
+            )
+            st.dataframe(
+                resum_comp.round(3),
+                hide_index=True, use_container_width=True,
+            )
+            with st.expander("Detall de prediccions per mes i component"):
+                st.dataframe(
+                    detall_comp.sort_values(
+                        ["mes", "model", "component"]
+                    ).round(3),
+                    hide_index=True, use_container_width=True,
+                )
+
 st.subheader("5. Descàrregues")
 st.download_button(
     "Descarregar base mensual",
