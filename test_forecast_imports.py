@@ -12,6 +12,7 @@ from prediccio_economia import (
     preveure_import_mensual,
     executar_backtesting_imports,
     construir_base_components_agbar,
+    executar_backtesting_components_agbar,
 )
 
 st.set_page_config(page_title="Predicció d'imports", layout="wide")
