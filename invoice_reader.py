@@ -1197,59 +1197,95 @@ def parse_endesa_legacy(text: str, metadata: dict) -> dict:
 
 def parse_aigues_subministrament_detall(text: str) -> dict:
     """
-    Extreu el desglossament del subministrament d'aigua de la taula
-    detallada de la factura: quota del servei i trams de consum.
+    Extreu quota del servei i trams del detall de la factura.
 
-    Els imports es mantenen separats perquè la quota és essencialment
-    fixa i el consum depèn dels m³ i dels preus per tram. No dedueix
-    valors quan el detall no es pot identificar.
+    El text dels PDF pot separar etiqueta, preu, volum i import en línies
+    diferents. Per això es llegeixen els valors posteriors a cada etiqueta
+    i es valida que preu * volum coincideixi amb l'import arrodonit.
     """
     lines = normalize_text(text).splitlines()
+
+    def numeros_sense_percentatge(bloc):
+        valors = []
+        for linia in bloc:
+            if "%" in linia:
+                continue
+            for token in re.findall(
+                r"(?<![\d.,])\d+(?:\.\d{3})*(?:,\d+)?(?![\d.,])",
+                linia,
+            ):
+                valor = parse_local_number(token)
+                if valor is not None:
+                    valors.append(valor)
+        return valors
 
     quota = None
     quota_index = None
     for index, line in enumerate(lines):
         if re.search(r"\bQuota\s+(?:del\s+)?servei\b", line, re.IGNORECASE):
-            match = re.search(
-                r"(-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2})",
-                line,
-            )
-            if match:
-                quota = parse_local_number(match.group(1))
-                quota_index = index
+            for candidate in lines[index + 1:index + 5]:
+                if re.search(r"\b(?:Consum|Tram|SUBMINISTRAMENT)\b", candidate, re.IGNORECASE):
+                    break
+                valors = numeros_sense_percentatge([candidate])
+                if valors:
+                    quota = valors[0]
+                    quota_index = index
+                    break
+            if quota is not None:
                 break
 
     trams = []
     if quota_index is not None:
-        inici = quota_index + 1
-        fi = len(lines)
-        for index in range(inici, len(lines)):
-            if re.search(r"SUBMINISTRAMENT\s+D['’]AIGUA", lines[index], re.IGNORECASE):
-                fi = index
-                break
+        for index, line in enumerate(lines[quota_index + 1:], start=quota_index + 1):
+            if not re.search(r"\bTram\b", line, re.IGNORECASE):
+                continue
 
-        bloc = lines[inici:fi]
-        pattern_tram = re.compile(
-            r"\bTram\s+(?P<tram>.*?)\s*m[³3]\s+"
-            r"(?P<volum>[\d.,]+)\s+"
-            r"(?P<preu>[\d.,]+)\s+"
-            r"(?P<import>[\d.,]+)(?:\s+\d{1,2}\s*%)?",
-            re.IGNORECASE,
-        )
-        for line in bloc:
-            match = pattern_tram.search(line)
-            if not match:
+            bloc_valors = []
+            for candidate in lines[index + 1:]:
+                if re.search(
+                    r"\b(?:Tram|SUBMINISTRAMENT\s+D['’]AIGUA)\b",
+                    candidate,
+                    re.IGNORECASE,
+                ):
+                    break
+                bloc_valors.append(candidate)
+
+            valors = numeros_sense_percentatge(bloc_valors)
+            if len(valors) < 3:
+                # Compatibilitat amb extractors que mantenen els valors
+                # a la mateixa línia de l'etiqueta del tram.
+                valors = numeros_sense_percentatge([line]) + valors
+            if len(valors) < 3:
                 continue
-            volum = parse_local_number(match.group("volum"))
-            preu = parse_local_number(match.group("preu"))
-            import_eur = parse_local_number(match.group("import"))
-            if volum is None or preu is None or import_eur is None:
-                continue
+
+            # En el text extret del PDF d'Agbar l'ordre és preu, volum,
+            # import, encara que visualment la taula mostri volum, preu, import.
+            preu, volum, import_eur = valors[:3]
+            if abs(round(preu * volum + 1e-9, 2) - round(import_eur, 2)) > 0.02:
+                # Si l'ordre de lectura varia, busquem una combinació
+                # preu-volum-import coherent abans de descartar el tram.
+                coherent = None
+                for i in range(3):
+                    for j in range(3):
+                        if i == j:
+                            continue
+                        k = next(x for x in range(3) if x not in {i, j})
+                        if abs(round(valors[i] * valors[j] + 1e-9, 2) - round(valors[k], 2)) <= 0.02:
+                            coherent = (valors[i], valors[j], valors[k])
+                            break
+                    if coherent:
+                        break
+                if coherent is None:
+                    continue
+                preu, volum, import_eur = coherent
+
+            tram_label = re.sub(r"\s+", " ", line.strip())
+            tram_match = re.search(r"\bTram\s+(.*)", tram_label, re.IGNORECASE)
             trams.append({
-                "tram": match.group("tram").strip(),
-                "volum_m3": volum,
-                "preu_eur_m3": preu,
-                "import_eur": import_eur,
+                "tram": tram_match.group(1).strip() if tram_match else tram_label,
+                "volum_m3": float(volum),
+                "preu_eur_m3": float(preu),
+                "import_eur": float(import_eur),
             })
 
     volum_total = sum(t["volum_m3"] for t in trams) if trams else None
