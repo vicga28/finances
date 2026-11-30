@@ -960,6 +960,186 @@ def executar_backtesting_components_agbar(
 
 
 # ================================================================
+# 1C. AUDITORIA I HISTÒRIC DE CONSUM ELÈCTRIC P1/P2/P3
+# ================================================================
+
+def construir_base_consum_endesa(
+    factures_norm_df: pd.DataFrame,
+    cobertura_minima: float = 0.90,
+) -> dict[str, pd.DataFrame]:
+    """
+    Audita la continuïtat de les factures Endesa i construeix un
+    històric mensual de consum P1/P2/P3.
+
+    Només entren a la base mensual factures ordinàries, posteriors
+    a l'ocupació, no duplicades, amb els tres períodes complets i
+    conciliats amb el consum total. El consum es reparteix per dies
+    del període [data_inici, data_fi), no és una lectura mensual real.
+    """
+    buit = pd.DataFrame()
+    if factures_norm_df is None or factures_norm_df.empty:
+        return {
+            "mensual": buit, "detall_mensual": buit,
+            "factures_auditoria": buit, "buits": buit,
+            "solapaments": buit, "resum": buit,
+        }
+
+    df = factures_norm_df.copy()
+    companyia_col = (
+        "companyia_normalitzada"
+        if "companyia_normalitzada" in df.columns else "companyia"
+    )
+    endesa = df[
+        df[companyia_col].astype(str).str.strip().str.lower().eq("endesa")
+    ].copy()
+    if endesa.empty:
+        return {
+            "mensual": buit, "detall_mensual": buit,
+            "factures_auditoria": buit, "buits": buit,
+            "solapaments": buit, "resum": buit,
+        }
+
+    for c in ["data_inici", "data_fi", "data_emissio", "data_carrec"]:
+        if c in endesa.columns:
+            endesa[c] = pd.to_datetime(endesa[c], errors="coerce")
+        else:
+            endesa[c] = pd.NaT
+    camps = ["consum", "consum_p1_kwh", "consum_p2_kwh", "consum_p3_kwh"]
+    for c in camps:
+        endesa[c] = pd.to_numeric(
+            endesa[c] if c in endesa.columns else pd.Series(index=endesa.index, dtype=float),
+            errors="coerce",
+        )
+
+    endesa["suma_p123_kwh"] = endesa[
+        ["consum_p1_kwh", "consum_p2_kwh", "consum_p3_kwh"]
+    ].sum(axis=1, min_count=3)
+    endesa["diferencia_p123_kwh"] = (
+        endesa["suma_p123_kwh"] - endesa["consum"]
+    )
+    endesa["tolerancia_p123_kwh"] = (
+        endesa["consum"].abs().fillna(0) * 0.005
+    ).clip(lower=0.5)
+    endesa["p123_complets"] = endesa[
+        ["consum_p1_kwh", "consum_p2_kwh", "consum_p3_kwh"]
+    ].notna().all(axis=1)
+    endesa["p123_consistent"] = (
+        endesa["p123_complets"]
+        & endesa["consum"].notna()
+        & endesa["diferencia_p123_kwh"].abs().le(
+            endesa["tolerancia_p123_kwh"]
+        )
+    )
+    endesa["dies_periode"] = (
+        endesa["data_fi"] - endesa["data_inici"]
+    ).dt.days
+
+    tipus = (
+        endesa.get("tipus_factura_normalitzat",
+                   endesa.get("tipus_factura", pd.Series("", index=endesa.index)))
+        .astype(str).str.strip().str.lower()
+    )
+    duplicat = _bool_series(
+        endesa.get("duplicat_exclos", pd.Series(False, index=endesa.index))
+    )
+    endesa["apte_consum_p123"] = (
+        tipus.eq("ordinaria")
+        & endesa.get("fase_ocupacio", pd.Series("", index=endesa.index)).eq("ocupacio")
+        & ~duplicat
+        & endesa["data_inici"].notna()
+        & endesa["data_fi"].notna()
+        & endesa["dies_periode"].gt(0)
+        & endesa["p123_consistent"]
+        & endesa[["consum_p1_kwh", "consum_p2_kwh", "consum_p3_kwh"]].ge(0).all(axis=1)
+    )
+
+    # Continuïtat: només factures ordinàries no duplicades de l'etapa
+    # d'ocupació. Es conserva el detall per identificar exactament els buits.
+    seq = endesa[
+        tipus.eq("ordinaria")
+        & endesa.get("fase_ocupacio", pd.Series("", index=endesa.index)).eq("ocupacio")
+        & ~duplicat
+        & endesa["data_inici"].notna()
+        & endesa["data_fi"].notna()
+        & endesa["dies_periode"].gt(0)
+    ].sort_values(["data_inici", "data_fi"]).copy()
+    seq["inici_seguent"] = seq["data_inici"].shift(-1)
+    seq["diferencia_dies"] = (
+        seq["inici_seguent"] - seq["data_fi"]
+    ).dt.days
+    transicions = seq.dropna(subset=["inici_seguent"]).copy()
+    buits = transicions[transicions["diferencia_dies"] > 0].copy()
+    solapaments = transicions[transicions["diferencia_dies"] < 0].copy()
+
+    # Construcció d'una economia fictícia en kWh perquè es pugui
+    # reutilitzar exactament el repartiment diari i el control de cobertura.
+    registres = []
+    for _, row in endesa[endesa["apte_consum_p123"]].iterrows():
+        for concepte, camp in [
+            ("P1", "consum_p1_kwh"),
+            ("P2", "consum_p2_kwh"),
+            ("P3", "consum_p3_kwh"),
+        ]:
+            registres.append({
+                "factura_id": row.get("factura_id"),
+                "companyia": "Endesa",
+                "numero_factura": row.get("numero_factura"),
+                "concepte": concepte,
+                "data_inici": row["data_inici"],
+                "data_fi": row["data_fi"],
+                "data_emissio": row["data_emissio"],
+                "data_carrec": row["data_carrec"],
+                "fase_ocupacio": "ocupacio",
+                "tipus_factura": "ordinaria",
+                "duplicat_exclos": False,
+                "import_eur": float(row[camp]),
+            })
+
+    historic = construir_historic_mensual_economia_df(
+        pd.DataFrame(registres), cobertura_minima=cobertura_minima
+    ) if registres else {
+        "mensual": buit, "detall_mensual": buit
+    }
+    mensual = historic["mensual"].rename(
+        columns={"import_ordinari_eur": "consum_kwh"}
+    )
+    resum = pd.DataFrame([{
+        "factures_endesa": len(endesa),
+        "factures_ocupacio_ordinàries_no_duplicades": len(seq),
+        "factures_amb_p123_complet": int(endesa["p123_complets"].sum()),
+        "factures_p123_conciliades": int(endesa["p123_consistent"].sum()),
+        "factures_aptes_base_p123": int(endesa["apte_consum_p123"].sum()),
+        "buits_temporals": len(buits),
+        "solapaments_temporals": len(solapaments),
+        "tolerancia_p123": "max(0,5 kWh; 0,5%)",
+    }])
+    columnes_auditoria = [
+        "numero_factura", "data_inici", "data_fi", "data_emissio",
+        "tipus_factura_normalitzat", "fase_ocupacio", "duplicat_exclos",
+        "consum", "consum_p1_kwh", "consum_p2_kwh", "consum_p3_kwh",
+        "suma_p123_kwh", "diferencia_p123_kwh", "p123_consistent",
+        "apte_consum_p123",
+    ]
+    columnes_auditoria = [c for c in columnes_auditoria if c in endesa.columns]
+    return {
+        "mensual": mensual,
+        "detall_mensual": historic["detall_mensual"],
+        "factures_auditoria": endesa[columnes_auditoria].sort_values(
+            ["data_inici", "numero_factura"]
+        ).reset_index(drop=True),
+        "buits": buits[[
+            "numero_factura", "data_inici", "data_fi",
+            "inici_seguent", "diferencia_dies",
+        ]].reset_index(drop=True),
+        "solapaments": solapaments[[
+            "numero_factura", "data_inici", "data_fi",
+            "inici_seguent", "diferencia_dies",
+        ]].reset_index(drop=True),
+        "resum": resum,
+    }
+
+
+# ================================================================
 # 2. PREDICCIÓ DE L'IMPORT TOTAL DE FACTURA
 # ================================================================
 
