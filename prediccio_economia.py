@@ -728,6 +728,237 @@ def construir_base_components_agbar(
     }
 
 
+def executar_backtesting_components_agbar(
+    mensual_components_df: pd.DataFrame,
+    base_imports_df: pd.DataFrame,
+    cobertura_minima: float = 0.90,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Compara la predicció per suma de components d'Agbar amb la predicció
+    directa de l'import total, només sobre els mateixos mesos objectiu.
+
+    Cada component es prediu amb la mediana dels tres últims mesos aptes,
+    consecutius i disponibles el primer dia del mes objectiu. Un objectiu
+    només entra a la comparació si els sis components i el total tenen
+    observació apta, i si es poden generar totes les prediccions.
+    """
+    columnes_detall = [
+        "component", "mes", "model", "import_real_eur",
+        "import_predicte_eur", "error_eur", "error_absolut_eur",
+        "error_pct", "observacions_entrenament",
+        "ultima_data_disponible",
+    ]
+    if (
+        mensual_components_df is None
+        or mensual_components_df.empty
+        or base_imports_df is None
+        or base_imports_df.empty
+    ):
+        return pd.DataFrame(columns=columnes_detall), pd.DataFrame()
+
+    components = mensual_components_df.copy()
+    totals = base_imports_df.copy()
+    for df in (components, totals):
+        df["mes"] = pd.to_datetime(df["mes"], errors="coerce")
+        df["data_disponible"] = pd.to_datetime(
+            df["data_disponible"], errors="coerce"
+        )
+        df["import_ordinari_eur" if "import_ordinari_eur" in df.columns
+            else "import_observat_eur"] = pd.to_numeric(
+                df["import_ordinari_eur" if "import_ordinari_eur" in df.columns
+                   else "import_observat_eur"],
+                errors="coerce",
+            )
+
+    # La sèrie total es limita a Agbar, encara que la base contingui
+    # també Endesa i Naturgy.
+    totals = totals[
+        totals["companyia"].astype(str).str.strip().str.lower().str.contains(
+            "agbar|aigues|aigües", regex=True
+        )
+    ].copy()
+    if totals.empty:
+        return pd.DataFrame(columns=columnes_detall), pd.DataFrame()
+
+    components = components[
+        components["concepte"].isin(CONCEPTES_AGBAR_MODEL)
+    ].copy()
+    if set(components["concepte"].dropna().unique()) != set(CONCEPTES_AGBAR_MODEL):
+        return pd.DataFrame(columns=columnes_detall), pd.DataFrame()
+
+    components["mes_apte_model"] = _bool_series(
+        components["mes_apte_model"]
+    )
+    totals["mes_apte"] = _bool_series(totals["mes_apte"])
+
+    totals_valids = totals[
+        totals["mes_apte"]
+        & totals["cobertura"].ge(cobertura_minima)
+        & totals["import_observat_eur"].notna()
+    ].copy()
+
+    components_valids = components[
+        components["mes_apte_model"]
+        & components["cobertura"].ge(cobertura_minima)
+        & components["import_ordinari_eur"].notna()
+    ].copy()
+
+    # Només objectius amb els sis components aptes i total apte.
+    objectius_total = set(totals_valids["mes"].dropna())
+    mesos_per_concepte = {
+        concepte: set(
+            components_valids.loc[
+                components_valids["concepte"].eq(concepte), "mes"
+            ].dropna()
+        )
+        for concepte in CONCEPTES_AGBAR_MODEL
+    }
+    objectius = sorted(
+        objectius_total.intersection(
+            *[mesos_per_concepte[c] for c in CONCEPTES_AGBAR_MODEL]
+        )
+    )
+
+    registres = []
+    for mes in objectius:
+        origen = mes
+        prediccions_components = {}
+        prediccio_directa = None
+        valid = True
+
+        for concepte in CONCEPTES_AGBAR_MODEL:
+            serie = components[
+                components["concepte"].eq(concepte)
+            ].copy()
+            historic = serie[
+                serie["mes"].lt(mes)
+                & serie["mes_apte_model"]
+                & serie["cobertura"].ge(cobertura_minima)
+                & serie["data_disponible"].notna()
+                & serie["data_disponible"].le(origen)
+                & serie["import_ordinari_eur"].notna()
+            ].sort_values("mes")
+
+            recents = historic.tail(3)
+            consecutius = (
+                len(recents) == 3
+                and recents["mes"].dt.to_period("M").astype("int64")
+                .diff().dropna().eq(1).all()
+            )
+            if not consecutius:
+                valid = False
+                break
+
+            prediccions_components[concepte] = {
+                "prediccio": float(recents["import_ordinari_eur"].median()),
+                "observacions": len(historic),
+                "disponible": historic["data_disponible"].max(),
+            }
+
+        if not valid:
+            continue
+
+        historic_total = totals[
+            totals["mes"].lt(mes)
+            & totals["mes_apte"]
+            & totals["cobertura"].ge(cobertura_minima)
+            & totals["data_disponible"].notna()
+            & totals["data_disponible"].le(origen)
+            & totals["import_observat_eur"].notna()
+        ].sort_values("mes")
+        recents_total = historic_total.tail(3)
+        consecutius_total = (
+            len(recents_total) == 3
+            and recents_total["mes"].dt.to_period("M").astype("int64")
+            .diff().dropna().eq(1).all()
+        )
+        if not consecutius_total:
+            continue
+
+        real_components = components_valids[
+            components_valids["mes"].eq(mes)
+        ].set_index("concepte")["import_ordinari_eur"]
+        if not set(CONCEPTES_AGBAR_MODEL).issubset(real_components.index):
+            continue
+        real_total = float(
+            totals_valids.loc[totals_valids["mes"].eq(mes),
+                              "import_observat_eur"].iloc[0]
+        )
+        prediccio_components = sum(
+            item["prediccio"] for item in prediccions_components.values()
+        )
+        prediccio_directa = float(
+            recents_total["import_observat_eur"].median()
+        )
+
+        for concepte, item in prediccions_components.items():
+            real = float(real_components.loc[concepte])
+            estimat = item["prediccio"]
+            error = estimat - real
+            registres.append({
+                "component": concepte,
+                "mes": mes,
+                "model": "component_nivell_recent",
+                "import_real_eur": real,
+                "import_predicte_eur": estimat,
+                "error_eur": error,
+                "error_absolut_eur": abs(error),
+                "error_pct": error / real * 100 if real != 0 else float("nan"),
+                "observacions_entrenament": item["observacions"],
+                "ultima_data_disponible": item["disponible"],
+            })
+
+        for component, estimat, model in [
+            ("total_agregat_components", prediccio_components,
+             "suma_components"),
+            ("total_directe", prediccio_directa, "total_directe_nivell_recent"),
+        ]:
+            error = estimat - real_total
+            registres.append({
+                "component": component,
+                "mes": mes,
+                "model": model,
+                "import_real_eur": real_total,
+                "import_predicte_eur": estimat,
+                "error_eur": error,
+                "error_absolut_eur": abs(error),
+                "error_pct": error / real_total * 100 if real_total != 0 else float("nan"),
+                "observacions_entrenament": (
+                    sum(x["observacions"] for x in prediccions_components.values())
+                    if model == "suma_components" else len(historic_total)
+                ),
+                "ultima_data_disponible": (
+                    max(x["disponible"] for x in prediccions_components.values())
+                    if model == "suma_components"
+                    else historic_total["data_disponible"].max()
+                ),
+            })
+
+    detall = pd.DataFrame(registres, columns=columnes_detall)
+    if detall.empty:
+        return detall, pd.DataFrame()
+
+    resum = detall.groupby(
+        ["component", "model"], as_index=False
+    ).agg(
+        prediccions=("error_absolut_eur", "count"),
+        error_absolut_mitja_eur=("error_absolut_eur", "mean"),
+        error_absolut_mitja_pct=("error_pct", lambda s: s.abs().mean()),
+        biaix_eur=("error_eur", "mean"),
+        import_real_total_eur=("import_real_eur", "sum"),
+        error_absolut_total_eur=("error_absolut_eur", "sum"),
+    )
+    resum["error_absolut_ponderat_pct"] = (
+        resum["error_absolut_total_eur"]
+        / resum["import_real_total_eur"].replace(0, float("nan"))
+        * 100
+    )
+    resum = resum.sort_values(
+        ["component", "error_absolut_ponderat_pct"]
+    ).reset_index(drop=True)
+    return detall, resum
+
+
 # ================================================================
 # 2. PREDICCIÓ DE L'IMPORT TOTAL DE FACTURA
 # ================================================================
