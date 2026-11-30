@@ -340,6 +340,172 @@ else:
                 "Cal revisar el text extret del PDF abans de modelar."
             )
 
+        # Lectura orientada al model: quant pesa realment la tarifa per trams?
+        # Un tram únic només descriu el volum facturat; NO revela el límit del tram.
+        if registres_trams:
+            trams_df = pd.DataFrame(registres_trams)
+            trams_df["volum_m3"] = pd.to_numeric(
+                trams_df["volum_m3"], errors="coerce"
+            )
+            trams_df["preu_eur_m3"] = pd.to_numeric(
+                trams_df["preu_eur_m3"], errors="coerce"
+            )
+            trams_df["import_eur"] = pd.to_numeric(
+                trams_df["import_eur"], errors="coerce"
+            )
+
+            consum_factura = factures_agbar[
+                ["numero_factura", "consum", "tipus_lectura",
+                 "import_quota_servei_aigua", "import_consum_variable_aigua",
+                 "data_inici", "data_fi"]
+            ].copy()
+            consum_factura["consum"] = pd.to_numeric(
+                consum_factura["consum"], errors="coerce"
+            )
+            consum_factura["n_trams"] = consum_factura["numero_factura"].map(
+                trams_df.groupby("numero_factura").size()
+            ).fillna(0).astype(int)
+            consum_factura["dies_period"] = (
+                pd.to_datetime(consum_factura["data_fi"], errors="coerce")
+                - pd.to_datetime(consum_factura["data_inici"], errors="coerce")
+            ).dt.days
+            consum_factura["consum_m3_per_30_dies"] = (
+                consum_factura["consum"] / consum_factura["dies_period"] * 30.4375
+            )
+
+            st.write("Quin pes tenen els trams superiors?")
+            n_factures = len(consum_factura)
+            n_multitram = int((consum_factura["n_trams"] > 1).sum())
+            percent_multitram = (
+                100 * n_multitram / n_factures if n_factures else 0
+            )
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Factures analitzades", n_factures)
+            c2.metric("Factures amb més d'un tram", n_multitram)
+            c3.metric("Freqüència de diversos trams", f"{percent_multitram:.1f}%")
+
+            resum_consum = consum_factura["consum"].describe(
+                percentiles=[0.25, 0.5, 0.75, 0.9]
+            )
+            st.caption(
+                "Distribució del consum per factura (m³). És la dada més "
+                "directament útil per saber si els trams superiors afecten "
+                "sovint la despesa."
+            )
+            st.dataframe(
+                resum_consum.rename_axis("estadístic").rename("m3").to_frame().round(2),
+                use_container_width=True,
+            )
+
+            # Tarifes observades ponderades pel volum. La mitjana simple de
+            # preus no és adequada perquè cada tram pot tenir volums diferents.
+            resum_tarifes = (
+                trams_df.dropna(subset=["preu_eur_m3", "volum_m3"])
+                .groupby("preu_eur_m3", as_index=False)
+                .agg(
+                    volum_total_m3=("volum_m3", "sum"),
+                    import_total_eur=("import_eur", "sum"),
+                    observacions=("numero_factura", "count"),
+                    factures=("numero_factura", "nunique"),
+                )
+            )
+            resum_tarifes["preu_ponderat_eur_m3"] = (
+                resum_tarifes["import_total_eur"] / resum_tarifes["volum_total_m3"]
+            )
+            st.write("Tarifes variables observades")
+            st.dataframe(
+                resum_tarifes.sort_values("preu_eur_m3").round(4),
+                hide_index=True,
+                use_container_width=True,
+            )
+
+            # Només les factures amb diversos trams permeten observar
+            # directament un canvi de tarifa dins del mateix període.
+            factures_multitram = set(
+                consum_factura.loc[
+                    consum_factura["n_trams"] > 1, "numero_factura"
+                ]
+            )
+            if factures_multitram:
+                evidencia_multitram = trams_df[
+                    trams_df["numero_factura"].isin(factures_multitram)
+                ].copy()
+                evidencia_multitram = evidencia_multitram.sort_values(
+                    ["numero_factura", "ordre_tram"]
+                )
+                st.write("Factures que realment han arribat a més d'un tram")
+                st.dataframe(
+                    evidencia_multitram.round(5),
+                    hide_index=True,
+                    use_container_width=True,
+                )
+                primers_trams = (
+                    evidencia_multitram.sort_values(
+                        ["numero_factura", "ordre_tram"]
+                    )
+                    .groupby("numero_factura", as_index=False)
+                    .first()
+                )
+                primers_trams = primers_trams.merge(
+                    consum_factura[
+                        ["numero_factura", "dies_period"]
+                    ],
+                    on="numero_factura",
+                    how="left",
+                )
+                primers_trams["primer_tram_m3_per_30_dies"] = (
+                    primers_trams["volum_m3"]
+                    / primers_trams["dies_period"] * 30.4375
+                )
+                st.caption(
+                    "El volum del primer tram en aquestes factures és una "
+                    "evidència del punt on s'ha produït el salt de tarifa. "
+                    "La normalització a 30,44 dies facilita comparar períodes "
+                    "de durada diferent; no pressuposa que el llindar sigui fix."
+                )
+                st.dataframe(
+                    primers_trams[
+                        ["numero_factura", "dies_period", "volum_m3",
+                         "primer_tram_m3_per_30_dies", "preu_eur_m3"]
+                    ].round(4),
+                    hide_index=True,
+                    use_container_width=True,
+                )
+            else:
+                st.info(
+                    "En aquesta mostra no hi ha factures amb més d'un tram. "
+                    "Per tant, no podem estimar els llindars superiors; no "
+                    "els inferirem a partir de les etiquetes de tram únic."
+                )
+
+            st.write("Quota fixa i part variable")
+            consum_factura["pes_quota_fixa_pct"] = (
+                100 * consum_factura["import_quota_servei_aigua"]
+                / (
+                    consum_factura["import_quota_servei_aigua"]
+                    + consum_factura["import_consum_variable_aigua"]
+                )
+            )
+            resum_estructura = pd.DataFrame({
+                "indicador": [
+                    "Quota fixa mediana (€)",
+                    "Part variable mediana (€)",
+                    "Pes de la quota fixa (mediana, %)",
+                    "Consum mensualitzat (mediana, m³/30 dies)",
+                ],
+                "valor": [
+                    consum_factura["import_quota_servei_aigua"].median(),
+                    consum_factura["import_consum_variable_aigua"].median(),
+                    consum_factura["pes_quota_fixa_pct"].median(),
+                    consum_factura["consum_m3_per_30_dies"].median(),
+                ],
+            })
+            st.dataframe(
+                resum_estructura.round(3),
+                hide_index=True,
+                use_container_width=True,
+            )
+
         st.download_button(
             "Descarregar taula de factures d'aigua",
             taula_aigua.to_csv(index=False).encode("utf-8-sig"),
