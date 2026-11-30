@@ -191,9 +191,12 @@ st.subheader("5. Anàlisi del subministrament d'aigua")
 factures_agbar = st.session_state.get(
     "forecast_imports_factures", pd.DataFrame()
 ).copy()
+
 if factures_agbar.empty:
     st.info("Actualitza les dades per analitzar el desglossament del subministrament.")
 else:
+    # Mostrem només factures ordinàries del període d'ocupació i sense
+    # duplicats coneguts, que són les observacions pertinents per al model.
     if "companyia_normalitzada" in factures_agbar.columns:
         factures_agbar = factures_agbar[
             factures_agbar["companyia_normalitzada"].eq("Agbar")
@@ -222,29 +225,133 @@ else:
     columnes_aigua = [
         c for c in columnes_aigua if c in factures_agbar.columns
     ]
+
     if factures_agbar.empty:
         st.info("No hi ha factures ordinàries d'Agbar aptes per mostrar.")
     else:
         st.caption(
-            "El detall de tarifa prové de la taula del dors de cada factura. "
-            "La quota del servei i el consum per trams es mantenen separats; "
-            "els registres parcials no s'imputen."
+            "Taula principal: una fila per factura. Inclou lectures reals i "
+            "estimades per poder auditar l'extracció; després decidirem quines "
+            "observacions entren al model."
         )
+        taula_aigua = factures_agbar[columnes_aigua].copy()
+        if "data_inici" in taula_aigua.columns:
+            taula_aigua = taula_aigua.sort_values("data_inici")
         st.dataframe(
-            factures_agbar[columnes_aigua].sort_values(
-                "data_inici"
-            ).round(4),
+            taula_aigua.round(4),
             hide_index=True,
             use_container_width=True,
         )
-        if "estat_detall_subministrament" in factures_agbar.columns:
-            st.write("Cobertura del detall tarifari")
+
+        # Diagnòstic de conciliació: el detall ha de reproduir tant el
+        # consum com l'import de subministrament de la primera pàgina.
+        diagnostics = factures_agbar.copy()
+        for col in [
+            "consum", "import_subministrament_aigua",
+            "import_quota_servei_aigua", "import_consum_variable_aigua",
+            "consum_m3_detall_subministrament",
+        ]:
+            if col in diagnostics.columns:
+                diagnostics[col] = pd.to_numeric(
+                    diagnostics[col], errors="coerce"
+                )
+
+        diagnostics["diferencia_consum_m3"] = (
+            diagnostics["consum_m3_detall_subministrament"]
+            - diagnostics["consum"]
+        )
+        diagnostics["diferencia_import_eur"] = (
+            diagnostics["import_quota_servei_aigua"]
+            + diagnostics["import_consum_variable_aigua"]
+            - diagnostics["import_subministrament_aigua"]
+        )
+        diagnostics["consum_conciliat"] = (
+            diagnostics["diferencia_consum_m3"].abs() <= 0.01
+        )
+        diagnostics["import_conciliat"] = (
+            diagnostics["diferencia_import_eur"].abs() <= 0.02
+        )
+
+        st.write("Resum de cobertura i conciliació")
+        resum_detall = (
+            diagnostics.groupby(
+                "estat_detall_subministrament", dropna=False
+            )
+            .agg(
+                factures=("numero_factura", "count"),
+                quota_identificada=("import_quota_servei_aigua", "count"),
+                variable_identificat=("import_consum_variable_aigua", "count"),
+                consum_detall_identificat=("consum_m3_detall_subministrament", "count"),
+            )
+            .reset_index()
+        )
+        st.dataframe(
+            resum_detall, hide_index=True, use_container_width=True
+        )
+        st.write("Comprovacions factura a factura")
+        columnes_diag = [
+            "numero_factura", "consum", "consum_m3_detall_subministrament",
+            "diferencia_consum_m3", "consum_conciliat",
+            "import_subministrament_aigua", "import_quota_servei_aigua",
+            "import_consum_variable_aigua", "diferencia_import_eur",
+            "import_conciliat", "estat_detall_subministrament",
+        ]
+        st.dataframe(
+            diagnostics[[c for c in columnes_diag if c in diagnostics.columns]]
+            .sort_values("numero_factura")
+            .round(4),
+            hide_index=True,
+            use_container_width=True,
+        )
+
+        # Despleguem els trams: una fila per factura i tram, més fàcil
+        # de copiar i analitzar que una llista de diccionaris dins una cel·la.
+        registres_trams = []
+        for _, factura in factures_agbar.iterrows():
+            trams = factura.get("trams_consum_aigua")
+            if not isinstance(trams, (list, tuple)):
+                continue
+            for ordre, tram in enumerate(trams, start=1):
+                if not isinstance(tram, dict):
+                    continue
+                registres_trams.append({
+                    "numero_factura": factura.get("numero_factura"),
+                    "data_inici": factura.get("data_inici"),
+                    "data_fi": factura.get("data_fi"),
+                    "consum_factura_m3": factura.get("consum"),
+                    "ordre_tram": ordre,
+                    "tram": tram.get("tram"),
+                    "volum_m3": tram.get("volum_m3"),
+                    "preu_eur_m3": tram.get("preu_eur_m3"),
+                    "import_eur": tram.get("import_eur"),
+                })
+
+        st.write("Detall dels trams de consum — una fila per tram")
+        if registres_trams:
+            taula_trams = pd.DataFrame(registres_trams)
             st.dataframe(
-                factures_agbar.groupby(
-                    "estat_detall_subministrament", dropna=False
-                ).size().reset_index(name="factures"),
+                taula_trams.round(5),
                 hide_index=True,
                 use_container_width=True,
+            )
+        else:
+            st.warning(
+                "No s'han identificat trams en aquestes factures. "
+                "Cal revisar el text extret del PDF abans de modelar."
+            )
+
+        st.download_button(
+            "Descarregar taula de factures d'aigua",
+            taula_aigua.to_csv(index=False).encode("utf-8-sig"),
+            "agbar_subministrament_factures.csv",
+            "text/csv",
+        )
+        if registres_trams:
+            st.download_button(
+                "Descarregar detall dels trams",
+                pd.DataFrame(registres_trams).to_csv(index=False).encode("utf-8-sig"),
+                "agbar_subministrament_trams.csv",
+                "text/csv",
             )
 
 st.subheader("6. Descàrregues")
