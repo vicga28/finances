@@ -187,7 +187,67 @@ else:
                     hide_index=True, use_container_width=True,
                 )
 
-st.subheader("5. Descàrregues")
+st.subheader("5. Anàlisi del subministrament d'aigua")
+factures_agbar = st.session_state.get(
+    "forecast_imports_factures", pd.DataFrame()
+).copy()
+if factures_agbar.empty:
+    st.info("Actualitza les dades per analitzar el desglossament del subministrament.")
+else:
+    if "companyia_normalitzada" in factures_agbar.columns:
+        factures_agbar = factures_agbar[
+            factures_agbar["companyia_normalitzada"].eq("Agbar")
+        ].copy()
+    if "fase_ocupacio" in factures_agbar.columns:
+        factures_agbar = factures_agbar[
+            factures_agbar["fase_ocupacio"].eq("ocupacio")
+        ].copy()
+    if "tipus_factura_normalitzat" in factures_agbar.columns:
+        factures_agbar = factures_agbar[
+            factures_agbar["tipus_factura_normalitzat"].eq("ordinaria")
+        ].copy()
+    if "duplicat_exclos" in factures_agbar.columns:
+        factures_agbar = factures_agbar[
+            ~factures_agbar["duplicat_exclos"].fillna(False).astype(bool)
+        ].copy()
+
+    columnes_aigua = [
+        "numero_factura", "data_inici", "data_fi", "data_emissio",
+        "consum", "tipus_lectura", "import_subministrament_aigua",
+        "import_quota_servei_aigua", "import_consum_variable_aigua",
+        "consum_m3_detall_subministrament",
+        "preu_mitja_variable_aigua_eur_m3",
+        "estat_detall_subministrament", "trams_consum_aigua",
+    ]
+    columnes_aigua = [
+        c for c in columnes_aigua if c in factures_agbar.columns
+    ]
+    if factures_agbar.empty:
+        st.info("No hi ha factures ordinàries d'Agbar aptes per mostrar.")
+    else:
+        st.caption(
+            "El detall de tarifa prové de la taula del dors de cada factura. "
+            "La quota del servei i el consum per trams es mantenen separats; "
+            "els registres parcials no s'imputen."
+        )
+        st.dataframe(
+            factures_agbar[columnes_aigua].sort_values(
+                "data_inici"
+            ).round(4),
+            hide_index=True,
+            use_container_width=True,
+        )
+        if "estat_detall_subministrament" in factures_agbar.columns:
+            st.write("Cobertura del detall tarifari")
+            st.dataframe(
+                factures_agbar.groupby(
+                    "estat_detall_subministrament", dropna=False
+                ).size().reset_index(name="factures"),
+                hide_index=True,
+                use_container_width=True,
+            )
+
+st.subheader("6. Descàrregues")
 st.download_button(
     "Descarregar base mensual",
     base.to_csv(index=False).encode("utf-8-sig"),
