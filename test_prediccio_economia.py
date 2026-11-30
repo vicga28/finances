@@ -536,3 +536,76 @@ def test_base_subministrament_agbar_separa_quota_variable_i_consum():
     assert base["consum_m3"].eq(5.0).all()
     assert base["preu_variable_eur_m3"].eq(0.8).all()
     assert base["import_subministrament_eur"].eq(20.0).all()
+
+
+
+def test_base_consum_endesa_reparteix_p123_i_detecta_buit_temporal():
+    from prediccio_economia import construir_base_consum_endesa
+
+    factures = pd.DataFrame([
+        {
+            "factura_id": "E1", "companyia_normalitzada": "Endesa",
+            "numero_factura": "E1", "data_inici": "2023-08-01",
+            "data_fi": "2023-09-01", "data_emissio": "2023-09-05",
+            "data_carrec": None, "fase_ocupacio": "ocupacio",
+            "tipus_factura_normalitzat": "ordinaria",
+            "duplicat_exclos": False, "consum": 100.0,
+            "consum_p1_kwh": 20.0, "consum_p2_kwh": 30.0,
+            "consum_p3_kwh": 50.0,
+        },
+        {
+            "factura_id": "E2", "companyia_normalitzada": "Endesa",
+            "numero_factura": "E2", "data_inici": "2023-10-01",
+            "data_fi": "2023-11-01", "data_emissio": "2023-11-05",
+            "data_carrec": None, "fase_ocupacio": "ocupacio",
+            "tipus_factura_normalitzat": "ordinaria",
+            "duplicat_exclos": False, "consum": 120.0,
+            "consum_p1_kwh": 20.0, "consum_p2_kwh": 40.0,
+            "consum_p3_kwh": 60.0,
+        },
+    ])
+
+    resultat = construir_base_consum_endesa(factures)
+
+    assert resultat["resum"].iloc[0]["factures_aptes_base_p123"] == 2
+    assert len(resultat["buits"]) == 1
+    assert resultat["buits"].iloc[0]["diferencia_dies"] == 30
+    mensual = resultat["mensual"]
+    assert set(mensual["concepte"]) == {"P1", "P2", "P3"}
+    assert mensual["mes_apte_model"].all()
+    assert round(mensual.loc[ mensual["concepte"].eq("P1"), "consum_kwh"].sum(), 6) == 40.0
+
+
+def test_base_consum_endesa_exclou_regularitzacio_i_p123_inconsistent():
+    from prediccio_economia import construir_base_consum_endesa
+
+    factures = pd.DataFrame([
+        {
+            "factura_id": "E1", "companyia_normalitzada": "Endesa",
+            "numero_factura": "E1", "data_inici": "2023-08-01",
+            "data_fi": "2023-09-01", "data_emissio": "2023-09-05",
+            "data_carrec": None, "fase_ocupacio": "ocupacio",
+            "tipus_factura_normalitzat": "ordinaria",
+            "duplicat_exclos": False, "consum": 100.0,
+            "consum_p1_kwh": 20.0, "consum_p2_kwh": 30.0,
+            "consum_p3_kwh": 49.0,
+        },
+        {
+            "factura_id": "R1", "companyia_normalitzada": "Endesa",
+            "numero_factura": "R1", "data_inici": "2023-09-01",
+            "data_fi": "2023-10-01", "data_emissio": "2023-10-05",
+            "data_carrec": None, "fase_ocupacio": "ocupacio",
+            "tipus_factura_normalitzat": "regularitzacio",
+            "duplicat_exclos": False, "consum": 100.0,
+            "consum_p1_kwh": 20.0, "consum_p2_kwh": 30.0,
+            "consum_p3_kwh": 50.0,
+        },
+    ])
+
+    resultat = construir_base_consum_endesa(factures)
+
+    assert resultat["resum"].iloc[0]["factures_aptes_base_p123"] == 0
+    assert resultat["mensual"].empty
+    auditoria = resultat["factures_auditoria"].set_index("numero_factura")
+    assert not bool(auditoria.loc["E1", "p123_consistent"])
+    assert not bool(auditoria.loc["R1", "apte_consum_p123"])
