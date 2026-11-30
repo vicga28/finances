@@ -54,10 +54,17 @@ def test_parseig_detall_subministrament_aigua_quota_i_tram():
 
     text = """
     DETALL CONCEPTES A PAGAR
-    Quota del servei                                      18,66     10%
+    Quota del servei
+    18,66
+    10%
     Consum
-    Tram fins a 2 m³                         2       0,8229       1,65     10%
-    SUBMINISTRAMENT D'AIGUA                              20,31
+    Tram fins a 2 m³
+    0,8229
+    2
+    1,65
+    10%
+    SUBMINISTRAMENT D'AIGUA
+    20,31
     """
     resultat = parse_aigues_subministrament_detall(text)
 
@@ -73,11 +80,22 @@ def test_parseig_detall_subministrament_aigua_suma_trams():
     from invoice_reader import parse_aigues_subministrament_detall
 
     text = """
-    Quota del servei 18,66 10%
+    Quota del servei
+    18,66
+    10%
     Consum
-    Tram fins a 2 m³ 2 0,8229 1,65 10%
-    Tram de 2 a 5 m³ 3 1,2345 3,70 10%
-    SUBMINISTRAMENT D'AIGUA 24,01
+    Tram fins a 2 m³
+    0,8229
+    2
+    1,65
+    10%
+    Tram de 2 a 5 m³
+    1,2345
+    3
+    3,70
+    10%
+    SUBMINISTRAMENT D'AIGUA
+    24,01
     """
     resultat = parse_aigues_subministrament_detall(text)
 
