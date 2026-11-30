@@ -473,3 +473,66 @@ def test_components_agbar_no_imputa_altres_conceptes_absents():
     assert resultat["diagnostic"].iloc[0]["tractament"] == "incompleta_exclosa"
     assert resultat["mensual"].empty
 
+
+
+def test_backtesting_subministrament_agbar_compara_models_en_mateixos_mesos():
+    from prediccio_economia import executar_backtesting_subministrament_agbar
+
+    mesos = pd.date_range("2024-01-01", periods=6, freq="MS")
+    base = pd.DataFrame([
+        {
+            "mes": mes,
+            "quota_fixa": 8.0,
+            "import_variable": 2.4,
+            "consum_m3": 3.0,
+            "preu_variable_eur_m3": 0.8,
+            "import_subministrament_eur": 10.4,
+            "cobertura": 1.0,
+            "mes_apte_model": True,
+            "data_disponible": mes + pd.offsets.MonthBegin(1),
+        }
+        for mes in mesos
+    ])
+
+    detall, resum = executar_backtesting_subministrament_agbar(base)
+
+    assert not detall.empty
+    assert set(resum["model"]) == {
+        "subministrament_directe_nivell_recent",
+        "quota_mes_consum_per_tarifa",
+    }
+    assert detall.groupby("mes")["model"].nunique().eq(2).all()
+    assert detall["error_absolut_eur"].max() < 1e-9
+
+
+def test_base_subministrament_agbar_separa_quota_variable_i_consum():
+    from prediccio_economia import construir_base_subministrament_agbar
+
+    factures = pd.DataFrame([
+        {
+            "factura_id": f"A{i}",
+            "companyia_normalitzada": "Agbar",
+            "numero_factura": f"A{i}",
+            "data_inici": f"2024-{i:02d}-01",
+            "data_fi": f"2024-{i+1:02d}-01",
+            "data_emissio": f"2024-{i+1:02d}-01",
+            "data_carrec": None,
+            "fase_ocupacio": "ocupacio",
+            "tipus_factura_normalitzat": "ordinaria",
+            "duplicat_exclos": False,
+            "tipus_lectura_normalitzat": "real",
+            "import_quota_servei_aigua": 16.0,
+            "import_consum_variable_aigua": 4.0,
+            "consum_m3_detall_subministrament": 5.0,
+        }
+        for i in range(1, 7)
+    ])
+
+    base = construir_base_subministrament_agbar(factures)
+
+    assert len(base) == 6
+    assert base["quota_fixa"].eq(16.0).all()
+    assert base["import_variable"].eq(4.0).all()
+    assert base["consum_m3"].eq(5.0).all()
+    assert base["preu_variable_eur_m3"].eq(0.8).all()
+    assert base["import_subministrament_eur"].eq(20.0).all()
