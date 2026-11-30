@@ -963,6 +963,230 @@ def executar_backtesting_components_agbar(
 # 2. PREDICCIÓ DE L'IMPORT TOTAL DE FACTURA
 # ================================================================
 
+
+def construir_base_subministrament_agbar(
+    factures_norm_df: pd.DataFrame,
+    cobertura_minima: float = 0.90,
+) -> pd.DataFrame:
+    """
+    Construeix una sèrie mensual de quota fixa, cost variable i consum
+    d'Agbar a partir del desglossament verificat de les factures.
+
+    Només utilitza factures ordinàries, no duplicades, posteriors a
+    l'ocupació i amb lectura real. Els tres valors es distribueixen
+    proporcionalment als dies del període amb el mateix criteri que
+    la resta de l'històric econòmic.
+    """
+    columnes = [
+        "companyia", "concepte", "mes", "dies_calendari", "dies_coberts",
+        "cobertura", "factures_contribuents", "factures_sense_data_emissio",
+        "import_ordinari_eur", "data_disponible", "solapament",
+        "mes_apte_model",
+    ]
+    if factures_norm_df is None or factures_norm_df.empty:
+        return pd.DataFrame()
+
+    df = factures_norm_df.copy()
+    companyia_col = (
+        "companyia_normalitzada"
+        if "companyia_normalitzada" in df.columns else "companyia"
+    )
+    df = df[
+        df[companyia_col].astype(str).str.strip().str.lower()
+        .str.contains("agbar|aigues|aigües", regex=True)
+    ].copy()
+
+    if "tipus_factura_normalitzat" in df.columns:
+        df = df[df["tipus_factura_normalitzat"].eq("ordinaria")].copy()
+    elif "tipus_factura" in df.columns:
+        df = df[df["tipus_factura"].astype(str).str.lower().eq("ordinaria")].copy()
+    if "fase_ocupacio" in df.columns:
+        df = df[df["fase_ocupacio"].eq("ocupacio")].copy()
+    if "duplicat_exclos" in df.columns:
+        df = df[~_bool_series(df["duplicat_exclos"])].copy()
+    if "tipus_lectura_normalitzat" in df.columns:
+        df = df[df["tipus_lectura_normalitzat"].eq("real")].copy()
+    elif "tipus_lectura" in df.columns:
+        df = df[df["tipus_lectura"].astype(str).str.lower().eq("real")].copy()
+
+    registres = []
+    camps = {
+        "quota_fixa": "import_quota_servei_aigua",
+        "import_variable": "import_consum_variable_aigua",
+        "consum_m3": "consum_m3_detall_subministrament",
+    }
+    for _, row in df.iterrows():
+        for concepte, camp in camps.items():
+            valor = pd.to_numeric(pd.Series([row.get(camp)]), errors="coerce").iloc[0]
+            if pd.isna(valor) or valor < 0:
+                continue
+            registres.append({
+                "factura_id": row.get("factura_id"),
+                "companyia": "Agbar",
+                "numero_factura": row.get("numero_factura"),
+                "concepte": concepte,
+                "data_inici": row.get("data_inici"),
+                "data_fi": row.get("data_fi"),
+                "data_emissio": row.get("data_emissio"),
+                "data_carrec": row.get("data_carrec"),
+                "fase_ocupacio": row.get("fase_ocupacio", "ocupacio"),
+                "tipus_factura": "ordinaria",
+                "duplicat_exclos": row.get("duplicat_exclos", False),
+                "import_eur": float(valor),
+            })
+
+    if not registres:
+        return pd.DataFrame()
+    mensual = construir_historic_mensual_economia_df(
+        pd.DataFrame(registres), cobertura_minima=cobertura_minima
+    )["mensual"]
+    if mensual.empty:
+        return pd.DataFrame()
+
+    valors = mensual.pivot(
+        index="mes", columns="concepte", values="import_ordinari_eur"
+    )
+    metadades = mensual.groupby("mes", as_index=True).agg(
+        cobertura=("cobertura", "min"),
+        mes_apte_model=("mes_apte_model", "all"),
+        data_disponible=("data_disponible", "max"),
+        solapament=("solapament", "any"),
+    )
+    resultat = valors.join(metadades, how="inner").reset_index()
+    requerides = ["quota_fixa", "import_variable", "consum_m3"]
+    if not set(requerides).issubset(resultat.columns):
+        return pd.DataFrame()
+    resultat["preu_variable_eur_m3"] = (
+        resultat["import_variable"]
+        / resultat["consum_m3"].replace(0, float("nan"))
+    )
+    resultat["import_subministrament_eur"] = (
+        resultat["quota_fixa"] + resultat["import_variable"]
+    )
+    resultat["companyia"] = "Agbar"
+    return resultat.sort_values("mes").reset_index(drop=True)
+
+
+def executar_backtesting_subministrament_agbar(
+    base_subministrament_df: pd.DataFrame,
+    mesos_objectiu=None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Compara, sobre els mateixos mesos objectiu:
+      1) nivell recent directe: mediana dels tres últims imports mensuals;
+      2) descomposició: última quota coneguda + consum recent (mediana de
+         tres mesos) multiplicat per l'últim preu variable conegut.
+
+    Només utilitza informació disponible el primer dia del mes objectiu.
+    """
+    columnes = [
+        "mes", "model", "import_real_eur", "import_predicte_eur",
+        "error_eur", "error_absolut_eur", "error_pct",
+        "quota_utilitzada_eur", "consum_previst_m3",
+        "preu_variable_utilitzat_eur_m3", "mesos_entrenament",
+        "ultima_data_disponible",
+    ]
+    if base_subministrament_df is None or base_subministrament_df.empty:
+        return pd.DataFrame(columns=columnes), pd.DataFrame()
+
+    df = base_subministrament_df.copy()
+    df["mes"] = pd.to_datetime(df["mes"], errors="coerce")
+    df["data_disponible"] = pd.to_datetime(df["data_disponible"], errors="coerce")
+    for c in ["quota_fixa", "import_variable", "consum_m3",
+              "preu_variable_eur_m3", "import_subministrament_eur",
+              "cobertura"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    df["mes_apte_model"] = _bool_series(df["mes_apte_model"])
+    valid = df[
+        df["mes_apte_model"] & df["cobertura"].ge(0.90)
+        & df["data_disponible"].notna()
+        & df["import_subministrament_eur"].notna()
+    ].copy()
+
+    objectius = sorted(valid["mes"].dropna().unique())
+    if mesos_objectiu is not None:
+        objectius = sorted(set(objectius).intersection(
+            pd.to_datetime(pd.Series(list(mesos_objectiu)), errors="coerce").dropna()
+        ))
+
+    registres = []
+    for mes in objectius:
+        origen = pd.Timestamp(mes)
+        historic = valid[
+            valid["mes"].lt(origen)
+            & valid["data_disponible"].le(origen)
+        ].sort_values("mes")
+        recents = historic.tail(3)
+        consecutius = (
+            len(recents) == 3
+            and recents["mes"].dt.to_period("M").astype("int64")
+            .diff().dropna().eq(1).all()
+        )
+        if not consecutius:
+            continue
+        objectiu = valid[valid["mes"].eq(origen)]
+        if objectiu.empty:
+            continue
+        real = float(objectiu["import_subministrament_eur"].iloc[0])
+
+        pred_directa = float(recents["import_subministrament_eur"].median())
+        quota_row = historic.dropna(subset=["quota_fixa"]).tail(1)
+        tarifa_row = historic.dropna(subset=["preu_variable_eur_m3"]).tail(1)
+        consums = historic.dropna(subset=["consum_m3"]).tail(3)
+        if quota_row.empty or tarifa_row.empty or len(consums) != 3:
+            continue
+        mesos_cons = consums["mes"].dt.to_period("M").astype("int64")
+        if not mesos_cons.diff().dropna().eq(1).all():
+            continue
+
+        quota = float(quota_row["quota_fixa"].iloc[0])
+        preu = float(tarifa_row["preu_variable_eur_m3"].iloc[0])
+        consum = float(consums["consum_m3"].median())
+        pred_formula = quota + consum * preu
+        disponible = max(
+            quota_row["data_disponible"].iloc[0],
+            tarifa_row["data_disponible"].iloc[0],
+            consums["data_disponible"].max(),
+        )
+
+        for model, estimat in [
+            ("subministrament_directe_nivell_recent", pred_directa),
+            ("quota_mes_consum_per_tarifa", pred_formula),
+        ]:
+            error = estimat - real
+            registres.append({
+                "mes": origen,
+                "model": model,
+                "import_real_eur": real,
+                "import_predicte_eur": estimat,
+                "error_eur": error,
+                "error_absolut_eur": abs(error),
+                "error_pct": error / real * 100 if real else float("nan"),
+                "quota_utilitzada_eur": quota if model == "quota_mes_consum_per_tarifa" else float("nan"),
+                "consum_previst_m3": consum if model == "quota_mes_consum_per_tarifa" else float("nan"),
+                "preu_variable_utilitzat_eur_m3": preu if model == "quota_mes_consum_per_tarifa" else float("nan"),
+                "mesos_entrenament": len(historic),
+                "ultima_data_disponible": disponible,
+            })
+
+    detall = pd.DataFrame(registres, columns=columnes)
+    if detall.empty:
+        return detall, pd.DataFrame()
+    resum = detall.groupby("model", as_index=False).agg(
+        prediccions=("error_absolut_eur", "count"),
+        mae_eur=("error_absolut_eur", "mean"),
+        mape_pct=("error_pct", lambda s: s.abs().mean()),
+        biaix_eur=("error_eur", "mean"),
+        error_absolut_total_eur=("error_absolut_eur", "sum"),
+        import_real_total_eur=("import_real_eur", "sum"),
+    )
+    resum["wape_pct"] = (
+        100 * resum["error_absolut_total_eur"]
+        / resum["import_real_total_eur"].replace(0, float("nan"))
+    )
+    return detall, resum.sort_values("wape_pct").reset_index(drop=True)
+
+
 def construir_base_prediccio_imports(
     factures_norm_df: pd.DataFrame,
     cobertura_minima: float = 0.90,
