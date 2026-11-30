@@ -15,6 +15,7 @@ from prediccio_economia import (
     executar_backtesting_components_agbar,
     construir_base_subministrament_agbar,
     executar_backtesting_subministrament_agbar,
+    construir_base_consum_endesa,
 )
 
 st.set_page_config(page_title="Predicció d'imports", layout="wide")
@@ -39,6 +40,9 @@ if st.button("Actualitzar dades des de Google Drive", type="primary"):
             taules.get("factures_norm_df", pd.DataFrame())
         )
         st.session_state["forecast_agbar_subministrament"] = construir_base_subministrament_agbar(
+            taules.get("factures_norm_df", pd.DataFrame())
+        )
+        st.session_state["forecast_endesa_consum"] = construir_base_consum_endesa(
             taules.get("factures_norm_df", pd.DataFrame())
         )
     st.success("Base econòmica actualitzada.")
@@ -244,7 +248,59 @@ else:
                     )
 
 
-st.subheader("5. Anàlisi del subministrament d'aigua")
+st.subheader("5. Auditoria i consum per franges — Endesa")
+endesa_data = st.session_state.get("forecast_endesa_consum", {})
+
+if not endesa_data:
+    st.info("Actualitza les dades per construir l'auditoria d'Endesa.")
+else:
+    st.write("Resum de qualitat i cobertura")
+    st.dataframe(endesa_data["resum"], hide_index=True, use_container_width=True)
+    st.caption(
+        "P1/P2/P3 només entren a l'històric quan els tres valors existeixen "
+        "i la seva suma concilia amb el consum total (tolerància: màxim entre "
+        "0,5 kWh i 0,5%). Les factures anteriors a l'ocupació, de transició, "
+        "regularitzacions i duplicades queden fora."
+    )
+
+    st.write("Continuïtat dels períodes de facturació")
+    if endesa_data["buits"].empty:
+        st.success("No s'han detectat buits temporals entre factures ordinàries.")
+    else:
+        st.warning(
+            "S'han detectat intervals sense factura ordinària registrada. "
+            "Això no prova que falti un rebut: pot ser un buit real de servei "
+            "o una incidència d'extracció."
+        )
+        st.dataframe(endesa_data["buits"], hide_index=True, use_container_width=True)
+    if not endesa_data["solapaments"].empty:
+        st.warning("S'han detectat períodes de facturació solapats.")
+        st.dataframe(endesa_data["solapaments"], hide_index=True, use_container_width=True)
+
+    st.write("Auditoria factura a factura")
+    st.dataframe(
+        endesa_data["factures_auditoria"].round(4),
+        hide_index=True,
+        use_container_width=True,
+    )
+
+    st.write("Històric mensual estimat per període tarifari")
+    mensual_endesa = endesa_data["mensual"]
+    if mensual_endesa.empty:
+        st.info("Encara no hi ha prou factures conciliades per crear l'històric mensual.")
+    else:
+        st.dataframe(
+            mensual_endesa.sort_values(["concepte", "mes"]).round(3),
+            hide_index=True,
+            use_container_width=True,
+        )
+        st.caption(
+            "Els kWh de cada factura es distribueixen uniformement pels dies "
+            "del període [inici, fi). Per tant, les xifres mensuals són una "
+            "estimació de repartiment temporal, no lectures reals per mes."
+        )
+
+st.subheader("6. Anàlisi del subministrament d'aigua")
 factures_agbar = st.session_state.get(
     "forecast_imports_factures", pd.DataFrame()
 ).copy()
@@ -577,7 +633,7 @@ else:
                 "text/csv",
             )
 
-st.subheader("6. Auditoria de factures d'electricitat — Endesa")
+st.subheader("7. Auditoria de factures d'electricitat — Endesa")
 factures_endesa = st.session_state.get(
     "forecast_imports_factures", pd.DataFrame()
 ).copy()
@@ -660,7 +716,7 @@ else:
             "text/csv",
         )
 
-st.subheader("7. Descàrregues")
+st.subheader("8. Descàrregues")
 st.download_button(
     "Descarregar base mensual",
     base.to_csv(index=False).encode("utf-8-sig"),
