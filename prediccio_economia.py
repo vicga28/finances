@@ -1017,9 +1017,10 @@ def construir_base_consum_endesa(
     endesa["diferencia_p123_kwh"] = (
         endesa["suma_p123_kwh"] - endesa["consum"]
     )
-    endesa["tolerancia_p123_kwh"] = (
-        endesa["consum"].abs().fillna(0) * 0.005
-    ).clip(lower=0.5)
+    # El format recent conserva decimals: tolerància fixa de 0,02 kWh.
+    # Les factures antigues arrodonides a kWh sencers queden fora per fase
+    # d'ocupació, no cal relaxar el control de conciliació.
+    endesa["tolerancia_p123_kwh"] = 0.02
     endesa["p123_complets"] = endesa[
         ["consum_p1_kwh", "consum_p2_kwh", "consum_p3_kwh"]
     ].notna().all(axis=1)
