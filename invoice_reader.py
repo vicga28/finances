@@ -662,6 +662,12 @@ def base_record(metadata: dict) -> dict:
         "lectures_aigua": [],
         "import_factura_aigua": None,
         "import_subministrament_aigua": None,
+        "import_quota_servei_aigua": None,
+        "import_consum_variable_aigua": None,
+        "consum_m3_detall_subministrament": None,
+        "preu_mitja_variable_aigua_eur_m3": None,
+        "trams_consum_aigua": [],
+        "estat_detall_subministrament": "no_identificat",
         "import_canon_aigua": None,
         "import_clavegueram": None,
         "import_iva_aigua": None,
@@ -1189,6 +1195,88 @@ def parse_endesa_legacy(text: str, metadata: dict) -> dict:
     return finalize_record(record)
 
 
+def parse_aigues_subministrament_detall(text: str) -> dict:
+    """
+    Extreu el desglossament del subministrament d'aigua de la taula
+    detallada de la factura: quota del servei i trams de consum.
+
+    Els imports es mantenen separats perquè la quota és essencialment
+    fixa i el consum depèn dels m³ i dels preus per tram. No dedueix
+    valors quan el detall no es pot identificar.
+    """
+    lines = normalize_text(text).splitlines()
+
+    quota = None
+    quota_index = None
+    for index, line in enumerate(lines):
+        if re.search(r"\bQuota\s+(?:del\s+)?servei\b", line, re.IGNORECASE):
+            match = re.search(
+                r"(-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2})",
+                line,
+            )
+            if match:
+                quota = parse_local_number(match.group(1))
+                quota_index = index
+                break
+
+    trams = []
+    if quota_index is not None:
+        inici = quota_index + 1
+        fi = len(lines)
+        for index in range(inici, len(lines)):
+            if re.search(r"SUBMINISTRAMENT\s+D['’]AIGUA", lines[index], re.IGNORECASE):
+                fi = index
+                break
+
+        bloc = lines[inici:fi]
+        pattern_tram = re.compile(
+            r"\bTram\s+(?P<tram>.*?)\s*m[³3]\s+"
+            r"(?P<volum>[\d.,]+)\s+"
+            r"(?P<preu>[\d.,]+)\s+"
+            r"(?P<import>[\d.,]+)(?:\s+\d{1,2}\s*%)?",
+            re.IGNORECASE,
+        )
+        for line in bloc:
+            match = pattern_tram.search(line)
+            if not match:
+                continue
+            volum = parse_local_number(match.group("volum"))
+            preu = parse_local_number(match.group("preu"))
+            import_eur = parse_local_number(match.group("import"))
+            if volum is None or preu is None or import_eur is None:
+                continue
+            trams.append({
+                "tram": match.group("tram").strip(),
+                "volum_m3": volum,
+                "preu_eur_m3": preu,
+                "import_eur": import_eur,
+            })
+
+    volum_total = sum(t["volum_m3"] for t in trams) if trams else None
+    import_variable = sum(t["import_eur"] for t in trams) if trams else None
+    preu_mitja = (
+        import_variable / volum_total
+        if volum_total is not None and volum_total > 0
+        else None
+    )
+
+    if quota is not None and trams:
+        estat = "complet"
+    elif quota is not None or trams:
+        estat = "parcial"
+    else:
+        estat = "no_identificat"
+
+    return {
+        "import_quota_servei_aigua": quota,
+        "import_consum_variable_aigua": import_variable,
+        "consum_m3_detall_subministrament": volum_total,
+        "preu_mitja_variable_aigua_eur_m3": preu_mitja,
+        "trams_consum_aigua": trams,
+        "estat_detall_subministrament": estat,
+    }
+
+
 def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
     """
     Parser d'Aigües de Barcelona.
@@ -1522,6 +1610,9 @@ def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
     record["import_subministrament_aigua"] = import_del_resum(
         r"SUBMINISTRAMENT\s+D['’]AIGUA\s+([\d.,]+)\s*€"
     )
+
+    # Detall del dors: quota fixa i consum variable per trams.
+    record.update(parse_aigues_subministrament_detall(text))
 
     record["import_canon_aigua"] = import_del_resum(
         r"C[AÀ]NON\s+DE\s+L['’]AIGUA\s+([\d.,]+)\s*€"
