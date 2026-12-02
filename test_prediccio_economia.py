@@ -373,7 +373,15 @@ def test_backtesting_components_agbar_compara_suma_i_total_en_mateixos_mesos():
     assert len(agregat) == 2
     assert len(directe) == 2
     assert set(agregat["mes"]) == set(directe["mes"])
-    assert (agregat["import_predicte_eur"] - directe["import_predicte_eur"]).abs().max() < 1e-9
+    imports_alineats = agregat[["mes", "import_predicte_eur"]].merge(
+        directe[["mes", "import_predicte_eur"]],
+        on="mes",
+        suffixes=("_agregat", "_directe"),
+    )
+    assert (
+        imports_alineats["import_predicte_eur_agregat"]
+        - imports_alineats["import_predicte_eur_directe"]
+    ).abs().max() < 1e-9
     assert {"suma_components", "total_directe_nivell_recent"}.issubset(
         set(resum["model"])
     )
