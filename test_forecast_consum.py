@@ -17,6 +17,17 @@ st.set_page_config(page_title="Predicció de consums", layout="wide")
 st.title("Predicció de consums")
 st.caption("Validació temporal dels models de consum, com a pas previ a predir imports.")
 
+
+def amb_etiqueta_servei(df):
+    """Etiqueta els serveis antics buits només a la còpia de presentació."""
+    resultat = df.copy()
+    if "servei" in resultat.columns:
+        resultat["servei"] = (
+            resultat["servei"].fillna("").astype(str).str.strip()
+            .replace("", "Servei no especificat (dades antigues)")
+        )
+    return resultat
+
 if st.button("Actualitzar dades des de Google Drive", type="primary"):
     with st.spinner("Extracció i preparació de les dades..."):
         factures = process_invoice_files(show_progress=False)
@@ -36,8 +47,14 @@ if base.empty:
     st.warning("No s'ha pogut construir cap sèrie mensual.")
     st.stop()
 
+# Les bases antigues no tenien la columna servei. Mantenim una clau buida
+# separada de qualsevol servei identificat i la substituïm només a la vista.
+if "servei" not in base.columns:
+    base["servei"] = ""
+base["servei"] = base["servei"].fillna("").astype(str).str.strip()
+
 st.subheader("1. Disponibilitat de dades")
-resum = base.groupby(["companyia", "unitat"], as_index=False).agg(
+resum = base.groupby(["companyia", "servei", "unitat"], as_index=False).agg(
     mesos=("mes", "count"),
     mesos_aptes=("mes_apte", "sum"),
     mesos_no_aptes=("mes_apte", lambda s: int((~s.fillna(False)).sum())),
@@ -47,7 +64,8 @@ resum = base.groupby(["companyia", "unitat"], as_index=False).agg(
 resum["percentatge_apte"] = (
     resum["mesos_aptes"] / resum["mesos"] * 100
 ).round(1)
-st.dataframe(resum, hide_index=True, use_container_width=True)
+st.caption("Disponibilitat per sèrie individual (companyia, servei i unitat).")
+st.dataframe(amb_etiqueta_servei(resum), hide_index=True, use_container_width=True)
 
 # Recompte de motius: un mateix mes pot tenir més d'un motiu d'exclusió.
 diagnostics = []
@@ -56,6 +74,7 @@ for _, fila in base.loc[~base["mes_apte"].fillna(False)].iterrows():
         if motiu:
             diagnostics.append({
                 "companyia": fila["companyia"],
+                "servei": fila["servei"],
                 "unitat": fila["unitat"],
                 "motiu": motiu,
                 "mes": fila["mes"],
@@ -63,27 +82,28 @@ for _, fila in base.loc[~base["mes_apte"].fillna(False)].iterrows():
 if diagnostics:
     diagnosi_df = pd.DataFrame(diagnostics)
     resum_motius = (
-        diagnosi_df.groupby(["companyia", "unitat", "motiu"], as_index=False)
+        diagnosi_df.groupby(["companyia", "servei", "unitat", "motiu"], as_index=False)
         .agg(mesos_afectats=("mes", "nunique"))
-        .sort_values(["companyia", "unitat", "mesos_afectats"],
-                     ascending=[True, True, False])
+        .sort_values(["companyia", "servei", "unitat", "mesos_afectats"],
+                     ascending=[True, True, True, False])
     )
     st.subheader("Motius d'exclusió dels mesos")
     st.caption("Els recomptes no són excloents: un mes pot presentar més d'un problema.")
-    st.dataframe(resum_motius, hide_index=True, use_container_width=True)
+    st.dataframe(amb_etiqueta_servei(resum_motius), hide_index=True, use_container_width=True)
     with st.expander("Consultar els mesos exclosos i els seus motius"):
         st.dataframe(
             base.loc[~base["mes_apte"].fillna(False),
-                     ["companyia", "unitat", "mes", "cobertura",
-                      "dies_coberts", "dies_mes", "factures_contribuents",
+                     ["companyia", "servei", "unitat", "mes", "cobertura",
+                      "dies_coberts", "dies_solapats", "dies_descoberts",
+                      "dies_mes", "factures_contribuents",
                       "factures_sense_data_emissio", "data_disponible",
                       "motius_no_apte"]].sort_values(
-                          ["companyia", "unitat", "mes"]),
+                          ["companyia", "servei", "unitat", "mes"]),
             hide_index=True, use_container_width=True
         )
 
 with st.expander("Consultar base mensual completa"):
-    st.dataframe(base, hide_index=True, use_container_width=True)
+    st.dataframe(amb_etiqueta_servei(base), hide_index=True, use_container_width=True)
 st.download_button("Descarregar base de predicció", base.to_csv(index=False).encode("utf-8-sig"),
                    "base_prediccio_consum.csv", "text/csv")
 
@@ -98,9 +118,11 @@ detall, resum_backtest = executar_backtesting_consum(base)
 if resum_backtest.empty:
     st.warning("No hi ha prou observacions disponibles a temps per avaluar els models.")
 else:
-    st.dataframe(resum_backtest.round(3), hide_index=True, use_container_width=True)
+    st.caption("Mètriques per sèrie individual; les files no agreguen serveis.")
+    st.dataframe(amb_etiqueta_servei(resum_backtest.round(3)), hide_index=True, use_container_width=True)
     with st.expander("Detall de prediccions històriques"):
-        st.dataframe(detall.sort_values(["companyia", "unitat", "mes", "model"]),
+        st.dataframe(amb_etiqueta_servei(detall.sort_values(
+                         ["companyia", "servei", "unitat", "mes", "model"])),
                      hide_index=True, use_container_width=True)
     st.download_button("Descarregar backtesting", detall.to_csv(index=False).encode("utf-8-sig"),
                        "backtesting_consum.csv", "text/csv")
@@ -111,6 +133,6 @@ mes_objectiu = st.date_input("Mes objectiu", value=(pd.Timestamp(date.today()) +
 if st.button("Calcular predicció"):
     st.session_state["forecast_consum_resultat"] = preveure_consum_mensual(base, pd.Timestamp(mes_objectiu))
 if "forecast_consum_resultat" in st.session_state:
-    st.dataframe(st.session_state["forecast_consum_resultat"].round(3),
+    st.dataframe(amb_etiqueta_servei(st.session_state["forecast_consum_resultat"].round(3)),
                  hide_index=True, use_container_width=True)
     st.caption("Models candidats: mediana dels darrers tres mesos i mediana del mateix mes en anys anteriors. No se selecciona cap model fins a valorar-ne el backtesting.")

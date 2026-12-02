@@ -37,6 +37,17 @@ def descarrega(nom, df):
         )
 
 
+def amb_etiqueta_servei(df):
+    """Etiqueta els serveis antics buits només a la còpia de presentació."""
+    resultat = df.copy()
+    if "servei" in resultat.columns:
+        resultat["servei"] = (
+            resultat["servei"].fillna("").astype(str).str.strip()
+            .replace("", "Servei no especificat (dades antigues)")
+        )
+    return resultat
+
+
 st.subheader("1. Extracció")
 if st.button("Extreure totes les factures", type="primary"):
     with st.spinner("Processant factures de Google Drive..."):
@@ -55,6 +66,7 @@ if factures_df.empty:
     st.stop()
 
 estat = factures_df.groupby(["companyia", "estat_extraccio"], dropna=False).size().reset_index(name="factures")
+st.caption("Recompte d'extracció agregat per companyia, entre serveis.")
 st.dataframe(estat, hide_index=True, use_container_width=True)
 descarrega("factures_extretes", factures_df)
 
@@ -85,8 +97,9 @@ for companyia, grup in historic.groupby("companyia_normalitzada"):
         "factures_aptes": len(bons), "factures_excloses": len(grup) - len(bons),
         "sense_data_emissio": int(dates.isna().sum()),
     })
+st.caption("Recompte de factures agregat per companyia, entre serveis; el detall següent identifica cada servei.")
 st.dataframe(pd.DataFrame(resum), hide_index=True, use_container_width=True)
-taula("Detall de factures i motius d'exclusió", historic)
+taula("Detall de factures i motius d'exclusió", amb_etiqueta_servei(historic))
 descarrega("historic_consum_periode", historic)
 
 st.divider()
@@ -107,14 +120,17 @@ distribuit = mensual.groupby("companyia_normalitzada", as_index=False).agg(
 reconciliacio = original.merge(distribuit, on="companyia_normalitzada", how="outer").fillna(0)
 reconciliacio["diferencia_m3"] = reconciliacio["m3_mensuals"] - reconciliacio["m3_facturats"]
 reconciliacio["diferencia_kwh"] = reconciliacio["kwh_mensuals"] - reconciliacio["kwh_facturats"]
-st.markdown("**Reconciliació de consums**")
+st.markdown("**Total de companyia agregat entre serveis — reconciliació de consums**")
 st.dataframe(reconciliacio.round(5), hide_index=True, use_container_width=True)
 
 cobertura_cols = [c for c in [
-    "companyia_normalitzada", "mes", "dies_coberts_m3", "dies_coberts_kwh",
-    "dies_calendari", "estat_cobertura_m3", "estat_cobertura_kwh",
+    "companyia_normalitzada", "servei", "mes", "dies_mes",
+    "dies_coberts_m3", "dies_solapats_m3", "dies_descoberts_m3",
+    "cobertura_m3_pct", "estat_cobertura_m3",
+    "dies_coberts_kwh", "dies_solapats_kwh", "dies_descoberts_kwh",
+    "cobertura_kwh_pct", "estat_cobertura_kwh",
 ] if c in mensual.columns]
-taula("Cobertura mensual detallada", mensual[cobertura_cols])
+taula("Cobertura mensual detallada", amb_etiqueta_servei(mensual[cobertura_cols]))
 solapaments = mensual[
     mensual.get("estat_cobertura_m3", pd.Series(index=mensual.index, dtype=object)).eq("solapament")
     | mensual.get("estat_cobertura_kwh", pd.Series(index=mensual.index, dtype=object)).eq("solapament")
@@ -123,7 +139,7 @@ if solapaments.empty:
     st.success("No s'han detectat solapaments mensuals.")
 else:
     st.warning(f"S'han detectat {len(solapaments)} mesos amb solapaments.")
-    st.dataframe(solapaments[cobertura_cols], hide_index=True, use_container_width=True)
+    st.dataframe(amb_etiqueta_servei(solapaments[cobertura_cols]), hide_index=True, use_container_width=True)
 
 st.divider()
 st.subheader("4. Estacionalitat")
@@ -132,27 +148,33 @@ if mensual_est.empty or resum_est.empty:
     st.info("Encara no hi ha prou dades per analitzar l'estacionalitat.")
     st.stop()
 
-for companyia, unitat, etiqueta in [("Agbar", "m3", "m³/dia"), ("Endesa", "kwh", "kWh/dia"), ("Naturgy", "kwh", "kWh/dia")]:
-    dades = mensual_est[mensual_est["companyia_normalitzada"].eq(companyia) & mensual_est["unitat"].eq(unitat)].copy()
-    if dades.empty:
-        continue
+mensual_est = mensual_est.copy()
+if "servei" not in mensual_est.columns:
+    mensual_est["servei"] = ""
+mensual_est["servei"] = mensual_est["servei"].fillna("").astype(str).str.strip()
+for (companyia, servei, unitat), dades in mensual_est.groupby(
+    ["companyia_normalitzada", "servei", "unitat"], dropna=False
+):
+    etiqueta = "m³/dia" if unitat == "m3" else "kWh/dia"
+    servei_label = str(servei).strip() or "Servei no especificat (dades antigues)"
+    titol_serie = f"{companyia} · {servei_label} · {unitat}"
     fig = px.line(dades, x="mes_num", y="consum_dia", color="any", markers=True,
-                  title=f"{companyia}: consum diari per any",
+                  title=f"{titol_serie}: consum diari per any",
                   labels={"mes_num": "Mes", "consum_dia": etiqueta, "any": "Any"})
     fig.update_xaxes(tickmode="array", tickvals=list(range(1, 13)), ticktext=NOMS_MESOS)
     st.plotly_chart(fig, use_container_width=True)
     indexades = dades[dades["index_estacional_any"].notna()]
     if not indexades.empty:
         fig_idx = px.line(indexades, x="mes_num", y="index_estacional_any", color="any", markers=True,
-                          title=f"{companyia}: índex estacional",
+                          title=f"{titol_serie}: índex estacional",
                           labels={"mes_num": "Mes", "index_estacional_any": "Índex (1 = mitjana anual)", "any": "Any"})
         fig_idx.add_hline(y=1, line_dash="dash")
         fig_idx.update_xaxes(tickmode="array", tickvals=list(range(1, 13)), ticktext=NOMS_MESOS)
         st.plotly_chart(fig_idx, use_container_width=True)
 
 solidesa = construir_solidesa_estacional_df(mensual_est)
-taula("Resum estacional per mes", resum_est)
-taula("Qualitat i estabilitat del patró estacional", solidesa)
+taula("Resum estacional per mes", amb_etiqueta_servei(resum_est))
+taula("Qualitat i estabilitat del patró estacional", amb_etiqueta_servei(solidesa))
 descarrega("historic_mensual", mensual)
-descarrega("resum_estacional", resum_est)
+descarrega("resum_estacional", amb_etiqueta_servei(resum_est))
 st.caption("Els índexs estacionals són exploratoris: els mesos derivats d'una mateixa factura no són observacions independents. La validació predictiva es fa a la pantalla de predicció.")
