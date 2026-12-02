@@ -144,9 +144,18 @@ def executar_backtesting_consum(base_prediccio_df, data_inici=None, data_fi=None
     registres = []
     for mes in objectius:
         pred = preveure_consum_mensual(df, mes, mes)
-        real = df[df["mes"].eq(mes)][[
+        real = df[
+            df["mes"].eq(mes)
+            & df["mes_apte"].fillna(False)
+            & df["cobertura"].ge(cobertura_minima)
+        ][[
             "companyia", "servei", "unitat", "consum_mes_equivalent"
-        ]]
+        ]].copy()
+        real["consum_mes_equivalent"] = pd.to_numeric(
+            real["consum_mes_equivalent"], errors="coerce"
+        )
+        valors_reals = real["consum_mes_equivalent"].astype(float)
+        real = real.loc[np.isfinite(valors_reals)].copy()
         if pred.empty or real.empty:
             continue
         comp = pred.merge(
@@ -156,29 +165,114 @@ def executar_backtesting_consum(base_prediccio_df, data_inici=None, data_fi=None
         )
         for _, f in comp.iterrows():
             for model, col in [("nivell_recent", "prediccio_recent"), ("estacional_mateix_mes", "prediccio_estacional")]:
-                estimat = f[col]
-                valor_real = f["consum_mes_equivalent"]
+                try:
+                    estimat = float(pd.to_numeric(f[col], errors="coerce"))
+                except (TypeError, ValueError):
+                    estimat = np.nan
+                prediccio_disponible = bool(np.isfinite(estimat))
+                valor_real = float(f["consum_mes_equivalent"])
+                with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                    error_calculat = (
+                        float(np.float64(estimat) - np.float64(valor_real))
+                        if prediccio_disponible else np.nan
+                    )
+                error_finit = bool(prediccio_disponible and np.isfinite(error_calculat))
+                error = error_calculat if error_finit else np.nan
+                if error_finit and valor_real != 0:
+                    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                        error_pct_calculat = float(
+                            np.float64(error) / np.float64(valor_real) * 100
+                        )
+                    error_pct = (
+                        error_pct_calculat
+                        if np.isfinite(error_pct_calculat)
+                        else np.nan
+                    )
+                else:
+                    error_pct = np.nan
                 registres.append({
                     "companyia": f["companyia"], "servei": f["servei"],
                     "unitat": f["unitat"], "mes": mes, "model": model,
-                    "consum_real": valor_real, "consum_predicte": estimat,
-                    "error": estimat - valor_real if pd.notna(estimat) else np.nan,
-                    "error_absolut": abs(estimat - valor_real) if pd.notna(estimat) else np.nan,
-                    "error_pct": (estimat - valor_real) / valor_real * 100 if pd.notna(estimat) and valor_real != 0 else np.nan,
+                    "consum_real": valor_real,
+                    "consum_predicte": estimat if prediccio_disponible else np.nan,
+                    "prediccio_disponible": prediccio_disponible,
+                    "mes_aparellat": False,
+                    "error": error,
+                    "error_absolut": abs(error) if error_finit else np.nan,
+                    "error_pct": error_pct,
                     "observacions_entrenament": f["observacions_entrenament"],
                     "ultima_data_disponible": f["ultima_data_disponible"],
                 })
     detall = pd.DataFrame(registres)
     if detall.empty:
         return detall, pd.DataFrame()
-    resum = detall.dropna(subset=["error_absolut"]).groupby(
-        ["companyia", "servei", "unitat", "model"], as_index=False
-    ).agg(
-        prediccions=("error_absolut", "count"),
-        error_absolut_mitja=("error_absolut", "mean"),
-        error_percentual_absolut_mitja=("error_pct", lambda s: s.abs().mean()),
-        biaix=("error", "mean"),
-    )
+
+    def calcular_rmse_estable(errors):
+        valors = errors.to_numpy(dtype=float)
+        if valors.size == 0:
+            return np.nan
+        escala = float(np.max(np.abs(valors)))
+        if escala == 0:
+            return 0.0
+        return float(escala * np.sqrt(np.mean(np.square(valors / escala))))
+
+    claus_serie_mes = ["companyia", "servei", "unitat", "mes"]
+    models_requerits = {"nivell_recent", "estacional_mateix_mes"}
+    for _, grup in detall.groupby(claus_serie_mes, dropna=False, sort=False):
+        error_finit = np.isfinite(grup["error"].astype(float))
+        avaluables = grup["prediccio_disponible"] & error_finit
+        disponibles = grup.loc[avaluables, "model"].value_counts()
+        aparellat = all(disponibles.get(model, 0) == 1 for model in models_requerits)
+        if aparellat:
+            files_aparellables = grup.index[avaluables]
+            detall.loc[files_aparellables, "mes_aparellat"] = True
+
+    claus_resum = ["companyia", "servei", "unitat", "model"]
+    registres_resum = []
+    for clau, grup in detall.groupby(claus_resum, dropna=False, sort=True):
+        error_finit = np.isfinite(grup["error"].astype(float))
+        error_pct_finit = np.isfinite(grup["error_pct"].astype(float))
+        errors = grup.loc[error_finit, "error"].astype(float)
+        errors_pct = grup.loc[error_pct_finit, "error_pct"].astype(float)
+        errors_aparellats = grup.loc[
+            grup["mes_aparellat"] & error_finit, "error"
+        ].astype(float)
+        errors_pct_aparellats = grup.loc[
+            grup["mes_aparellat"] & error_pct_finit, "error_pct"
+        ].astype(float)
+
+        n_prediccions = int(len(errors))
+        n_mape = int(len(errors_pct))
+        n_aparellades = int(len(errors_aparellats))
+        n_mape_aparellades = int(len(errors_pct_aparellats))
+        registres_resum.append({
+            **dict(zip(claus_resum, clau)),
+            "prediccions": n_prediccions,
+            "error_absolut_mitja": float(errors.abs().mean()) if n_prediccions else np.nan,
+            "rmse": calcular_rmse_estable(errors) if n_prediccions else np.nan,
+            "biaix": float(errors.mean()) if n_prediccions else np.nan,
+            "prediccions_mape": n_mape,
+            "error_percentual_absolut_mitja": float(errors_pct.abs().mean()) if n_mape else np.nan,
+            "n_paired": n_aparellades,
+            "prediccions_aparellades": n_aparellades,
+            "error_absolut_mitja_aparellat": (
+                float(errors_aparellats.abs().mean()) if n_aparellades else np.nan
+            ),
+            "rmse_aparellat": (
+                calcular_rmse_estable(errors_aparellats)
+                if n_aparellades else np.nan
+            ),
+            "biaix_aparellat": (
+                float(errors_aparellats.mean()) if n_aparellades else np.nan
+            ),
+            "n_paired_mape": n_mape_aparellades,
+            "prediccions_mape_aparellades": n_mape_aparellades,
+            "error_percentual_absolut_mitja_aparellat": (
+                float(errors_pct_aparellats.abs().mean())
+                if n_mape_aparellades else np.nan
+            ),
+        })
+    resum = pd.DataFrame(registres_resum)
 
     def classificar_mostra(n):
         nivell = "insuficient"

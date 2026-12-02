@@ -1970,6 +1970,9 @@ def construir_estacionalitat_df(historic_consum_df):
     factures = historic_consum_df.copy()
     if "servei" not in factures.columns:
         factures["servei"] = ""
+    factures["servei"] = (
+        factures["servei"].fillna("").astype(str).str.strip()
+    )
 
     factures["data_inici"] = pd.to_datetime(
         factures["data_inici"], errors="coerce"
@@ -2138,7 +2141,55 @@ def construir_estacionalitat_df(historic_consum_df):
 
     # Baseline anual: només utilitzem mesos amb cobertura >= 75%.
     # Cada any queda normalitzat respecte del seu propi nivell de consum.
-    mensual["mes_valid_index"] = mensual["cobertura"] >= 0.75
+    factures_diagnosi = factures.copy()
+    factures_diagnosi["dies_historic"] = (
+        factures_diagnosi["data_fi"]
+        - factures_diagnosi["data_inici"]
+    ).dt.days
+
+    historic_mensual_diagnosi = construir_historic_mensual_df(
+        factures_diagnosi
+    )
+    mesos_solapats = []
+
+    for _, fila in historic_mensual_diagnosi.iterrows():
+        for unitat, columna in [
+            ("m3", "dies_solapats_m3"),
+            ("kwh", "dies_solapats_kwh"),
+        ]:
+            if fila[columna] > 0:
+                mesos_solapats.append({
+                    "companyia_normalitzada": fila["companyia_normalitzada"],
+                    "servei": fila["servei"],
+                    "unitat": unitat,
+                    "any": fila["mes"].year,
+                    "mes_num": fila["mes"].month,
+                })
+
+    if mesos_solapats:
+        mensual = mensual.merge(
+            pd.DataFrame(mesos_solapats).drop_duplicates().assign(
+                mes_solapat=True
+            ),
+            on=[
+                "companyia_normalitzada",
+                "servei",
+                "unitat",
+                "any",
+                "mes_num",
+            ],
+            how="left",
+        )
+    else:
+        mensual["mes_solapat"] = False
+
+    mensual["mes_solapat"] = (
+        mensual["mes_solapat"].fillna(False).astype(bool)
+    )
+    mensual["mes_valid_index"] = (
+        mensual["cobertura"].ge(0.75)
+        & ~mensual["mes_solapat"]
+    )
 
     base_anual = (
         mensual[mensual["mes_valid_index"]]
@@ -2193,7 +2244,7 @@ def construir_estacionalitat_df(historic_consum_df):
 
     # Resum estacional: compara el mateix mes entre diferents anys.
     estacional = (
-        mensual
+        mensual[~mensual["mes_solapat"]]
         .groupby(
             [
                 "companyia_normalitzada",
