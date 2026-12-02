@@ -369,14 +369,15 @@ def normalitzar_factures(
             df["possible_duplicat"].apply(_bool_value)
         )
 
-    df["duplicat_exclos"] = False
-    df["motiu_duplicat"] = ""
-
-    # Respectem qualsevol exclusió manual ja existent.
     if "duplicat_exclos" in df.columns:
         df["duplicat_exclos"] = (
             df["duplicat_exclos"].apply(_bool_value)
         )
+    else:
+        df["duplicat_exclos"] = False
+    df["motiu_duplicat"] = ""
+
+    # Respectem qualsevol exclusió manual ja existent.
 
     # A. PDFs amb hash idèntic: conservem la primera aparició.
     if "hash_pdf" in df.columns:
@@ -548,23 +549,24 @@ def construir_consums_df(
 
         return sum(valors)
 
-    df.loc[naturgy, "consum_m3_normalitzat"] = (
-        df.loc[naturgy, "lectures"].apply(
-            lambda lectures: recuperar_consum_naturgy(
-                lectures,
-                "consum_m3",
+    if naturgy.any():
+        df.loc[naturgy, "consum_m3_normalitzat"] = (
+            df.loc[naturgy, "lectures"].apply(
+                lambda lectures: recuperar_consum_naturgy(
+                    lectures,
+                    "consum_m3",
+                )
             )
         )
-    )
 
-    df.loc[naturgy, "consum_kwh_normalitzat"] = (
-        df.loc[naturgy, "lectures"].apply(
-            lambda lectures: recuperar_consum_naturgy(
-                lectures,
-                "consum_kwh",
+        df.loc[naturgy, "consum_kwh_normalitzat"] = (
+            df.loc[naturgy, "lectures"].apply(
+                lambda lectures: recuperar_consum_naturgy(
+                    lectures,
+                    "consum_kwh",
+                )
             )
         )
-    )
 
     # ------------------------------------------------------------
     # Validació de P1/P2/P3
@@ -817,6 +819,9 @@ def construir_historic_consum_df(
 
     df = consums_df.copy()
 
+    if "servei" not in df.columns:
+        df["servei"] = ""
+
     # ------------------------------------------------------------
     # Dates i durada
     # ------------------------------------------------------------
@@ -903,6 +908,7 @@ def construir_historic_consum_df(
         "data_carrec",
         "companyia",
         "companyia_normalitzada",
+        "servei",
         "numero_factura",
         "data_inici",
         "data_fi",
@@ -1188,6 +1194,11 @@ def construir_historic_mensual_df(historic_consum_df):
 
     df = historic_consum_df.copy()
 
+    if "servei" not in df.columns:
+        df["servei"] = ""
+
+    df["servei"] = df["servei"].fillna("").astype(str).str.strip()
+
     if "data_emissio" not in df.columns:
         df["data_emissio"] = pd.NaT
 
@@ -1312,6 +1323,8 @@ def construir_historic_mensual_df(historic_consum_df):
                     "companyia_normalitzada":
                         factura["companyia_normalitzada"],
 
+                    "servei": factura["servei"],
+
                     "mes": inici_mes,
 
                     "numero_factura":
@@ -1320,6 +1333,9 @@ def construir_historic_mensual_df(historic_consum_df):
                     "data_emissio": factura["data_emissio"],
 
                     "dies_mes": dies_mes,
+
+                    "data_tram_inici": inici_tram,
+                    "data_tram_fi": fi_tram,
 
                     "dies_coberts_m3": (
                         dies_tram
@@ -1357,7 +1373,7 @@ def construir_historic_mensual_df(historic_consum_df):
     mensual = (
         distribucio
         .groupby(
-            ["companyia_normalitzada", "mes"],
+            ["companyia_normalitzada", "servei", "mes"],
             as_index=False
         )
         .agg(
@@ -1384,12 +1400,65 @@ def construir_historic_mensual_df(historic_consum_df):
         )
     )
 
+    # Cobertura: comptem dies calendari únics i dies amb més d'una
+    # factura per companyia, servei, mes i unitat.
+    diagnostics_cobertura = []
+
+    for (companyia, servei, mes), grup in distribucio.groupby(
+        ["companyia_normalitzada", "servei", "mes"]
+    ):
+        registre = {
+            "companyia_normalitzada": companyia,
+            "servei": servei,
+            "mes": mes,
+        }
+
+        for unitat in ["m3", "kwh"]:
+            intervals = grup.loc[
+                grup[f"dies_coberts_{unitat}"].gt(0),
+                ["data_tram_inici", "data_tram_fi"],
+            ]
+            recompte_dies = {}
+
+            for inici_tram, fi_tram in intervals.itertuples(
+                index=False, name=None
+            ):
+                for dia in pd.date_range(
+                    start=inici_tram,
+                    end=fi_tram - pd.Timedelta(days=1),
+                    freq="D",
+                ):
+                    recompte_dies[dia] = recompte_dies.get(dia, 0) + 1
+
+            dies_coberts_unics = len(recompte_dies)
+            dies_solapats = sum(
+                recompte > 1 for recompte in recompte_dies.values()
+            )
+            dies_mes = int(grup["dies_mes"].max())
+            registre[f"dies_coberts_{unitat}"] = dies_coberts_unics
+            registre[f"dies_solapats_{unitat}"] = dies_solapats
+            registre[f"dies_descoberts_{unitat}"] = (
+                dies_mes - dies_coberts_unics
+            )
+
+        diagnostics_cobertura.append(registre)
+
+    mensual = mensual.drop(
+        columns=["dies_coberts_m3", "dies_coberts_kwh"]
+    ).merge(
+        pd.DataFrame(diagnostics_cobertura),
+        on=["companyia_normalitzada", "servei", "mes"],
+        how="left",
+    )
+
     # --------------------------------------------------
     # 4. Graella completa companyia × mes
     # --------------------------------------------------
 
-    companyies = sorted(
-        aptes["companyia_normalitzada"].dropna().unique()
+    sèries = aptes[
+        ["companyia_normalitzada", "servei"]
+    ].drop_duplicates().sort_values(
+        ["companyia_normalitzada", "servei"]
     )
 
     primer_mes = (
@@ -1410,14 +1479,14 @@ def construir_historic_mensual_df(historic_consum_df):
         freq="MS"
     )
 
-    graella = pd.MultiIndex.from_product(
-        [companyies, mesos],
-        names=["companyia_normalitzada", "mes"]
-    ).to_frame(index=False)
+    graella = sèries.merge(
+        pd.DataFrame({"mes": mesos}),
+        how="cross",
+    )
 
     mensual = graella.merge(
         mensual,
-        on=["companyia_normalitzada", "mes"],
+        on=["companyia_normalitzada", "servei", "mes"],
         how="left"
     )
 
@@ -1425,8 +1494,12 @@ def construir_historic_mensual_df(historic_consum_df):
 
     columnes_numeriques = [
         "dies_coberts_m3",
+        "dies_solapats_m3",
+        "dies_descoberts_m3",
         "consum_m3_historic_mes",
         "dies_coberts_kwh",
+        "dies_solapats_kwh",
+        "dies_descoberts_kwh",
         "consum_kwh_historic_mes",
         "factures_contribuents",
     ]
@@ -1451,12 +1524,12 @@ def construir_historic_mensual_df(historic_consum_df):
         * 100
     )
 
-    def classificar_cobertura(dies_coberts, dies_mes):
+    def classificar_cobertura(dies_coberts, dies_mes, dies_solapats):
 
         if dies_coberts == 0:
             return "sense_dades"
 
-        if dies_coberts > dies_mes:
+        if dies_solapats > 0 or dies_coberts > dies_mes:
             return "solapament"
 
         if dies_coberts == dies_mes:
@@ -1467,7 +1540,8 @@ def construir_historic_mensual_df(historic_consum_df):
     mensual["estat_cobertura_m3"] = mensual.apply(
         lambda fila: classificar_cobertura(
             fila["dies_coberts_m3"],
-            fila["dies_mes"]
+            fila["dies_mes"],
+            fila["dies_solapats_m3"],
         ),
         axis=1
     )
@@ -1475,7 +1549,8 @@ def construir_historic_mensual_df(historic_consum_df):
     mensual["estat_cobertura_kwh"] = mensual.apply(
         lambda fila: classificar_cobertura(
             fila["dies_coberts_kwh"],
-            fila["dies_mes"]
+            fila["dies_mes"],
+            fila["dies_solapats_kwh"],
         ),
         axis=1
     )
@@ -1485,7 +1560,7 @@ def construir_historic_mensual_df(historic_consum_df):
     # --------------------------------------------------
 
     mensual = mensual.sort_values(
-        ["companyia_normalitzada", "mes"]
+        ["companyia_normalitzada", "servei", "mes"]
     ).reset_index(drop=True)
 
     return mensual
@@ -1587,8 +1662,8 @@ def construir_resum_estadistic_mensual(historic_mensual_df):
             / dades[config["dies"]]
         )
 
-        for companyia, grup in dades.groupby(
-            "companyia_normalitzada"
+        for (companyia, servei), grup in dades.groupby(
+            ["companyia_normalitzada", "servei"], dropna=False
         ):
 
             consum_total = grup[config["consum"]].sum()
@@ -1596,6 +1671,7 @@ def construir_resum_estadistic_mensual(historic_mensual_df):
 
             resultats.append({
                 "companyia": companyia,
+                "servei": servei,
                 "unitat": config["unitat"],
                 "mesos_alta": len(grup),
                 "consum_total": consum_total,
@@ -1625,6 +1701,8 @@ def construir_resum_estadistic_factures(historic_consum_df):
     import pandas as pd
 
     df = historic_consum_df.copy()
+    if "servei" not in df.columns:
+        df["servei"] = ""
 
     configuracions = [
         {
@@ -1649,8 +1727,8 @@ def construir_resum_estadistic_factures(historic_consum_df):
             & (df[config["consum_dia"]] >= 0)
         ].copy()
 
-        for companyia, grup in dades.groupby(
-            "companyia_normalitzada"
+        for (companyia, servei), grup in dades.groupby(
+            ["companyia_normalitzada", "servei"], dropna=False
         ):
 
             valors = grup[config["consum_dia"]]
@@ -1663,6 +1741,7 @@ def construir_resum_estadistic_factures(historic_consum_df):
 
             resultats.append({
                 "companyia": companyia,
+                "servei": servei,
                 "unitat": config["unitat"],
                 "factures": len(grup),
                 "consum_total": consum_total,
@@ -1694,6 +1773,7 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
         return pd.DataFrame(
             columns=[
                 "companyia_normalitzada",
+                "servei",
                 "unitat",
                 "mes_num",
                 "mes_nom",
@@ -1716,14 +1796,19 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
 
     claus = [
         "companyia_normalitzada",
+        "servei",
         "unitat",
         "mes_num",
         "mes_nom",
     ]
 
+    if "servei" not in estacionalitat_mensual_df.columns:
+        estacionalitat_mensual_df = estacionalitat_mensual_df.copy()
+        estacionalitat_mensual_df["servei"] = ""
+
     resultats = []
 
-    for (companyia, unitat, mes_num, mes_nom), grup in (
+    for (companyia, servei, unitat, mes_num, mes_nom), grup in (
         estacionalitat_mensual_df
         .groupby(claus, dropna=False)
     ):
@@ -1814,6 +1899,7 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
 
         resultats.append({
             "companyia_normalitzada": companyia,
+            "servei": servei,
             "unitat": unitat,
             "mes_num": mes_num,
             "mes_nom": mes_nom,
@@ -1840,7 +1926,7 @@ def construir_solidesa_estacional_df(estacionalitat_mensual_df):
 
     if not solidesa_df.empty:
         solidesa_df = solidesa_df.sort_values(
-            ["companyia_normalitzada", "unitat", "mes_num"]
+            ["companyia_normalitzada", "servei", "unitat", "mes_num"]
         ).reset_index(drop=True)
 
     return solidesa_df
@@ -1882,6 +1968,8 @@ def construir_estacionalitat_df(historic_consum_df):
         )
 
     factures = historic_consum_df.copy()
+    if "servei" not in factures.columns:
+        factures["servei"] = ""
 
     factures["data_inici"] = pd.to_datetime(
         factures["data_inici"], errors="coerce"
@@ -1902,6 +1990,7 @@ def construir_estacionalitat_df(historic_consum_df):
     for _, factura in factures.iterrows():
 
         companyia = factura["companyia_normalitzada"]
+        servei = factura["servei"]
 
         # Naturgy es representa només en kWh.
         if companyia == "Agbar":
@@ -1949,6 +2038,7 @@ def construir_estacionalitat_df(historic_consum_df):
 
                 registres.append({
                     "companyia_normalitzada": companyia,
+                    "servei": servei,
                     "unitat": unitat,
                     "numero_factura": factura["numero_factura"],
                     "any": cursor.year,
@@ -1964,6 +2054,7 @@ def construir_estacionalitat_df(historic_consum_df):
 
     columnes_detall = [
         "companyia_normalitzada",
+        "servei",
         "unitat",
         "any",
         "mes_num",
@@ -1987,6 +2078,7 @@ def construir_estacionalitat_df(historic_consum_df):
         .groupby(
             [
                 "companyia_normalitzada",
+                "servei",
                 "unitat",
                 "any",
                 "mes_num",
@@ -2037,6 +2129,7 @@ def construir_estacionalitat_df(historic_consum_df):
     mensual = mensual[columnes_detall + ["mes_nom"]].sort_values(
         [
             "companyia_normalitzada",
+            "servei",
             "unitat",
             "any",
             "mes_num",
@@ -2050,7 +2143,7 @@ def construir_estacionalitat_df(historic_consum_df):
     base_anual = (
         mensual[mensual["mes_valid_index"]]
         .groupby(
-            ["companyia_normalitzada", "unitat", "any"],
+            ["companyia_normalitzada", "servei", "unitat", "any"],
             as_index=False,
         )
         .agg(
@@ -2075,13 +2168,14 @@ def construir_estacionalitat_df(historic_consum_df):
         base_anual[
             [
                 "companyia_normalitzada",
+                "servei",
                 "unitat",
                 "any",
                 "mesos_valids_any",
                 "mitjana_anual_consum_dia",
             ]
         ],
-        on=["companyia_normalitzada", "unitat", "any"],
+        on=["companyia_normalitzada", "servei", "unitat", "any"],
         how="left",
     )
 
@@ -2103,6 +2197,7 @@ def construir_estacionalitat_df(historic_consum_df):
         .groupby(
             [
                 "companyia_normalitzada",
+                "servei",
                 "unitat",
                 "mes_num",
                 "mes_nom",
@@ -2134,7 +2229,7 @@ def construir_estacionalitat_df(historic_consum_df):
     )
 
     estacional = estacional.sort_values(
-        ["companyia_normalitzada", "unitat", "mes_num"]
+        ["companyia_normalitzada", "servei", "unitat", "mes_num"]
     ).reset_index(drop=True)
 
     return mensual, estacional
@@ -2156,6 +2251,8 @@ def comparar_estacionalitat_factures(
         return pd.DataFrame()
 
     factures = historic_consum_df.copy()
+    if "servei" not in factures.columns:
+        factures["servei"] = ""
 
     factures["data_inici"] = pd.to_datetime(
         factures["data_inici"], errors="coerce"
@@ -2181,6 +2278,7 @@ def comparar_estacionalitat_factures(
     for _, factura in factures.iterrows():
 
         companyia = factura["companyia_normalitzada"]
+        servei = factura["servei"]
 
         if companyia == "Agbar":
             unitat = "m3"
@@ -2204,6 +2302,7 @@ def comparar_estacionalitat_factures(
 
         registres.append({
             "companyia_normalitzada": companyia,
+            "servei": servei,
             "unitat": unitat,
             "numero_factura": factura["numero_factura"],
             "consum_factura_dia": float(consum) / factura["dies"],
@@ -2218,7 +2317,7 @@ def comparar_estacionalitat_factures(
     resum_factures = (
         factures_dia
         .groupby(
-            ["companyia_normalitzada", "unitat"],
+            ["companyia_normalitzada", "servei", "unitat"],
             as_index=False,
         )
         .agg(
@@ -2239,7 +2338,7 @@ def comparar_estacionalitat_factures(
     ponderacions = (
         factures_dia
         .groupby(
-            ["companyia_normalitzada", "unitat"]
+            ["companyia_normalitzada", "servei", "unitat"]
         )
         .agg(
             consum_dies=("consum_dies", "sum"),
@@ -2257,17 +2356,18 @@ def comparar_estacionalitat_factures(
         ponderacions[
             [
                 "companyia_normalitzada",
+                "servei",
                 "unitat",
                 "mitjana_ponderada_factura_dia",
             ]
         ],
-        on=["companyia_normalitzada", "unitat"],
+        on=["companyia_normalitzada", "servei", "unitat"],
         how="left",
     )
 
     comparacio = estacionalitat_df.merge(
         resum_factures,
-        on=["companyia_normalitzada", "unitat"],
+        on=["companyia_normalitzada", "servei", "unitat"],
         how="left",
     )
 
