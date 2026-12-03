@@ -239,11 +239,32 @@ def normalitzar_factures(
     # Identificador de document
     # ------------------------------------------------------------
 
+    def identificador_absent(series):
+        text = series.astype("string").str.strip().str.lower()
+        sentinelles = {
+            "", "none", "nan", "<na>", "null", "nat", "n/a",
+        }
+        return series.isna() | text.isin(sentinelles)
+
+    if "fitxer_id" in df.columns:
+        df.loc[identificador_absent(df["fitxer_id"]), "fitxer_id"] = pd.NA
+
     if "factura_id" not in df.columns:
         if "fitxer_id" in df.columns:
-            df["factura_id"] = df["fitxer_id"].astype(str)
+            df["factura_id"] = df["fitxer_id"].astype("string")
         else:
-            df["factura_id"] = df.index.astype(str)
+            df["factura_id"] = pd.Series(pd.NA, index=df.index, dtype="string")
+    else:
+        absent_factura_id = identificador_absent(df["factura_id"])
+        if "fitxer_id" in df.columns:
+            disponibles = ~identificador_absent(df["fitxer_id"])
+            df["factura_id"] = df["factura_id"].astype(object)
+            df.loc[absent_factura_id & disponibles, "factura_id"] = (
+                df.loc[absent_factura_id & disponibles, "fitxer_id"].astype(str)
+            )
+            df.loc[absent_factura_id & ~disponibles, "factura_id"] = pd.NA
+        else:
+            df.loc[absent_factura_id, "factura_id"] = pd.NA
 
     # ------------------------------------------------------------
     # Dates
@@ -375,7 +396,36 @@ def normalitzar_factures(
         )
     else:
         df["duplicat_exclos"] = False
-    df["motiu_duplicat"] = ""
+    motiu_preexistent = (
+        df["motiu_duplicat"].fillna("").astype(str)
+        if "motiu_duplicat" in df.columns
+        else pd.Series("", index=df.index, dtype=object)
+    )
+    if "motiu_duplicat_manual" in df.columns:
+        motiu_manual = df["motiu_duplicat_manual"].fillna("").astype(str)
+    else:
+        motiu_manual = pd.Series("", index=df.index, dtype=object)
+    motiu_auto_preexistent = (
+        df["motiu_duplicat_automatic"].fillna("").astype(str)
+        if "motiu_duplicat_automatic" in df.columns
+        else pd.Series("", index=df.index, dtype=object)
+    )
+    if "motiu_duplicat_llegat" in df.columns:
+        motiu_llegat = df["motiu_duplicat_llegat"].fillna("").astype(str)
+    else:
+        # Només tractem el camp combinat com a llegat quan els camps
+        # separats no donen cap evidència d'origen manual o automàtic.
+        motiu_llegat = motiu_preexistent.where(
+            motiu_manual.str.strip().eq("")
+            & motiu_auto_preexistent.str.strip().eq(""),
+            "",
+        )
+    df["motiu_duplicat_manual"] = motiu_manual
+    df["motiu_duplicat_llegat"] = motiu_llegat
+    df["motiu_duplicat_automatic"] = ""
+    df["motiu_duplicat"] = motiu_manual.where(
+        motiu_manual.str.strip().ne(""), motiu_llegat
+    )
 
     # Respectem qualsevol exclusió manual ja existent.
 
@@ -392,9 +442,15 @@ def normalitzar_factures(
         )
 
         df.loc[duplicats_hash, "duplicat_exclos"] = True
-        df.loc[duplicats_hash, "motiu_duplicat"] = (
+        motiu_hash = (
             "Hash PDF idèntic a un document anterior"
         )
+        df.loc[duplicats_hash, "motiu_duplicat_automatic"] = motiu_hash
+        df.loc[
+            duplicats_hash
+            & df["motiu_duplicat_manual"].str.strip().eq(""),
+            "motiu_duplicat",
+        ] = motiu_hash
 
     # B. Mateix número i mateix període:
     # permet detectar duplicats lògics encara que el PDF canviï.
@@ -421,9 +477,15 @@ def normalitzar_factures(
         )
 
         df.loc[nous_duplicats, "duplicat_exclos"] = True
-        df.loc[nous_duplicats, "motiu_duplicat"] = (
+        motiu_logical = (
             "Mateix número de factura i període"
         )
+        df.loc[nous_duplicats, "motiu_duplicat_automatic"] = motiu_logical
+        df.loc[
+            nous_duplicats
+            & df["motiu_duplicat_manual"].str.strip().eq(""),
+            "motiu_duplicat",
+        ] = motiu_logical
 
     # ------------------------------------------------------------
     # Validesa del consum
@@ -454,6 +516,151 @@ def normalitzar_factures(
         df["consum_apte_model_base_original"] = False
 
     return df.reset_index(drop=True)
+
+
+def construir_esdeveniments_factura_df(
+    factures_df: pd.DataFrame,
+    data_inici_ocupacio=DATA_INICI_OCUPACIO,
+) -> pd.DataFrame:
+    """Construeix un registre econòmic per document, sense repartir imports.
+
+    ``concepte`` descriu el tipus d'import del registre (``total_factura``),
+    mentre que ``import_total`` conté l'import monetari. Les dates de càrrec
+    provenen del camp documental ``data_carrec`` i no acrediten un pagament.
+    No s'infereixen dates de disponibilitat ni de pagament real.
+    ``categoria`` queda absent perquè l'extracció actual no defineix una
+    taxonomia de categories econòmiques.
+    """
+    columnes = [
+        "factura_id", "fitxer_id", "hash_pdf", "numero_factura",
+        "companyia", "servei", "concepte", "categoria", "import_total",
+        "data_inici", "data_fi", "data_emissio", "data_disponibilitat",
+        "data_carrec_prevista", "data_pagament_real",
+        "origen_data_carrec_prevista", "estat_validacio", "tipus_factura",
+        "classificacio_document",
+        "causa_ajust_documental", "estat_classificacio_documental",
+        "duplicat_exclos", "possible_duplicat", "motiu_duplicat",
+        "motiu_duplicat_manual", "motiu_duplicat_automatic",
+        "motiu_duplicat_llegat",
+        "estat_extraccio", "observacions",
+    ]
+    if factures_df is None or factures_df.empty:
+        return pd.DataFrame(columns=columnes)
+
+    entrada = factures_df.copy()
+    columnes_opcionals = [
+        "fitxer_id", "hash_pdf", "numero_factura",
+        "companyia", "servei", "import_total", "data_inici", "data_fi",
+        "data_emissio", "data_carrec", "origen_data_carrec_prevista",
+        "tipus_factura", "classificacio_document", "causa_ajust_documental",
+        "estat_classificacio_documental", "estat_extraccio", "observacions",
+        "duplicat_exclos", "possible_duplicat", "motiu_duplicat",
+        "motiu_duplicat_manual", "motiu_duplicat_automatic",
+        "motiu_duplicat_llegat",
+    ]
+    for camp in columnes_opcionals:
+        if camp not in entrada.columns:
+            entrada[camp] = None
+    entrada["companyia"] = entrada["companyia"].fillna("")
+    normalitzades = normalitzar_factures(
+        entrada, data_inici_ocupacio=data_inici_ocupacio
+    )
+    esdeveniments = pd.DataFrame(index=normalitzades.index)
+    camps = [
+        "factura_id", "fitxer_id", "hash_pdf", "numero_factura",
+        "servei", "import_total", "data_inici", "data_fi",
+        "data_emissio", "data_carrec", "origen_data_carrec_prevista",
+    ]
+    for camp in camps:
+        esdeveniments[camp] = normalitzades[camp] if camp in normalitzades else pd.NA
+
+    esdeveniments["companyia"] = normalitzades.get(
+        "companyia_normalitzada", pd.Series(pd.NA, index=normalitzades.index)
+    )
+    esdeveniments["concepte"] = "total_factura"
+    esdeveniments["categoria"] = pd.NA
+    esdeveniments["data_disponibilitat"] = pd.NaT
+    esdeveniments["data_carrec_prevista"] = esdeveniments.pop("data_carrec")
+    esdeveniments["data_pagament_real"] = pd.NaT
+    origen_disponible = esdeveniments["origen_data_carrec_prevista"]
+    esdeveniments["origen_data_carrec_prevista"] = origen_disponible.where(
+        esdeveniments["data_carrec_prevista"].notna(), pd.NA
+    )
+    esdeveniments["tipus_factura"] = normalitzades.get(
+        "tipus_factura_normalitzat",
+        pd.Series("no_identificada", index=normalitzades.index),
+    )
+    fallback_classificacio = esdeveniments["tipus_factura"].where(
+        esdeveniments["tipus_factura"].eq("regularitzacio"),
+        "no_identificada",
+    )
+    classificacio = normalitzades["classificacio_document"].where(
+        normalitzades["classificacio_document"].notna(),
+        fallback_classificacio,
+    )
+    esdeveniments["classificacio_document"] = classificacio
+    esdeveniments["causa_ajust_documental"] = normalitzades.get(
+        "causa_ajust_documental", pd.Series(pd.NA, index=normalitzades.index)
+    )
+    estat_classificacio = normalitzades[
+        "estat_classificacio_documental"
+    ].fillna("revisar")
+    estat_classificacio = estat_classificacio.where(
+        normalitzades["classificacio_document"].notna()
+        | ~esdeveniments["tipus_factura"].eq("regularitzacio"),
+        "identificada",
+    )
+    esdeveniments["estat_classificacio_documental"] = estat_classificacio
+    esdeveniments["duplicat_exclos"] = normalitzades.get(
+        "duplicat_exclos", pd.Series(False, index=normalitzades.index)
+    )
+    esdeveniments["possible_duplicat"] = normalitzades.get(
+        "possible_duplicat_normalitzat", pd.Series(False, index=normalitzades.index)
+    )
+    esdeveniments["motiu_duplicat"] = normalitzades.get(
+        "motiu_duplicat", pd.Series("", index=normalitzades.index)
+    )
+    esdeveniments["estat_extraccio"] = normalitzades.get(
+        "estat_extraccio", pd.Series(pd.NA, index=normalitzades.index)
+    )
+    esdeveniments["observacions"] = normalitzades.get(
+        "observacions", pd.Series(pd.NA, index=normalitzades.index)
+    )
+    esdeveniments["motiu_duplicat_manual"] = normalitzades.get(
+        "motiu_duplicat_manual", pd.Series("", index=normalitzades.index)
+    )
+    esdeveniments["motiu_duplicat_automatic"] = normalitzades.get(
+        "motiu_duplicat_automatic", pd.Series("", index=normalitzades.index)
+    )
+    esdeveniments["motiu_duplicat_llegat"] = normalitzades.get(
+        "motiu_duplicat_llegat", pd.Series("", index=normalitzades.index)
+    )
+    esdeveniments["estat_validacio"] = esdeveniments[
+        "estat_extraccio"
+    ].fillna("no_informat")
+    sense_identificador = (
+        esdeveniments["factura_id"].isna()
+        & esdeveniments["fitxer_id"].isna()
+    )
+    camps_incomplets = (
+        sense_identificador
+        | esdeveniments["import_total"].isna()
+        | esdeveniments["data_inici"].isna()
+        | esdeveniments["data_fi"].isna()
+        | esdeveniments["numero_factura"].isna()
+    )
+    esdeveniments.loc[camps_incomplets, "estat_validacio"] = "revisar"
+    observacions_buides = (
+        esdeveniments["observacions"].isna()
+        | esdeveniments["observacions"].astype("string").str.strip().eq("").fillna(False)
+    )
+    esdeveniments.loc[
+        sense_identificador & observacions_buides, "observacions"
+    ] = "Manca identificador de factura i fitxer."
+    esdeveniments.loc[
+        esdeveniments["duplicat_exclos"].fillna(False), "estat_validacio"
+    ] = "duplicat_exclos"
+    return esdeveniments.reindex(columns=columnes).reset_index(drop=True)
 
 
 # ================================================================

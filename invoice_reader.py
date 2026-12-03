@@ -60,7 +60,9 @@ OUTPUT_COLUMNS = [
 
     "import_total", "import_fix", "import_variable",
     "fitxer_nom", "fitxer_id", "hash_pdf",
-    "tipus_factura", "qualitat_consum",
+    "tipus_factura", "classificacio_document", "causa_ajust_documental",
+    "estat_classificacio_documental", "qualitat_consum",
+    "origen_data_carrec_prevista",
     "consum_apte_model_base",
     "estat_extraccio", "observacions", "possible_duplicat",
 
@@ -597,6 +599,71 @@ def classify_invoice_type_from_text(text: str) -> str:
     return "ordinaria"
 
 
+def classify_invoice_document_kind(text: str, numero_factura=None) -> str:
+    """Retorna la naturalesa documental sense inferir-la del signe monetari."""
+    return classify_invoice_document_details(text, numero_factura)[
+        "classificacio_document"
+    ]
+
+
+def classify_invoice_document_details(text: str, numero_factura=None) -> dict:
+    """Classifica conservadorament la naturalesa i causa documental."""
+    flat = compact_text(text)
+    abonament = re.search(
+        r"\b(?:nota\s+de\s+abono|factura\s+de\s+abono|"
+        r"abono\s+por\s+regularizaci[oó]n|abono\s+por\s+regularitzaci[oó])\b",
+        flat,
+        re.IGNORECASE,
+    )
+    if abonament:
+        causa = (
+            "regularitzacio"
+            if re.search(r"regularizaci[oó]n|regularitzaci[oó]", flat, re.IGNORECASE)
+            else None
+        )
+        return {
+            "classificacio_document": "abonament",
+            "causa_ajust_documental": causa,
+            "estat_classificacio_documental": "identificada",
+        }
+
+    patrons_causa = (
+        (
+            r"\besta\s+factura\s+regulariza\s+su\s+lectura\s+anterior\b",
+            "regularitzacio",
+        ),
+        (r"\b(?:regularizaci[oó]n|regularitzaci[oó])\b", "regularitzacio"),
+        (r"\bfactura\s+rectificativa\b", "rectificacio"),
+        (r"\bajuste\s+de\s+periodos?\s+anteriores\b", "ajust_periods_anteriors"),
+    )
+    for pattern, causa in patrons_causa:
+        if re.search(pattern, flat, re.IGNORECASE):
+            return {
+                "classificacio_document": "regularitzacio",
+                "causa_ajust_documental": causa,
+                "estat_classificacio_documental": "identificada",
+            }
+
+    tipus_numero = classify_invoice_type(numero_factura)
+    if tipus_numero != "no_identificada":
+        return {
+            "classificacio_document": tipus_numero,
+            "causa_ajust_documental": None,
+            "estat_classificacio_documental": "identificada",
+        }
+    if re.search(r"\bfactura\s+(?:ordinaria|ordinària|normal)\b", flat, re.IGNORECASE):
+        return {
+            "classificacio_document": "ordinaria",
+            "causa_ajust_documental": None,
+            "estat_classificacio_documental": "identificada",
+        }
+    return {
+        "classificacio_document": "no_identificada",
+        "causa_ajust_documental": None,
+        "estat_classificacio_documental": "revisar",
+    }
+
+
 def classify_consumption(record: dict) -> dict:
     """
     Classifica el consum facturat segons el tipus de lectura actual.
@@ -650,6 +717,10 @@ def base_record(metadata: dict) -> dict:
         "hash_pdf": None,
 
         "tipus_factura": "no_identificada",
+        "classificacio_document": "no_identificada",
+        "causa_ajust_documental": None,
+        "estat_classificacio_documental": "revisar",
+        "origen_data_carrec_prevista": None,
         "qualitat_consum": "no_identificat",
         "consum_apte_model_base": False,
 
@@ -987,6 +1058,7 @@ def parse_endesa_legacy(text: str, metadata: dict) -> dict:
     record["tipus_factura"] = (
         "regularitzacio" if es_regularitzacio else "ordinaria"
     )
+    record.update(classify_invoice_document_details(flat, numero_factura))
 
     # --------------------------------------------------
     # QUALITAT DE LES DADES HORÀRIES
@@ -1406,6 +1478,7 @@ def parse_aigues_barcelona(text: str, metadata: dict) -> dict:
         )
 
     record["numero_factura"] = numero_factura
+    record.update(classify_invoice_document_details(flat, numero_factura))
     record["data_emissio"] = parse_date_multilingual(
         data_emissio_text
     )
@@ -1767,12 +1840,15 @@ def parse_endesa(text: str, metadata: dict) -> dict:
     record["tipus_factura"] = classify_invoice_type_from_text(flat)
 
     record["numero_factura"] = parse_invoice_number(flat)
+    record.update(classify_invoice_document_details(flat, record.get("numero_factura")))
     record["data_emissio"] = first_date(
         rf"emitida\s+el\s+{DATE_PATTERN}", flat
     )
     record["data_carrec"] = first_date(
         rf"Fecha\s+de\s+cargo\s*:\s*{DATE_PATTERN}", flat
     )
+    if record["data_carrec"] is not None:
+        record["origen_data_carrec_prevista"] = "PDF: etiqueta Fecha de cargo"
 
     start, end, days = parse_period_endesa(flat)
     record["data_inici"] = start
@@ -1807,12 +1883,15 @@ def parse_naturgy(text: str, metadata: dict) -> dict:
     flat = compact_text(text)
 
     record["numero_factura"] = parse_invoice_number(flat)
+    record.update(classify_invoice_document_details(flat, record.get("numero_factura")))
     record["data_emissio"] = first_date(
         rf"Fecha\s+de\s+emisi[oó]n\s*:\s*{DATE_PATTERN}", flat
     )
     record["data_carrec"] = first_date(
         rf"Fecha\s+de\s+cargo\s*:\s*{DATE_PATTERN}", flat
     )
+    if record["data_carrec"] is not None:
+        record["origen_data_carrec_prevista"] = "PDF: etiqueta Fecha de cargo"
 
     start, end, days = parse_period_naturgy(flat)
     record["data_inici"] = start

@@ -617,3 +617,414 @@ def test_base_consum_endesa_exclou_regularitzacio_i_p123_inconsistent():
     auditoria = resultat["factures_auditoria"].set_index("numero_factura")
     assert not bool(auditoria.loc["E1", "p123_consistent"])
     assert not bool(auditoria.loc["R1", "apte_consum_p123"])
+
+
+def test_esdeveniment_factura_preserva_total_i_dates_amb_semantica():
+    from normalitzacio import construir_esdeveniments_factura_df
+
+    esdeveniments = construir_esdeveniments_factura_df(pd.DataFrame([{
+        "factura_id": "F1", "fitxer_id": "drive-1", "hash_pdf": "abc",
+        "numero_factura": "FE123", "companyia": "Endesa",
+        "servei": "Electricitat", "import_total": 84.25,
+        "data_inici": "2024-01-15", "data_fi": "2024-03-15",
+        "data_emissio": "2024-03-20", "data_carrec": "2024-03-28",
+        "tipus_factura": "ordinaria", "estat_extraccio": "correcte",
+    }]))
+
+    assert len(esdeveniments) == 1
+    factura = esdeveniments.iloc[0]
+    assert factura["import_total"] == 84.25
+    assert factura["concepte"] == "total_factura"
+    assert pd.isna(factura["categoria"])
+    assert factura["data_inici"] == pd.Timestamp("2024-01-15")
+    assert factura["data_fi"] == pd.Timestamp("2024-03-15")
+    assert factura["data_emissio"] == pd.Timestamp("2024-03-20")
+    assert factura["data_carrec_prevista"] == pd.Timestamp("2024-03-28")
+    assert pd.isna(factura["origen_data_carrec_prevista"])
+    assert pd.isna(factura["data_disponibilitat"])
+    assert pd.isna(factura["data_pagament_real"])
+    assert factura["servei"] == "Electricitat"
+    assert factura["fitxer_id"] == "drive-1"
+    assert factura["hash_pdf"] == "abc"
+
+
+def test_esdeveniments_preserven_duplicats_i_classificacio_documental():
+    from normalitzacio import construir_esdeveniments_factura_df
+
+    files = pd.DataFrame([
+        {
+            "factura_id": "F1", "fitxer_id": "drive-1", "hash_pdf": "same",
+            "numero_factura": "FE1", "companyia": "Endesa",
+            "servei": "Electricitat", "import_total": 10,
+            "tipus_factura": "ordinaria", "classificacio_document": "ordinaria",
+        },
+        {
+            "factura_id": "F2", "fitxer_id": "drive-2", "hash_pdf": "same",
+            "numero_factura": "AB2", "companyia": "Endesa",
+            "servei": "Electricitat", "import_total": -2,
+            "tipus_factura": "regularitzacio", "classificacio_document": "abonament",
+        },
+        {
+            "factura_id": "F3", "fitxer_id": "drive-3", "hash_pdf": "third",
+            "numero_factura": "AE3", "companyia": "Naturgy",
+            "servei": "Gas", "import_total": 3,
+            "tipus_factura": "regularitzacio", "classificacio_document": "regularitzacio",
+        },
+    ])
+
+    result = construir_esdeveniments_factura_df(files).set_index("factura_id")
+    assert len(result) == 3
+    assert bool(result.loc["F2", "duplicat_exclos"])
+    assert result.loc["F2", "classificacio_document"] == "abonament"
+    assert result.loc["F3", "classificacio_document"] == "regularitzacio"
+    assert pd.isna(result.loc["F1", "data_disponibilitat"])
+    assert pd.isna(result.loc["F1", "data_carrec_prevista"])
+    assert pd.isna(result.loc["F1", "data_pagament_real"])
+
+
+def test_esdeveniments_accepten_entrada_buida_i_dates_malformades():
+    from normalitzacio import construir_esdeveniments_factura_df
+
+    empty = construir_esdeveniments_factura_df(pd.DataFrame())
+    assert empty.empty
+    result = construir_esdeveniments_factura_df(pd.DataFrame([{
+        "fitxer_id": "drive-1", "companyia": "Agbar", "servei": "Aigua",
+        "data_emissio": "no es una data", "data_carrec": "32/13/2024",
+    }]))
+    assert len(result) == 1
+    assert pd.isna(result.iloc[0]["data_emissio"])
+    assert pd.isna(result.iloc[0]["data_carrec_prevista"])
+    assert result.iloc[0]["factura_id"] == "drive-1"
+    assert result.iloc[0]["estat_validacio"] == "revisar"
+
+
+def test_esdeveniments_conserven_motius_manuals_i_detecten_duplicat_logic():
+    from normalitzacio import construir_esdeveniments_factura_df
+
+    files = pd.DataFrame([
+        {
+            "fitxer_id": "drive-a", "hash_pdf": "hash-a",
+            "numero_factura": "FE55", "companyia": "Endesa",
+            "servei": "Electricitat", "data_inici": "2024-01-01",
+            "data_fi": "2024-02-01", "import_total": 20,
+            "duplicat_exclos": True,
+            "motiu_duplicat_manual": "Revisió manual",
+        },
+        {
+            "fitxer_id": "drive-b", "hash_pdf": "hash-b",
+            "numero_factura": "FE55", "companyia": "Endesa",
+            "servei": "Electricitat", "data_inici": "2024-01-01",
+            "data_fi": "2024-02-01", "import_total": 20,
+        },
+    ])
+    result = construir_esdeveniments_factura_df(files).set_index("fitxer_id")
+    assert len(result) == 2
+    assert result.loc["drive-a", "motiu_duplicat_manual"] == "Revisió manual"
+    assert result.loc["drive-a", "motiu_duplicat"] == "Revisió manual"
+    assert bool(result.loc["drive-b", "duplicat_exclos"])
+    assert result.loc["drive-b", "motiu_duplicat_automatic"] == (
+        "Mateix número de factura i període"
+    )
+
+
+def test_identificadors_absents_no_es_converteixen_en_text_literal():
+    from normalitzacio import construir_esdeveniments_factura_df
+
+    sense_identificadors = construir_esdeveniments_factura_df(pd.DataFrame([{
+        "companyia": "Endesa", "servei": "Electricitat",
+        "import_total": 10.0, "data_inici": "2024-01-01",
+        "data_fi": "2024-02-01",
+    }])).iloc[0]
+    assert pd.isna(sense_identificadors["factura_id"])
+    assert pd.isna(sense_identificadors["fitxer_id"])
+    assert sense_identificadors["estat_validacio"] == "revisar"
+
+    id_factura_valid = construir_esdeveniments_factura_df(pd.DataFrame([{
+        "factura_id": "INV-1", "fitxer_id": None, "companyia": "Endesa",
+    }])).iloc[0]
+    assert id_factura_valid["factura_id"] == "INV-1"
+    assert pd.isna(id_factura_valid["fitxer_id"])
+
+    id_fitxer_valid = construir_esdeveniments_factura_df(pd.DataFrame([{
+        "factura_id": None, "fitxer_id": "drive-2", "companyia": "Endesa",
+    }])).iloc[0]
+    assert id_fitxer_valid["factura_id"] == "drive-2"
+    assert id_fitxer_valid["fitxer_id"] == "drive-2"
+
+    valors_nuls = [
+        None, float("nan"), pd.NA, "", "   ", "None", " NaN ",
+        "<NA>", "null", "NaT", " N/A ",
+    ]
+    files = pd.DataFrame([
+        {"factura_id": valor, "fitxer_id": valor, "companyia": "Endesa"}
+        for valor in valors_nuls
+    ])
+    resultat = construir_esdeveniments_factura_df(files)
+    for camp in ["factura_id", "fitxer_id"]:
+        assert resultat[camp].isna().all()
+        assert not resultat[camp].astype("string").str.lower().isin(
+            {"none", "nan", "<na>", "null", "nat", "n/a"}
+        ).any()
+
+    id_similars_pero_reals = construir_esdeveniments_factura_df(pd.DataFrame([
+        {
+            "factura_id": "None-123", "fitxer_id": "nan123",
+            "companyia": "Endesa",
+        },
+        {
+            "factura_id": "nullifier", "fitxer_id": "N/A-archive",
+            "companyia": "Endesa",
+        },
+    ]))
+    assert id_similars_pero_reals["factura_id"].tolist() == [
+        "None-123", "nullifier",
+    ]
+    assert id_similars_pero_reals["fitxer_id"].tolist() == [
+        "nan123", "N/A-archive",
+    ]
+
+
+def test_esdeveniment_sense_identificador_valid_es_revisable():
+    from normalitzacio import construir_esdeveniments_factura_df
+
+    document_complet = {
+        "factura_id": None,
+        "fitxer_id": None,
+        "numero_factura": "FE-FASE14",
+        "import_total": 35.75,
+        "data_inici": "2024-01-01",
+        "data_fi": "2024-02-01",
+        "data_emissio": "2024-02-05",
+        "companyia": "Endesa",
+        "servei": "Electricitat",
+        "estat_extraccio": "correcte",
+        "observacions": "",
+    }
+
+    sense_id = construir_esdeveniments_factura_df(
+        pd.DataFrame([document_complet])
+    ).iloc[0]
+    assert pd.isna(sense_id["factura_id"])
+    assert pd.isna(sense_id["fitxer_id"])
+    assert sense_id["estat_validacio"] == "revisar"
+    assert "identificador" in sense_id["observacions"].lower()
+
+    amb_fitxer_id = construir_esdeveniments_factura_df(pd.DataFrame([{
+        **document_complet, "fitxer_id": "drive-fase14",
+    }])).iloc[0]
+    assert amb_fitxer_id["factura_id"] == "drive-fase14"
+    assert amb_fitxer_id["fitxer_id"] == "drive-fase14"
+    assert amb_fitxer_id["estat_validacio"] != "revisar"
+
+
+def test_motius_duplicacio_estables_entre_normalitzacions():
+    from normalitzacio import normalitzar_factures
+
+    files = pd.DataFrame([
+        {
+            "fitxer_id": "auto-a", "hash_pdf": "hash-auto",
+            "numero_factura": "AUTO-A", "companyia": "Endesa",
+            "data_inici": "2024-01-01", "data_fi": "2024-02-01",
+        },
+        {
+            "fitxer_id": "auto-b", "hash_pdf": "hash-auto",
+            "numero_factura": "AUTO-B", "companyia": "Endesa",
+            "data_inici": "2024-01-01", "data_fi": "2024-02-01",
+        },
+        {
+            "fitxer_id": "manual", "hash_pdf": "hash-manual",
+            "numero_factura": "MANUAL", "companyia": "Endesa",
+            "data_inici": "2024-03-01", "data_fi": "2024-04-01",
+            "duplicat_exclos": True,
+            "motiu_duplicat_manual": "Exclusió manual",
+        },
+        {
+            "fitxer_id": "both-a", "hash_pdf": "hash-both",
+            "numero_factura": "BOTH-A", "companyia": "Endesa",
+            "data_inici": "2024-05-01", "data_fi": "2024-06-01",
+        },
+        {
+            "fitxer_id": "both-b", "hash_pdf": "hash-both",
+            "numero_factura": "BOTH-B", "companyia": "Endesa",
+            "data_inici": "2024-05-01", "data_fi": "2024-06-01",
+            "motiu_duplicat_manual": "Exclusió manual i automàtica",
+        },
+        {
+            "fitxer_id": "legacy", "hash_pdf": "hash-legacy",
+            "numero_factura": "LEGACY", "companyia": "Endesa",
+            "data_inici": "2024-07-01", "data_fi": "2024-08-01",
+            "motiu_duplicat": "Motiu llegat ambigu",
+        },
+    ])
+
+    primera = normalitzar_factures(files)
+    segona = normalitzar_factures(primera).set_index("fitxer_id")
+    automatic = segona.loc["auto-b"]
+    assert automatic["motiu_duplicat_manual"] == ""
+    assert automatic["motiu_duplicat_automatic"] == (
+        "Hash PDF idèntic a un document anterior"
+    )
+    assert bool(automatic["duplicat_exclos"])
+
+    manual = segona.loc["manual"]
+    assert manual["motiu_duplicat_manual"] == "Exclusió manual"
+    assert manual["motiu_duplicat_automatic"] == ""
+    assert bool(manual["duplicat_exclos"])
+
+    both = segona.loc["both-b"]
+    assert both["motiu_duplicat_manual"] == "Exclusió manual i automàtica"
+    assert both["motiu_duplicat_automatic"] == (
+        "Hash PDF idèntic a un document anterior"
+    )
+    assert both["motiu_duplicat"] == "Exclusió manual i automàtica"
+
+    legacy = segona.loc["legacy"]
+    assert legacy["motiu_duplicat_manual"] == ""
+    assert legacy["motiu_duplicat_automatic"] == ""
+    assert legacy["motiu_duplicat_llegat"] == "Motiu llegat ambigu"
+    assert legacy["motiu_duplicat"] == "Motiu llegat ambigu"
+
+
+def test_fallback_classificacio_documental_per_dades_antigues():
+    from normalitzacio import construir_esdeveniments_factura_df
+
+    files = pd.DataFrame([
+        {
+            "fitxer_id": "old-ordinary", "companyia": "Endesa",
+            "tipus_factura": "ordinaria", "numero_factura": "X-1",
+            "import_total": 10.0, "data_inici": "2024-01-01",
+            "data_fi": "2024-02-01",
+        },
+        {
+            "fitxer_id": "old-regularization", "companyia": "Naturgy",
+            "tipus_factura": "regularitzacio", "numero_factura": "X-2",
+            "import_total": 12.0, "data_inici": "2024-02-01",
+            "data_fi": "2024-03-01",
+        },
+        {
+            "fitxer_id": "explicit", "companyia": "Agbar",
+            "tipus_factura": "ordinaria", "classificacio_document": "abonament",
+            "causa_ajust_documental": "regularitzacio",
+            "estat_classificacio_documental": "identificada",
+            "numero_factura": "X-3", "import_total": 14.0,
+            "data_inici": "2024-03-01", "data_fi": "2024-04-01",
+        },
+        {
+            "fitxer_id": "unknown", "companyia": "Endesa",
+            "numero_factura": "X-4", "import_total": 16.0,
+            "data_inici": "2024-04-01", "data_fi": "2024-05-01",
+        },
+    ])
+    originals = files["tipus_factura"].copy()
+    result = construir_esdeveniments_factura_df(files).set_index("fitxer_id")
+
+    assert result.loc["old-ordinary", "classificacio_document"] == "no_identificada"
+    assert result.loc["old-ordinary", "estat_classificacio_documental"] == "revisar"
+    assert result.loc["old-ordinary", "tipus_factura"] == "ordinaria"
+    assert result.loc["old-regularization", "classificacio_document"] == "regularitzacio"
+    assert result.loc["old-regularization", "estat_classificacio_documental"] == "identificada"
+    assert pd.isna(result.loc["old-regularization", "causa_ajust_documental"])
+    assert result.loc["explicit", "classificacio_document"] == "abonament"
+    assert result.loc["explicit", "causa_ajust_documental"] == "regularitzacio"
+    assert result.loc["unknown", "classificacio_document"] == "no_identificada"
+    assert result.loc["unknown", "estat_classificacio_documental"] == "revisar"
+    pd.testing.assert_series_equal(files["tipus_factura"], originals)
+
+
+def test_endesa_plantilla_antiga_classifica_regularitzacio_sense_abonament():
+    from invoice_reader import parse_endesa_legacy
+
+    text = (
+        "Nº factura: X-OLD-7 "
+        "Fecha emision factura: 20/03/2024 "
+        "Periodo de facturacion: del 01/03/2024 a 31/03/2024 "
+        "TOTAL 42,10 € "
+        "ESTA FACTURA REGULARIZA SU LECTURA ANTERIOR"
+    )
+    factura = parse_endesa_legacy(
+        text,
+        {"companyia": "Endesa", "servei": "Electricitat", "fitxer_id": "old-1"},
+    )
+    assert factura["classificacio_document"] == "regularitzacio"
+    assert factura["causa_ajust_documental"] == "regularitzacio"
+    assert factura["classificacio_document"] != "abonament"
+    assert factura["tipus_factura"] == "regularitzacio"
+
+
+def test_classificacio_documental_conservadora_i_independent_de_l_import():
+    from invoice_reader import classify_invoice_document_details
+
+    abonament = classify_invoice_document_details("Factura de abono")
+    assert abonament["classificacio_document"] == "abonament"
+    assert abonament["estat_classificacio_documental"] == "identificada"
+
+    abonament_regularitzacio = classify_invoice_document_details(
+        "Abono por regularización del periodo anterior"
+    )
+    assert abonament_regularitzacio["classificacio_document"] == "abonament"
+    assert abonament_regularitzacio["causa_ajust_documental"] == "regularitzacio"
+
+    regularitzacio = classify_invoice_document_details(
+        "Regularización del consumo anterior"
+    )
+    assert regularitzacio["classificacio_document"] == "regularitzacio"
+    assert regularitzacio["classificacio_document"] != "abonament"
+
+    ambigu = classify_invoice_document_details("Factura servicios enero")
+    assert ambigu["classificacio_document"] == "no_identificada"
+    assert ambigu["estat_classificacio_documental"] == "revisar"
+
+    # Un import negatiu sense indicis no converteix el document en abonament.
+    from normalitzacio import construir_esdeveniments_factura_df
+    import_negatiu = construir_esdeveniments_factura_df(pd.DataFrame([{
+        "fitxer_id": "credit-1", "companyia": "Endesa", "servei": "Gas",
+        "numero_factura": "X-7", "import_total": -12.50,
+        "data_inici": "2024-01-01", "data_fi": "2024-02-01",
+        "data_emissio": "2024-02-03",
+    }])).iloc[0]
+    assert import_negatiu["classificacio_document"] == "no_identificada"
+    assert import_negatiu["import_total"] == -12.50
+
+
+def test_parsers_sintetics_preserven_dates_i_classificacio_per_proveidor():
+    from invoice_reader import parse_aigues_barcelona, parse_endesa, parse_naturgy
+
+    agbar = parse_aigues_barcelona(
+        "Núm. factura: 12345678 Data emissió: 20/03/2024 "
+        "Nota de abono. CONSUM BIMESTRAL DEL 15/01/2024 AL 15/03/2024",
+        {"companyia": "Agbar", "servei": "Aigua", "fitxer_id": "a1"},
+    )
+    assert agbar["data_emissio"] is not None
+    assert agbar["data_carrec"] is None
+    assert agbar["classificacio_document"] == "abonament"
+    assert agbar["origen_data_carrec_prevista"] is None
+
+    endesa = parse_endesa(
+        "Nº factura: FE123 emitida el 20 de marzo de 2024 "
+        "Fecha de cargo: 28 de marzo de 2024 "
+        "Periodo de consumo: 15 de enero de 2024 a 15 de marzo de 2024 "
+        "IMPORTE FACTURA: 84,25 €",
+        {"companyia": "Endesa", "servei": "Electricitat", "fitxer_id": "e1"},
+    )
+    assert endesa["data_emissio"] != endesa["data_carrec"]
+    assert endesa["origen_data_carrec_prevista"] == "PDF: etiqueta Fecha de cargo"
+    assert endesa["classificacio_document"] == "ordinaria"
+
+    naturgy = parse_naturgy(
+        "Nº factura: FE456 Fecha de emisión: 20 de marzo de 2024 "
+        "Fecha de cargo: 28 de marzo de 2024 "
+        "Gas: Del 15 de enero de 2024 al 15 de marzo de 2024 "
+        "Total a pagar 42,10 €",
+        {"companyia": "Naturgy", "servei": "Gas", "fitxer_id": "n1"},
+    )
+    assert naturgy["data_emissio"] != naturgy["data_carrec"]
+    assert naturgy["origen_data_carrec_prevista"] == "PDF: etiqueta Fecha de cargo"
+    assert naturgy["classificacio_document"] == "ordinaria"
+    assert "data_pagament_real" not in naturgy
+
+    from normalitzacio import construir_esdeveniments_factura_df
+    esdeveniments = construir_esdeveniments_factura_df(
+        pd.DataFrame([endesa, naturgy])
+    )
+    assert set(esdeveniments["companyia"]) == {"Endesa", "Naturgy"}
+    assert set(esdeveniments["servei"]) == {"Electricitat", "Gas"}
