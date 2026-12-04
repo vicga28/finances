@@ -84,3 +84,20 @@ Aquest registre inclou només decisions visibles al codi, als tests, als commits
 - **Justificació:** implementació de les funcions d'API.
 - **Alternatives:** no documentades.
 - **Conseqüències i límits:** executar Streamlit o helpers de Sheets pot tenir efectes externs. No s'han de llançar durant QA sense revisar el flux concret i l'autorització de la tasca.
+
+## DEC-010 — Contracte de la base documental d'esdeveniments de factura
+
+- **Data:** 2026-12-04; fases 1 i 1.5, commits `534fde5f4a3036d55a0122e260890f309c2a36f1` i `4ecc19865040c59c6c65be4576c0319a9a2e146d`.
+- **Àmbit:** normalització d'esdeveniments de factura.
+- **Decisió:** una fila representa un document i conserva l'import íntegre a `import_total`; `concepte="total_factura"` n'indica el significat i `categoria` no s'inventa. La classificació documental queda separada de les classificacions econòmiques i de `tipus_factura` preexistents. Una classificació no identificada és revisable, però no converteix per si sola el document en invàlid.
+- **Identitat i duplicats:** no es fabriquen identificadors ni procedències. Els documents duplicats es conserven a la base i l'exclusió s'expressa explícitament; no equival a eliminar-los.
+- **Dates:** emissió, càrrec previst, disponibilitat i pagament real són camps diferenciats. La data de càrrec i la seva procedència s'informen només quan hi ha evidència d'extracció; càrrec previst no acredita pagament. Disponibilitat i pagament real no s'infereixen.
+- **Conseqüències i límits:** absència d'un document no equival a import zero. L'estat d'aquesta base no acredita una conciliació amb pagaments bancaris ni la completesa del registre bancari.
+
+## DEC-011 — Diagnòstics i reconciliació documental
+
+- **Data:** 2026-12-04; fase 1.5, commit `4ecc19865040c59c6c65be4576c0319a9a2e146d`.
+- **Àmbit:** validació funcional de la base d'esdeveniments.
+- **Decisió:** els diagnòstics són funcions pures i independents de Streamlit. La reconciliació compara recomptes, imports agregats i documents individuals; no fa merges que multipliquin files ni declara correspondències ambigües com a vàlides.
+- **Criteris monetaris:** tolerància absoluta de 0,005 euros, sense tolerància relativa. Els imports negatius vàlids es conserven. Imports absents, invàlids o no finits no es converteixen en zero; una suma sense imports vàlids queda absent i les sumes amb valors absents o invàlids s'identifiquen com a parcials.
+- **Conseqüències i límits:** els totals descriuen imports documentals, incloent-hi separadament duplicats exclosos i no exclosos; no són imports pagats. Les absències de documents i les classificacions no identificades no provoquen exclusió automàtica.

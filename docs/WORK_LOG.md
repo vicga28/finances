@@ -43,3 +43,16 @@ En converses anteriors es van reportar 43 i després 45 proves superades en fase
 - Es van precisar el suport de codi d'Agbar, l'orquestració actual per les pantalles de diagnòstic, els objectius futurs d'escenaris i els criteris P1/P2/P3 de dues fases diferents.
 - El hash `206501d8da385984c175f9ef279f6f497b941e65` i les atribucions de fitxers es van confirmar amb Git; els hashes anteriors no s'han alterat.
 - **Canvis de codi:** cap. **Proves:** no executades; l'abast era documental.
+
+## 2026-12-04 — Fases 1 i 1.5: base documental d'esdeveniments de factura
+
+- `534fde5f4a3036d55a0122e260890f309c2a36f1` — `Add normalized invoice event records`.
+- `4ecc19865040c59c6c65be4576c0319a9a2e146d` — `Add invoice event reconciliation diagnostics`.
+- **Resultats de proves reportats pel propietari:** 34 de `test_prediccio_economia.py`, 11 de `test_invoice_classification.py`, 13 de `test_normalitzacio_historic_consum.py` i 15 de `test_prediccio_consum.py`; total **73 passades** i dos warnings coneguts, d'AnyIO i de la importació antiga de PyMuPDF. Codex no va executar aquestes suites completes.
+- **Proves executades per Codex:** les quatre proves noves de diagnòstic de `test_prediccio_economia.py` van passar després de corregir errors detectats; no es va executar la suite completa en aquesta validació iterativa.
+- **Validació funcional reportada pel propietari:** 112 documents originals i 112 esdeveniments: 27 Agbar, 54 Endesa i 31 Naturgy. Es van obtenir 112 correspondències individuals document-esdeveniment i cap cas no reconciliable. Això valida l'alineació documental interna, no una correspondència amb pagaments bancaris.
+- **Imports reportats:** import documental brut 3.799,21 euros; import documental associat a duplicats exclosos 69,61 euros; import no exclòs 3.729,60 euros; diferència monetària 0 euros. No es registra ni s'infereix el nombre de documents exclosos. Els totals són imports documentals, no pagaments confirmats.
+- **Qualitat reportada:** 112 imports vàlids, cap import absent ni invàlid, tant a l'entrada com als esdeveniments. Cobertura completa d'identificadors, número de factura, hash, emissió i període. Hi havia 51 dates de càrrec previst amb procedència acreditada; no es va acreditar cap data de disponibilitat ni de pagament real.
+- **Classificació i incidències reportades:** 27 documents ordinaris identificats, 11 regularitzacions identificades i 74 no identificats. No es van reportar incidències estructurals ni mancances obligatòries. Les classificacions no identificades i les dates opcionals absents són limitacions, no motius automàtics d'exclusió.
+- **Límits de la validació:** no es va verificar correspondència amb pagaments bancaris reals ni la completesa del registre bancari. L'absència d'una factura no s'ha d'interpretar com a import zero.
+- **Canvis de codi:** cap en aquesta entrada; les fases 1 i 1.5 corresponen als dos commits indicats. **Proves en aquesta actualització documental:** no executades.
