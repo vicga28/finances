@@ -2,7 +2,7 @@
 
 **Actualitzat:** 2026-12-04
 **Branca de referència:** `feature/forecasting`
-**Commit funcional de referència:** `00e7fcef2d4ad6af80b986a21f0e066fd60a63e5` — `Add conservative economic reconciliation selection`
+**HEAD de referència:** `a1207188bd14087ae671ff74fda5d2ceef761cf4` — `Document economic reconciliation and invoice validation` (quatre commits locals per davant d'origin)
 
 ## Objectiu
 
@@ -12,7 +12,7 @@ El propietari ha identificat `visavis_v8.py` com la versió principal de la visu
 
 ## Estat actual
 
-Les fases **1 i 1.5** estan completades als commits `534fde5f4a3036d55a0122e260890f309c2a36f1` i `4ecc19865040c59c6c65be4576c0319a9a2e146d`. La **fase 2 (conciliació documental i diagnòstics)** es dona per tancada d'acord amb les validacions del propietari; l'última correcció de procedència Naturgy està implementada i validada al directori de treball, però el commit autoritzat continua pendent perquè el sandbox ha bloquejat l'escriptura a `.git`. La **fase 3** té una primera base funcional de l'històric mensual en `historic_pagaments.py`, proves i una secció a `diagnostic_moviments.py`; la validació amb DATA no s'ha pogut completar perquè la connexió OAuth va expirar per timeout. No es presenten resultats reals mensuals com si s'haguessin calculat.
+Les fases **1, 1.5 i 2** estan consolidades als commits corresponents. Les fases **3, 4.1, 5.1 i 5.2** estan implementades i validades funcionalment pel propietari; els fitxers de codi, proves i aquesta actualització documental continuen pendents de consolidació manual. La suite transversal explícita reporta 153 proves superades i dos warnings coneguts. La validació temporal reservada s'ha executat amb dades reals pel propietari; els seus resultats i limitacions es documenten a continuació i a `WORK_LOG.md`.
 
 | Bloc | Estat | Evidència i límits |
 |---|---|---|
@@ -20,12 +20,14 @@ Les fases **1 i 1.5** estan completades als commits `534fde5f4a3036d55a0122e2608
 | Lectura de factures | Hi ha suport de codi per Agbar/Aigües de Barcelona, Endesa i Naturgy | `invoice_reader.py` localitza PDFs compatibles, n'extreu text i metadades i marca possibles duplicats per hash. Alguns comentaris i missatges de `process_invoice_files()` encara esmenten només Gas/Naturgy i Electricitat/Endesa. Els PDFs sense text seleccionable queden per revisar; no s'aplica OCR automàticament. El codi no acredita una validació recent del flux complet contra Drive. |
 | Base documental d'esdeveniments | Fase 1 completada | `construir_esdeveniments_factura_df()` produeix una fila per document i conserva l'import íntegre. Manté separats els camps d'identificació, classificació, dates i exclusió de duplicats; els duplicats exclosos continuen representats. Commit `534fde5f4a3036d55a0122e260890f309c2a36f1`. |
 | Diagnòstic funcional d'esdeveniments | Fase 1.5 completada | `diagnosticar_esdeveniments_factura_df()` genera resums, cobertura, incidències i reconciliació individual sense correspondències ambigües. `test_invoice_reader.py` reutilitza les factures ja carregades per la pantalla. La validació reportada pel propietari no és una conciliació amb moviments bancaris. Commit `4ecc19865040c59c6c65be4576c0319a9a2e146d`. |
-| Conciliació documental i selecció conservadora | Fase 2 tancada funcionalment; seguiment de commit pendent | La conciliació proposa i selecciona parelles plausibles amb correccions manuals traçables. El propietari dona per tancada la fase amb 102/110 documents no duplicats seleccionats i cobertura prioritària 80/83 (96,4%). No s'ha verificat cada parella amb extractes bancaris. Els quatre totals AE de Naturgy s'han corregit amb l'etiqueta `IMPORTE TOTAL`; el seu sentit econòmic no està acreditat. |
-| Històric mensual de pagaments | Fase 3: primera base implementada; validació real pendent | `historic_pagaments.py` conserva el nivell individual, aplica les correccions manuals existents i construeix una graella mensual per servei amb totals observats, ocurrència i política de completesa. La lògica és pura i rep una data de referència. Les proves passaren; la lectura autoritzada de DATA va expirar a OAuth i no hi ha encara estadístiques mensuals reals d'aquesta fase. |
+| Conciliació documental i selecció conservadora | Fase 2 tancada i consolidada | La conciliació proposa i selecciona parelles plausibles amb correccions manuals traçables. El propietari dona per tancada la fase amb 102/110 documents no duplicats seleccionats i cobertura prioritària 80/83 (96,4%). No s'ha verificat cada parella amb extractes bancaris. Els quatre totals AE de Naturgy s'han corregit amb l'etiqueta `IMPORTE TOTAL`; el seu sentit econòmic no està acreditat. Commits de codi i documentació `2be3d4840821db549d05e3a3c7c23c39f346bea6` i `a1207188bd14087ae671ff74fda5d2ceef761cf4`. |
+| Històric mensual de pagaments | Fase 3 completada i validada funcionalment | `historic_pagaments.py` conserva el nivell individual, aplica les correccions manuals existents i construeix sèries per servei. El propietari ha validat els 58 mesos complets (18 de transició, 40 prioritaris), les correccions i els resums; totals de mesos observats i complets queden separats. La data de registre no acredita un pagament bancari. |
+| Predicció mensual de pagaments | Fase 4.1 completada i validada funcionalment; baseline fixat | `prediccio_pagaments.py` separa ocurrència, import condicional, import ponderat i calendari probable. Baseline per comparacions futures: Aigua bimestral inferida + mediana 6 pagaments; Electricitat mensual + mediana 3; Gas bimestral inferida + mediana 3; WiFi mensual + últim pagament vàlid. Són referències de desenvolupament, no guanyadors òptims ni selecció de producció. |
+| Backtesting de pagaments | Fases 5.1 i 5.2 completades funcionalment | `backtesting_pagaments.py` implementa rolling-origin, diagnòstics compactes, comparació aparellada i validació reservada mensual/fixa. El propietari ha validat les pantalles amb dades reals. La reserva és maig–octubre de 2026, sis mesos, petita i no completament cega; no avalua de manera independent un horitzó anual. Les dates de DATA no acrediten càrrecs bancaris. |
 | Normalització | Implementada i coberta per proves | `normalitzacio.py` normalitza factures, consums, lectures, històric mensual, dades econòmiques i esdeveniments documentals. Hi ha tractament de duplicats, exclusions i regularitzacions. |
 | Històric de consums | Implementat, amb diagnòstics temporals | La cobertura i els solapaments es calculen per companyia, servei, unitat i mes. El consum atribuït conserva la suma de les factures; els solapaments invaliden el mes per a modelatge i resums estacionals. |
 | Predicció de consums | Implementada com a base experimental, no validada com a producte operatiu | `prediccio_consum.py` ofereix referència recent i estacional, previsió segons disponibilitat temporal i backtesting. Les proves automatitzades reportades no substitueixen l'avaluació predictiva amb dades representatives i períodes futurs. |
-| Predicció econòmica | En desenvolupament; el cost per període de consum és complementari | `prediccio_economia.py` conté bases i backtesting d'import total, components d'Agbar i consum elèctric P1/P2/P3 d'Endesa. La fase 2 ja disposa de candidats i selecció conservadora; la fase 3 està construint l'històric registrat de pagaments. Encara no hi ha un model de predicció de pagaments validat ni integrat a la pantalla principal. |
+| Predicció econòmica per període de consum | En desenvolupament; perspectiva complementària | `prediccio_economia.py` conté bases i backtesting d'import total, components d'Agbar i consum elèctric P1/P2/P3 d'Endesa. Aquests models no substitueixen la predicció prioritària de sortides mensuals registrades ni acrediten pagaments bancaris. |
 | Pantalles d'auditoria i predicció | Eines tècniques separades | `test_invoice_reader.py` i `test_forecast_*.py` inicialitzen Streamlit i serveixen per a diagnòstic, validació i experimentació. No són el producte final de prediccions i escenaris ni funcionalitats integrades a `visavis_v8.py`; tampoc no són automàticament tests pytest. |
 | Documentació de continuïtat | En manteniment | Els quatre documents de continuïtat s'actualitzen amb les fases tancades i les decisions vigents. `README.md` encara descriu una versió anterior del lector i no és una guia completa de l'estat actual. |
 
@@ -39,7 +41,10 @@ Google Sheets (DATA), després d'una acció explícita de lectura
        -> moviments individuals amb dates originals/corregides i traçabilitat
        -> històric mensual per servei i període
        -> resum, completesa, qualitat i incidències
-  -> diagnostic_moviments.py (reutilitza la còpia local a session_state)
+  -> prediccio_pagaments.predecir_pagaments()
+  -> diagnostic_moviments.py (històric i models; reutilitza la còpia local a session_state)
+  -> backtesting_pagaments.py (rolling-origin i validació reservada)
+  -> diagnostic_backtesting_pagaments.py (lectura i execució explícites; mateixa còpia local)
 
 Flux actual orquestrat per pantalles Streamlit de diagnòstic
   Google Drive (PDFs)
@@ -80,19 +85,18 @@ Google Sheets (DATA)
 
 ## Full de ruta prioritzat
 
-Les fases 1, 1.5 i 2 estan tancades funcionalment. La fase 3 està en curs amb una base mensual inicial; les fases següents són:
-
-1. **Fase 3:** validar l'històric mensual amb DATA i revisar la qualitat/representativitat de les sèries.
-2. **Fase 4:** predicció de l'ocurrència i l'import dels càrrecs.
-3. **Fase 5:** backtesting, selecció de models i estimació de la incertesa.
-4. **Fase 6:** integració de prediccions i escenaris a la interfície principal.
+Les fases 1, 1.5, 2, 3, 4.1, 5.1 i 5.2 estan completes segons l'abast validat. La següent fase és caracteritzar la incertesa predictiva, sense presentar la reserva curta com una validació anual. Després es compararan els models de pagaments amb models basats en consum i tarifes. La integració a `visavis_v8.py` continua sent una fase posterior.
 
 L'objectiu prioritari és anticipar els imports que sortiran efectivament del compte bancari cada mes. L'atribució de costos als períodes de consum i les prediccions de consums existents continuen com a perspectives complementàries; no s'han de confondre amb càrrecs o pagaments confirmats. La conciliació factura-moviment és complementària i no condiciona necessàriament l'ús dels moviments en els models predictius.
 
 La política acordada declara complet el registre mensual des de gener de 2022 fins al segon mes anterior a la referència: amb referència 04/12/2026 són 58 mesos, 18 de transició (01/2022–06/2023) i 40 prioritaris (07/2023–10/2026). Novembre de 2026 és provisional i desembre parcial. En mesos complets sense moviments, el total registrat i les ocurrències són zero. Aquesta declaració prové del propietari; no és una verificació amb extractes. Completesa del registre, representativitat de la mostra i aptitud predictiva són dimensions separades. Els criteris d'ocupació dels models de consum existents no canvien.
 
+En els 40 mesos prioritaris complets validats pel propietari, les sortides són: Aigua 858,30 € (20 mesos amb pagament i 20 sense), Electricitat 1.699,37 € (40/40 amb pagament; octubre de 2026 suma 119,15 € en dos moviments), Gas 438,78 € (19 mesos amb pagament i 21 sense) i WiFi 651,77 € (39 mesos amb pagament i 1 sense). Els ingressos associats al Gas, 153,62 € en aquest període, continuen separats. Els imports acumulats reportats per Aigua, Gas i Electricitat són 3.781,20 € i els ingressos totals associats a Gas 204,69 €; són totals d'abast general, no s'han d'igualar als totals de la finestra prioritària. Aigua presenta pagaments en mesos senars i Gas principalment en mesos parells; WiFi baixa gradualment fins a 7 € i es manté aquest nivell set mesos. Són estadístiques descriptives, no una validació predictiva.
+
+La validació reservada reportada pel propietari cobreix maig–octubre de 2026: 100% de cobertura dels quatre serveis i sis mesos per configuració; ocurrència correcta en 23/24 casos amb cada retard i un fals positiu de Gas a l'octubre. La despesa real agregada fou 509,98 €. Amb origen fix i retard zero, la previsió acumulada de sis mesos fou 441,75 € (−68,23 €, −13,38%); l'electricitat concentra la major part de l'error. Les mètriques detallades i les altres variants són al registre de treball. És una mostra curta i no completament cega; no verifica pagaments bancaris ni permet validació anual independent.
+
 Les pantalles `test_*.py` continuen sent eines de QA, no la interfície final. La futura integració a `visavis_v8.py` correspon a la fase 6. La revisió general de `README.md` resta fora d'aquestes fases i requereix una tasca autoritzada.
 
 ## Proper pas recomanat
 
-Completar la validació funcional i els resums reals de l'històric mensual (fase 3), sense presentar la data registrada com a càrrec bancari verificat. Després, estudiar separadament la representativitat i l'aptitud abans de dissenyar prediccions de pagaments.
+Caracteritzar la incertesa predictiva i preparar, després, la comparació amb models basats en consum i tarifes. Mantenir els quatre parells de models actuals com a baseline comparatiu; no ajustar-los retroactivament a la mostra reservada ni atribuir els errors elèctrics a tarifes o consum sense evidència.
