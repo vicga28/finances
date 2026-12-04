@@ -10,6 +10,7 @@ from invoice_reader import process_invoice_files
 from normalitzacio import (
     construir_taules_normalitzades, construir_historic_mensual_df,
     construir_estacionalitat_df, construir_solidesa_estacional_df,
+    diagnosticar_esdeveniments_factura_df,
 )
 
 st.set_page_config(page_title="Auditoria de consums", layout="wide")
@@ -69,6 +70,130 @@ estat = factures_df.groupby(["companyia", "estat_extraccio"], dropna=False).size
 st.caption("Recompte d'extracció agregat per companyia, entre serveis.")
 st.dataframe(estat, hide_index=True, use_container_width=True)
 descarrega("factures_extretes", factures_df)
+
+st.subheader("Diagnòstic de la base documental d'esdeveniments")
+diagnostic_esdeveniments = diagnosticar_esdeveniments_factura_df(factures_df)
+resum_esdeveniments = diagnostic_esdeveniments["resum"].iloc[0]
+st.write(
+    "Documents originals:", int(resum_esdeveniments["documents_originals"]),
+    "| Esdeveniments:", int(resum_esdeveniments["esdeveniments_generats"]),
+    "| Diferència de recompte:", int(resum_esdeveniments["diferencia_recompte"]),
+    "| Casos no reconciliables individualment:",
+    int(resum_esdeveniments["documents_no_reconciliables_individualment"]),
+)
+st.write(
+    "Imports facturats (EUR): originals =",
+    resum_esdeveniments["import_original_total"],
+    "| esdeveniments =", resum_esdeveniments["import_esdeveniments_total"],
+    "| duplicats exclosos =", resum_esdeveniments["import_duplicats_exclosos"],
+    "| no exclosos =", resum_esdeveniments["import_no_exclosos"],
+    "| diferència =", resum_esdeveniments["diferencia_import_total"],
+)
+if bool(resum_esdeveniments["totals_parcials"]):
+    st.warning(
+        "Els totals són parcials perquè hi ha imports absents o invàlids. "
+        "Són imports facturats, no pagaments confirmats."
+    )
+else:
+    st.caption(
+        "Els imports són facturats; no representen pagaments confirmats. "
+        "Les dates de disponibilitat i pagament real no s'infereixen."
+    )
+st.write(
+    "Imports originals vàlids/absents/invàlids:",
+    int(resum_esdeveniments["import_original_valids"]), "/",
+    int(resum_esdeveniments["import_original_absents"]), "/",
+    int(resum_esdeveniments["import_originals_invalids"]),
+    "| imports d'esdeveniments vàlids/absents/invàlids:",
+    int(resum_esdeveniments["import_esdeveniments_valids"]), "/",
+    int(resum_esdeveniments["import_esdeveniments_absents"]), "/",
+    int(resum_esdeveniments["import_esdeveniments_invalids"]),
+)
+
+taula(
+    "Resum per companyia i servei",
+    diagnostic_esdeveniments["resum_companyia_servei"],
+)
+taula(
+    "Classificacions documentals i casos revisables",
+    diagnostic_esdeveniments["resum_classificacio"],
+)
+taula("Cobertura de camps i procedència de dates", diagnostic_esdeveniments["cobertura"])
+taula("Incidències estructurals", diagnostic_esdeveniments["incidencies_estructurals"])
+taula("Mancances de camps obligatoris (inclou duplicats)", diagnostic_esdeveniments["mancances_obligatories"])
+taula("Absències de camps opcionals", diagnostic_esdeveniments["absencies_opcionals"])
+taula("Documents marcats per revisar i motius", diagnostic_esdeveniments["documents_revisar"])
+taula("Revisió de classificació documental", diagnostic_esdeveniments["revisions_classificacio"])
+taula(
+    "Reconciliació individual d'import (inclou casos no reconciliables)",
+    diagnostic_esdeveniments["reconciliacio_individual"],
+)
+
+st.write("Detall filtrable dels esdeveniments")
+detall_esdeveniments = diagnostic_esdeveniments["esdeveniments"].copy()
+filtres_detall = st.columns(3)
+for columna_filtre, camp, etiqueta in [
+    (filtres_detall[0], "companyia", "Companyia"),
+    (filtres_detall[1], "servei", "Servei"),
+    (filtres_detall[2], "classificacio_document", "Classificació"),
+]:
+    valors = detall_esdeveniments[camp].astype("string").fillna("(sense dada)")
+    opcions = sorted(valors.unique().tolist())
+    seleccionats = columna_filtre.multiselect(
+        etiqueta, opcions, default=opcions, key=f"diagnostic_factures_{camp}"
+    )
+    detall_esdeveniments = detall_esdeveniments.loc[
+        valors.isin(seleccionats)
+    ].copy()
+
+estat_revisio_detall = (
+    detall_esdeveniments["estat_validacio"].eq("revisar")
+    | detall_esdeveniments["estat_classificacio_documental"].eq("revisar")
+)
+filtres_detall = st.columns(2)
+seleccio_revisio = filtres_detall[0].selectbox(
+    "Revisió", ["Tots", "Requereix revisió", "Sense revisió"],
+    key="diagnostic_factures_revisio",
+)
+if seleccio_revisio == "Requereix revisió":
+    detall_esdeveniments = detall_esdeveniments.loc[estat_revisio_detall].copy()
+elif seleccio_revisio == "Sense revisió":
+    detall_esdeveniments = detall_esdeveniments.loc[~estat_revisio_detall].copy()
+seleccio_duplicats = filtres_detall[1].selectbox(
+    "Duplicats", ["Tots", "Només exclosos", "No exclosos"],
+    key="diagnostic_factures_duplicats",
+)
+if seleccio_duplicats == "Només exclosos":
+    detall_esdeveniments = detall_esdeveniments.loc[
+        detall_esdeveniments["duplicat_exclos"].fillna(False)
+    ].copy()
+elif seleccio_duplicats == "No exclosos":
+    detall_esdeveniments = detall_esdeveniments.loc[
+        ~detall_esdeveniments["duplicat_exclos"].fillna(False)
+    ].copy()
+
+detall_esdeveniments["data_emissio"] = pd.to_datetime(
+    detall_esdeveniments["data_emissio"], errors="coerce"
+)
+detall_esdeveniments["data_carrec_prevista"] = pd.to_datetime(
+    detall_esdeveniments["data_carrec_prevista"], errors="coerce"
+)
+detall_esdeveniments = detall_esdeveniments.sort_values(
+    ["data_emissio", "data_carrec_prevista"], na_position="last"
+)
+columnes_detall = [
+    "factura_id", "fitxer_id", "hash_pdf", "numero_factura", "companyia",
+    "servei", "classificacio_document", "causa_ajust_documental",
+    "import_total", "data_inici", "data_fi", "data_emissio",
+    "data_carrec_prevista", "origen_data_carrec_prevista",
+    "data_disponibilitat", "data_pagament_real", "estat_validacio",
+    "estat_classificacio_documental", "duplicat_exclos", "possible_duplicat",
+    "estat_extraccio",
+]
+columnes_detall = [
+    camp for camp in columnes_detall if camp in detall_esdeveniments.columns
+]
+st.write(detall_esdeveniments[columnes_detall])
 
 st.divider()
 st.subheader("2. Normalització")

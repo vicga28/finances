@@ -1028,3 +1028,182 @@ def test_parsers_sintetics_preserven_dates_i_classificacio_per_proveidor():
     )
     assert set(esdeveniments["companyia"]) == {"Endesa", "Naturgy"}
     assert set(esdeveniments["servei"]) == {"Electricitat", "Gas"}
+
+
+def _factura_diagnostic(fitxer_id, import_total, **camps):
+    factura = {
+        "fitxer_id": fitxer_id,
+        "hash_pdf": f"hash-{fitxer_id}",
+        "numero_factura": f"F-{fitxer_id}",
+        "companyia": "Endesa",
+        "servei": "Electricitat",
+        "import_total": import_total,
+        "data_inici": "2024-01-01",
+        "data_fi": "2024-02-01",
+        "data_emissio": "2024-02-05",
+        "estat_extraccio": "correcte",
+    }
+    factura.update(camps)
+    return factura
+
+
+def test_diagnostic_esdeveniments_reconciliacio_i_no_modifica_entrada():
+    from normalitzacio import diagnosticar_esdeveniments_factura_df
+
+    originals = pd.DataFrame([
+        _factura_diagnostic(
+            "diag-a", 10.25,
+            classificacio_document="ordinaria",
+            estat_classificacio_documental="identificada",
+            data_carrec="2024-02-10",
+            origen_data_carrec_prevista="PDF: etiqueta Fecha de cargo",
+        ),
+        _factura_diagnostic("diag-b", -4.50),
+    ])
+    copia = originals.copy(deep=True)
+
+    diagnostic = diagnosticar_esdeveniments_factura_df(originals)
+    resum = diagnostic["resum"].iloc[0]
+
+    assert resum["documents_originals"] == 2
+    assert resum["esdeveniments_generats"] == 2
+    assert resum["import_original_total"] == 5.75
+    assert resum["import_esdeveniments_total"] == 5.75
+    assert resum["diferencia_import_total"] == 0
+    assert resum["estat_reconciliacio_imports"] == "coherent"
+    assert set(diagnostic["reconciliacio_individual"]["estat_reconciliacio"]) == {
+        "coherent",
+    }
+    assert diagnostic["no_reconciliables"].empty
+    assert diagnostic["resum_companyia_servei"].iloc[0]["documents"] == 2
+    classificacions = diagnostic["resum_classificacio"]
+    assert classificacions["classificacions_explicites"].sum() == 1
+    assert classificacions["requereixen_revisio"].sum() == 1
+    cobertura = diagnostic["cobertura"].set_index("camp")
+    assert cobertura.loc["data_carrec_prevista", "documents_amb_valor"] == 1
+    assert cobertura.loc["data_disponibilitat", "documents_amb_valor"] == 0
+    assert cobertura.loc["data_pagament_real", "documents_amb_valor"] == 0
+    pd.testing.assert_frame_equal(originals, copia)
+
+
+def test_diagnostic_detecta_diferencies_individuals_compensades():
+    from normalitzacio import (
+        construir_esdeveniments_factura_df,
+        diagnosticar_esdeveniments_factura_df,
+    )
+
+    originals = pd.DataFrame([
+        _factura_diagnostic("match-a", 10.0),
+        _factura_diagnostic("match-b", 20.0),
+    ])
+    esdeveniments = construir_esdeveniments_factura_df(originals)
+    esdeveniments.loc[0, "import_total"] = 20.0
+    esdeveniments.loc[1, "import_total"] = 10.0
+
+    diagnostic = diagnosticar_esdeveniments_factura_df(
+        originals, esdeveniments
+    )
+    resum = diagnostic["resum"].iloc[0]
+    files = diagnostic["reconciliacio_individual"].set_index("fitxer_id")
+
+    assert resum["diferencia_import_total"] == 0
+    assert resum["estat_reconciliacio_imports"] == "coherent"
+    assert files.loc["match-a", "diferencia_import"] == 10.0
+    assert files.loc["match-b", "diferencia_import"] == -10.0
+    assert set(files["estat_reconciliacio"]) == {"diferencia"}
+    assert len(diagnostic["incidencies_estructurals"]) == 2
+
+    ids_repetits = pd.DataFrame([
+        _factura_diagnostic("id-repetit", 1.0, hash_pdf="hash-repetit"),
+        _factura_diagnostic("id-repetit", 2.0, hash_pdf="hash-repetit"),
+    ])
+    events_repetits = construir_esdeveniments_factura_df(ids_repetits)
+    diagnostic_repetits = diagnosticar_esdeveniments_factura_df(
+        ids_repetits, events_repetits
+    )
+    assert len(diagnostic_repetits["esdeveniments"]) == 2
+    assert set(
+        diagnostic_repetits["reconciliacio_individual"]["estat_reconciliacio"]
+    ) == {"correspondencia_ambigua"}
+
+def test_diagnostic_duplica_imports_i_classifica_imports_absents_invalids_i_negatius():
+    from normalitzacio import diagnosticar_esdeveniments_factura_df
+
+    originals = pd.DataFrame([
+        _factura_diagnostic("dup-a", 12.0, hash_pdf="mateix-hash"),
+        _factura_diagnostic("dup-b", 12.0, hash_pdf="mateix-hash"),
+        _factura_diagnostic("absent", None),
+        _factura_diagnostic("invalid", "no és import"),
+        _factura_diagnostic("no-finit", float("inf")),
+        _factura_diagnostic("negative", -7.5),
+    ])
+
+    diagnostic = diagnosticar_esdeveniments_factura_df(originals)
+    resum = diagnostic["resum"].iloc[0]
+
+    assert resum["documents_originals"] == 6
+    assert resum["esdeveniments_generats"] == 6
+    assert resum["import_duplicats_exclosos"] == 12.0
+    assert resum["import_no_exclosos"] == 4.5
+    assert resum["import_original_valids"] == 3
+    assert resum["import_original_absents"] == 1
+    assert resum["import_originals_invalids"] == 2
+    assert bool(resum["totals_parcials"])
+    assert diagnostic["esdeveniments"]["data_pagament_real"].isna().all()
+
+
+def test_diagnostic_mostra_mancances_de_duplicats_i_gestiona_buit():
+    from normalitzacio import diagnosticar_esdeveniments_factura_df
+
+    originals = pd.DataFrame([
+        _factura_diagnostic("dup-complet", 8.0, hash_pdf="hash-duplicat"),
+        _factura_diagnostic(
+            "dup-incomplet", 8.0, hash_pdf="hash-duplicat",
+            numero_factura=None, data_inici=None,
+        ),
+        _factura_diagnostic(
+            None, 3.0, factura_id=None,
+            numero_factura=None,
+        ),
+        _factura_diagnostic(
+            "periode-invertit", 5.0,
+            data_inici="2024-03-01", data_fi="2024-02-01",
+        ),
+    ])
+    diagnostic = diagnosticar_esdeveniments_factura_df(originals)
+    events = diagnostic["esdeveniments"]
+    mancances = diagnostic["mancances_obligatories"]
+
+    event_duplicat_incomplet = events.loc[
+        events["fitxer_id"].eq("dup-incomplet")
+    ].iloc[0]
+    manca_duplicat_incomplet = mancances.loc[
+        mancances["fitxer_id"].eq("dup-incomplet")
+    ].iloc[0]
+    assert event_duplicat_incomplet["estat_validacio"] == "duplicat_exclos"
+    assert bool(manca_duplicat_incomplet["duplicat_exclos"])
+    assert "numero_factura" in manca_duplicat_incomplet[
+        "camps_obligatoris_absents"
+    ]
+
+    event_sense_id = events.loc[
+        events["factura_id"].isna() & events["fitxer_id"].isna()
+    ].iloc[0]
+    assert event_sense_id["estat_validacio"] == "revisar"
+    per_revisar_sense_id = diagnostic["documents_revisar"].loc[
+        diagnostic["documents_revisar"]["factura_id"].isna()
+        & diagnostic["documents_revisar"]["fitxer_id"].isna()
+    ].iloc[0]
+    assert "identificador" in per_revisar_sense_id["motiu_revisio"]
+    assert not diagnostic["incidencies_estructurals"]["tipus"].eq(
+        "incomplet_no_marcat_per_revisio"
+    ).any()
+    assert diagnostic["incidencies_estructurals"]["tipus"].eq(
+        "periode_invertit"
+    ).any()
+
+    buit = diagnosticar_esdeveniments_factura_df(pd.DataFrame())
+    assert buit["esdeveniments"].empty
+    assert buit["reconciliacio_individual"].empty
+    assert buit["resum"].iloc[0]["documents_originals"] == 0
+    assert pd.isna(buit["resum"].iloc[0]["import_original_total"])

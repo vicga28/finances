@@ -15,6 +15,8 @@ No modifica el DataFrame original ni elimina documents.
 
 from __future__ import annotations
 
+import math
+
 import pandas as pd
 
 
@@ -661,6 +663,459 @@ def construir_esdeveniments_factura_df(
         esdeveniments["duplicat_exclos"].fillna(False), "estat_validacio"
     ] = "duplicat_exclos"
     return esdeveniments.reindex(columns=columnes).reset_index(drop=True)
+
+
+def diagnosticar_esdeveniments_factura_df(
+    factures_df: pd.DataFrame,
+    esdeveniments_df: pd.DataFrame | None = None,
+) -> dict[str, pd.DataFrame]:
+    """Construeix resums i incidències de la base d'esdeveniments.
+
+    Per defecte, els esdeveniments es generen amb
+    ``construir_esdeveniments_factura_df``. Es pot passar ``esdeveniments_df``
+    per auditar una sortida ja construïda. La funció només llegeix les entrades
+    i retorna DataFrames nous sota aquestes claus:
+
+    ``esdeveniments``, ``resum``, ``reconciliacio_individual``,
+    ``no_reconciliables``, ``resum_companyia_servei``,
+    ``resum_classificacio``, ``cobertura``, ``incidencies_estructurals``,
+    ``mancances_obligatories``, ``absencies_opcionals``, ``documents_revisar``
+    i ``revisions_classificacio``.
+    """
+    originals = (
+        factures_df.copy()
+        if isinstance(factures_df, pd.DataFrame)
+        else pd.DataFrame()
+    ).reset_index(drop=True)
+    generats_internament = not isinstance(esdeveniments_df, pd.DataFrame)
+    esdeveniments = (
+        construir_esdeveniments_factura_df(originals)
+        if generats_internament else esdeveniments_df.copy()
+    ).reset_index(drop=True)
+    for camp in ["companyia", "servei"]:
+        if camp not in esdeveniments.columns:
+            esdeveniments[camp] = pd.NA
+
+    def columna(df: pd.DataFrame, nom: str) -> pd.Series:
+        if nom in df.columns:
+            return df[nom].copy()
+        return pd.Series(pd.NA, index=df.index, dtype="object")
+
+    def analitzar_imports(valors: pd.Series) -> tuple[pd.Series, int, int, int, float | None]:
+        text_buit = valors.astype("string").str.strip().eq("").fillna(False)
+        absents = pd.Series(
+            (valors.isna() | text_buit).fillna(False).to_numpy(dtype=bool),
+            index=valors.index,
+            dtype=bool,
+        )
+        numerics = pd.to_numeric(valors.where(~absents), errors="coerce")
+        finits = pd.Series(
+            [
+                bool(pd.notna(valor) and math.isfinite(float(valor)))
+                for valor in numerics
+            ],
+            index=numerics.index,
+            dtype=bool,
+        )
+        valids = numerics.where(finits)
+        invalids = ~absents & ~finits
+        total = float(valids.sum(min_count=1)) if valids.notna().any() else None
+        return valids, int(valids.notna().sum()), int(absents.sum()), int(invalids.sum()), total
+
+    import_original, valid_original, absents_original, invalids_original, total_original = (
+        analitzar_imports(columna(originals, "import_total"))
+    )
+    import_event, valid_event, absents_event, invalids_event, total_event = (
+        analitzar_imports(columna(esdeveniments, "import_total"))
+    )
+    original_import_raw = columna(originals, "import_total")
+    event_import_raw = columna(esdeveniments, "import_total")
+    event_factura_id = columna(esdeveniments, "factura_id")
+    event_fitxer_id = columna(esdeveniments, "fitxer_id")
+    event_numero_factura = columna(esdeveniments, "numero_factura")
+    event_data_inici = pd.to_datetime(
+        columna(esdeveniments, "data_inici"), errors="coerce"
+    )
+    event_data_fi = pd.to_datetime(
+        columna(esdeveniments, "data_fi"), errors="coerce"
+    )
+    event_estat_validacio = columna(esdeveniments, "estat_validacio")
+    duplicat = columna(esdeveniments, "duplicat_exclos").fillna(False).astype(bool)
+    total_exclos = (
+        float(import_event.where(duplicat).sum(min_count=1))
+        if import_event.where(duplicat).notna().any()
+        else None
+    )
+    total_no_exclos = (
+        float(import_event.where(~duplicat).sum(min_count=1))
+        if import_event.where(~duplicat).notna().any()
+        else None
+    )
+
+    n_originals = len(originals)
+    n_esdeveniments = len(esdeveniments)
+    diferencia_total = (
+        total_event - total_original
+        if total_event is not None and total_original is not None
+        else None
+    )
+    imports_parcials = any(
+        [absents_original, invalids_original, absents_event, invalids_event]
+    )
+    total_row = {
+        "documents_originals": n_originals,
+        "esdeveniments_generats": n_esdeveniments,
+        "diferencia_recompte": n_esdeveniments - n_originals,
+        "import_original_total": total_original,
+        "import_original_valids": valid_original,
+        "import_original_absents": absents_original,
+        "import_originals_invalids": invalids_original,
+        "import_esdeveniments_total": total_event,
+        "import_esdeveniments_valids": valid_event,
+        "import_esdeveniments_absents": absents_event,
+        "import_esdeveniments_invalids": invalids_event,
+        "import_duplicats_exclosos": total_exclos,
+        "import_no_exclosos": total_no_exclos,
+        "diferencia_import_total": diferencia_total,
+        "totals_parcials": imports_parcials,
+        "estat_reconciliacio_imports": (
+            "parcial" if imports_parcials else
+            "sense_imports_valids" if total_original is None or total_event is None else
+            "coherent" if abs(diferencia_total) <= 0.005 else "diferencia"
+        ),
+    }
+    resum = pd.DataFrame([total_row])
+
+    # La sortida del constructor manté una fila per document i l'ordre
+    # d'entrada. En sortides proporcionades per tercers, només es vinculen files
+    # amb un identificador/hash únic a banda i banda; mai no es fa un merge que
+    # pugui multiplicar documents.
+    correspondencies: dict[int, int] = {}
+    if n_originals == n_esdeveniments and generats_internament:
+        correspondencies = {pos: pos for pos in range(n_originals)}
+    elif n_originals == n_esdeveniments:
+        camps_clau = ["fitxer_id", "factura_id", "hash_pdf"]
+
+        def clau_valida(valor) -> bool:
+            if pd.isna(valor):
+                return False
+            return str(valor).strip().lower() not in {
+                "", "none", "nan", "<na>", "null", "nat", "n/a",
+            }
+
+        usats: set[int] = set()
+        for camp in camps_clau:
+            orig_keys = columna(originals, camp)
+            event_keys = columna(esdeveniments, camp)
+            orig_counts = orig_keys[orig_keys.map(clau_valida)].astype(str).value_counts()
+            event_counts = event_keys[event_keys.map(clau_valida)].astype(str).value_counts()
+            event_positions = {
+                str(valor): idx for idx, valor in event_keys.items()
+                if clau_valida(valor) and event_counts.get(str(valor), 0) == 1
+            }
+            for idx, valor in orig_keys.items():
+                key = str(valor)
+                if (
+                    idx not in correspondencies
+                    and clau_valida(valor)
+                    and orig_counts.get(key, 0) == 1
+                    and event_counts.get(key, 0) == 1
+                    and key in event_positions
+                    and event_positions[key] not in usats
+                ):
+                    correspondencies[idx] = event_positions[key]
+                    usats.add(event_positions[key])
+    files_reconciliacio: list[dict] = []
+    for posicio in range(n_originals):
+        event_posicio = correspondencies.get(posicio)
+        if event_posicio is not None:
+            original_raw = original_import_raw.iloc[posicio]
+            event_raw = event_import_raw.iloc[event_posicio]
+            import_o = import_original.iloc[posicio]
+            import_e = import_event.iloc[event_posicio]
+            diff = float(import_e - import_o) if pd.notna(import_o) and pd.notna(import_e) else None
+            if pd.isna(import_o) or pd.isna(import_e):
+                if pd.isna(original_raw) or str(original_raw).strip() == "":
+                    estat = "import_original_absent"
+                elif pd.isna(import_o):
+                    estat = "import_original_invalid"
+                elif pd.isna(event_raw) or str(event_raw).strip() == "":
+                    estat = "import_esdeveniment_absent"
+                else:
+                    estat = "import_esdeveniment_invalid"
+            else:
+                estat = "coherent" if abs(diff) <= 0.005 else "diferencia"
+            files_reconciliacio.append({
+                "fila_original": posicio,
+                "fila_esdeveniment": event_posicio,
+                "factura_id": event_factura_id.iloc[event_posicio],
+                "fitxer_id": event_fitxer_id.iloc[event_posicio],
+                "import_original": original_raw,
+                "import_esdeveniment": event_raw,
+                "diferencia_import": diff,
+                "estat_reconciliacio": estat,
+            })
+            continue
+        files_reconciliacio.append({
+            "fila_original": posicio,
+            "fila_esdeveniment": pd.NA,
+            "factura_id": pd.NA,
+            "fitxer_id": pd.NA,
+            "import_original": original_import_raw.iloc[posicio],
+            "import_esdeveniment": pd.NA,
+            "diferencia_import": pd.NA,
+            "estat_reconciliacio": (
+                "recompte_diferent_sense_correspondencia"
+                if n_originals != n_esdeveniments else "correspondencia_ambigua"
+            ),
+        })
+    for event_posicio in range(n_esdeveniments):
+        if event_posicio not in correspondencies.values():
+            files_reconciliacio.append({
+                "fila_original": pd.NA,
+                "fila_esdeveniment": event_posicio,
+                "factura_id": event_factura_id.iloc[event_posicio],
+                "fitxer_id": event_fitxer_id.iloc[event_posicio],
+                "import_original": pd.NA,
+                "import_esdeveniment": event_import_raw.iloc[event_posicio],
+                "diferencia_import": pd.NA,
+                "estat_reconciliacio": (
+                    "recompte_diferent_sense_correspondencia"
+                    if n_originals != n_esdeveniments else "correspondencia_ambigua"
+                ),
+            })
+    reconciliacio_individual = pd.DataFrame(files_reconciliacio, columns=[
+        "fila_original", "fila_esdeveniment", "factura_id", "fitxer_id",
+        "import_original", "import_esdeveniment", "diferencia_import",
+        "estat_reconciliacio",
+    ])
+    no_reconciliables = reconciliacio_individual[
+        reconciliacio_individual["estat_reconciliacio"].ne("coherent")
+    ].copy() if not reconciliacio_individual.empty else reconciliacio_individual.copy()
+    resum["documents_no_reconciliables_individualment"] = len(no_reconciliables)
+
+    # Resum per companyia i servei, preservant imports negatius i totals
+    # absents quan no hi ha cap import vàlid al grup.
+    esd = esdeveniments.copy()
+    esd["_import_valid"] = import_event
+    esd["_duplicat"] = duplicat
+    grups = []
+    for (companyia, servei), grup in esd.groupby(
+        ["companyia", "servei"], dropna=False, sort=True
+    ):
+        grups.append({
+            "companyia": companyia,
+            "servei": servei,
+            "documents": len(grup),
+            "documents_duplicats_exclosos": int(grup["_duplicat"].sum()),
+            "import_facturat": (
+                float(grup["_import_valid"].sum(min_count=1))
+                if grup["_import_valid"].notna().any() else None
+            ),
+            "import_duplicats_exclosos": (
+                float(grup.loc[grup["_duplicat"], "_import_valid"].sum(min_count=1))
+                if grup.loc[grup["_duplicat"], "_import_valid"].notna().any() else None
+            ),
+        })
+    resum_companyia_servei = pd.DataFrame(grups, columns=[
+        "companyia", "servei", "documents", "documents_duplicats_exclosos",
+        "import_facturat", "import_duplicats_exclosos",
+    ])
+
+    classificacio = columna(esdeveniments, "classificacio_document")
+    estat_class = columna(
+        esdeveniments, "estat_classificacio_documental"
+    ).fillna("no_informat")
+    classificacio_text = classificacio.astype("string").fillna("no_identificada")
+    expl = (
+        classificacio.notna()
+        & classificacio_text.ne("no_identificada")
+        & estat_class.ne("revisar")
+    )
+    revisio_class = estat_class.eq("revisar") | classificacio_text.eq("no_identificada")
+    esd["_classificacio"] = classificacio
+    esd["_estat_classificacio"] = estat_class
+    esd["_classificacio_explicita"] = expl
+    esd["_classificacio_revisar"] = revisio_class
+    resum_classificacio = esd.groupby(
+        ["_classificacio", "_estat_classificacio"], dropna=False, sort=True
+    ).agg(
+        documents=("_classificacio", "size"),
+        classificacions_explicites=("_classificacio_explicita", "sum"),
+        requereixen_revisio=("_classificacio_revisar", "sum"),
+    ).reset_index().rename(columns={
+        "_classificacio": "classificacio_document",
+        "_estat_classificacio": "estat_classificacio_documental",
+    })
+
+    camps_cobertura = [
+        ("factura_id", "Identificador de factura"),
+        ("fitxer_id", "Identificador de fitxer"),
+        ("numero_factura", "Número de factura"),
+        ("hash_pdf", "Hash del document"),
+        ("data_emissio", "Data d'emissió"),
+        ("data_inici", "Inici del període"),
+        ("data_fi", "Final del període"),
+        ("data_carrec_prevista", "Data de càrrec prevista"),
+        ("origen_data_carrec_prevista", "Procedència del càrrec"),
+        ("data_disponibilitat", "Data de disponibilitat"),
+        ("data_pagament_real", "Data de pagament real"),
+    ]
+    cobertura_rows = []
+    for camp, etiqueta in camps_cobertura:
+        valors = columna(esdeveniments, camp)
+        presents = valors.notna() & valors.astype("string").str.strip().ne("")
+        cobertura_rows.append({
+            "camp": camp,
+            "descripcio": etiqueta,
+            "documents_amb_valor": int(presents.sum()),
+            "documents_sense_valor": len(esdeveniments) - int(presents.sum()),
+            "percentatge_cobertura": (
+                100.0 * int(presents.sum()) / len(esdeveniments)
+                if len(esdeveniments) else None
+            ),
+        })
+    cobertura = pd.DataFrame(cobertura_rows)
+
+    obligatoris = ["import_total", "data_inici", "data_fi", "numero_factura"]
+    series_obligatories = {
+        "import_total": event_import_raw,
+        "data_inici": event_data_inici,
+        "data_fi": event_data_fi,
+        "numero_factura": event_numero_factura,
+    }
+    identificadors_absents = (
+        columna(esdeveniments, "factura_id").isna()
+        & columna(esdeveniments, "fitxer_id").isna()
+    )
+    manquen_per_fila: list[list[str]] = []
+    for posicio in range(len(esdeveniments)):
+        manquen = []
+        if identificadors_absents.iloc[posicio]:
+            manquen.append("identificador")
+        for camp in obligatoris:
+            valor = series_obligatories[camp].iloc[posicio]
+            if pd.isna(valor) or (isinstance(valor, str) and not valor.strip()):
+                manquen.append(camp)
+        manquen_per_fila.append(manquen)
+    files_mancances = []
+    incidencies = []
+    for posicio, manquen in enumerate(manquen_per_fila):
+        if manquen:
+            fila = {
+                "fila_esdeveniment": posicio,
+                "factura_id": event_factura_id.iloc[posicio],
+                "fitxer_id": event_fitxer_id.iloc[posicio],
+                "camps_obligatoris_absents": ", ".join(manquen),
+                "estat_validacio": event_estat_validacio.iloc[posicio],
+                "duplicat_exclos": bool(duplicat.iloc[posicio]),
+            }
+            files_mancances.append(fila)
+            estat_fila = (
+                str(fila["estat_validacio"])
+                if pd.notna(fila["estat_validacio"]) else ""
+            )
+            if estat_fila not in {"revisar", "duplicat_exclos"}:
+                incidencies.append({
+                    "tipus": "incomplet_no_marcat_per_revisio",
+                    "fila_esdeveniment": posicio,
+                    "detall": fila["camps_obligatoris_absents"],
+                })
+
+        inici = event_data_inici.iloc[posicio]
+        fi = event_data_fi.iloc[posicio]
+        if pd.notna(inici) and pd.notna(fi) and inici > fi:
+            incidencies.append({
+                "tipus": "periode_invertit",
+                "fila_esdeveniment": posicio,
+                "detall": f"{inici} posterior a {fi}",
+            })
+
+    mancances_obligatories = pd.DataFrame(files_mancances, columns=[
+        "fila_esdeveniment", "factura_id", "fitxer_id",
+        "camps_obligatoris_absents", "estat_validacio", "duplicat_exclos",
+    ])
+    absencies_opcionals = cobertura[
+        cobertura["camp"].isin([
+            "hash_pdf", "data_emissio", "data_carrec_prevista",
+            "origen_data_carrec_prevista", "data_disponibilitat",
+            "data_pagament_real",
+        ])
+    ].copy()
+    revisions_classificacio = esdeveniments.loc[
+        revisio_class,
+        [c for c in [
+            "factura_id", "fitxer_id", "numero_factura", "companyia", "servei",
+            "classificacio_document", "estat_classificacio_documental",
+        ] if c in esdeveniments.columns],
+    ].copy()
+    documents_revisar_rows = []
+    estat_validacio = event_estat_validacio
+    estat_extraccio = columna(esdeveniments, "estat_extraccio")
+    for posicio in range(len(esdeveniments)):
+        estat_fila = estat_validacio.iloc[posicio]
+        if pd.isna(estat_fila) or estat_fila != "revisar":
+            continue
+        if manquen_per_fila[posicio]:
+            motiu = "Camps obligatoris absents: " + ", ".join(manquen_per_fila[posicio])
+        elif (
+            pd.notna(estat_extraccio.iloc[posicio])
+            and estat_extraccio.iloc[posicio] not in {"correcte", "no_informat"}
+        ):
+            motiu = f"Estat d'extracció: {estat_extraccio.iloc[posicio]}"
+        else:
+            motiu = "Revisió demanada; consulteu les incidències de camps estructurats"
+        documents_revisar_rows.append({
+            "fila_esdeveniment": posicio,
+            "factura_id": event_factura_id.iloc[posicio],
+            "fitxer_id": event_fitxer_id.iloc[posicio],
+            "numero_factura": event_numero_factura.iloc[posicio],
+            "motiu_revisio": motiu,
+            "duplicat_exclos": bool(duplicat.iloc[posicio]),
+        })
+    documents_revisar = pd.DataFrame(documents_revisar_rows, columns=[
+        "fila_esdeveniment", "factura_id", "fitxer_id", "numero_factura",
+        "motiu_revisio", "duplicat_exclos",
+    ])
+
+    if n_originals != n_esdeveniments:
+        incidencies.append({
+            "tipus": "diferencia_recompte_documents",
+            "fila_esdeveniment": pd.NA,
+            "detall": f"{n_originals} originals i {n_esdeveniments} esdeveniments",
+        })
+    if diferencia_total is not None and abs(diferencia_total) > 0.005:
+        incidencies.append({
+            "tipus": "diferencia_imports_totals_parcials" if imports_parcials else "diferencia_imports_totals",
+            "fila_esdeveniment": pd.NA,
+            "detall": f"Diferència de {diferencia_total:.6f} EUR",
+        })
+    for _, fila in reconciliacio_individual[
+        reconciliacio_individual["estat_reconciliacio"].eq("diferencia")
+    ].iterrows() if not reconciliacio_individual.empty else []:
+        incidencies.append({
+            "tipus": "diferencia_import_individual",
+            "fila_esdeveniment": fila["fila_esdeveniment"],
+            "detall": f"Diferència de {fila['diferencia_import']:.6f} EUR",
+        })
+    incidencies_estructurals = pd.DataFrame(incidencies, columns=[
+        "tipus", "fila_esdeveniment", "detall",
+    ])
+
+    return {
+        "esdeveniments": esdeveniments,
+        "resum": resum,
+        "reconciliacio_individual": reconciliacio_individual,
+        "no_reconciliables": no_reconciliables,
+        "resum_companyia_servei": resum_companyia_servei,
+        "resum_classificacio": resum_classificacio,
+        "cobertura": cobertura,
+        "incidencies_estructurals": incidencies_estructurals,
+        "mancances_obligatories": mancances_obligatories,
+        "absencies_opcionals": absencies_opcionals,
+        "documents_revisar": documents_revisar,
+        "revisions_classificacio": revisions_classificacio,
+    }
 
 
 # ================================================================
