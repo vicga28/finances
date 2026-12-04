@@ -1,12 +1,22 @@
 """Pantalla de només lectura per inspeccionar moviments econòmics."""
 
+from datetime import date
+
 import pandas as pd
 import streamlit as st
 
 from auth import load_data
 from normalitzacio_moviments import (
+    SERVEIS_CANONICS,
     VERSIO_ESQUEMA_DIAGNOSTIC,
     diagnosticar_moviments_economics,
+)
+from historic_pagaments import construir_historic_pagaments
+from prediccio_pagaments import (
+    MODELS_IMPORT,
+    MODELS_OCURRENCIA,
+    agregar_totals_prediccio_per_servei,
+    predecir_pagaments,
 )
 
 
@@ -127,7 +137,127 @@ st.write(diagnostic["qualitat_dates_imports"])
 st.write("Possibles signatures repetides; es conserven tots els registres")
 st.write(diagnostic["repeticions_potencials"])
 
-st.subheader("G. Detall cronològic dels moviments candidats")
+st.subheader("G. Històric mensual de pagaments")
+st.caption(
+    "Agregació de moviments registrats a DATA. La data no és una confirmació "
+    "bancària. La completesa és la política declarada pel propietari; la "
+    "representativitat i l'aptitud predictiva es valoren separadament."
+)
+historic_pagaments = construir_historic_pagaments(
+    st.session_state["diagnostic_moviments_originals"],
+    data_referencia=date.today(),
+)
+st.write({
+    "Data de referència": historic_pagaments["data_referencia"],
+    "Últim mes complet segons la política vigent": historic_pagaments["mes_complet_mes_recent"],
+    "Retard configurat (mesos tancats)": historic_pagaments["retard_mesos_complets"],
+    "Completesa declarada": "transició (01/2022–06/2023) i prioritari (des de 07/2023)",
+})
+st.write(
+    "Resum per servei: imports totals observats cobreixen tots els mesos amb registre; "
+    "els camps amb «mesos_complets» només sumen mesos complets. Els provisionals/parcials "
+    "es mostren a part."
+)
+st.write(historic_pagaments["resum_per_servei"])
+st.write(
+    "Cobertura i imports per servei/període: els camps «observades» poden incloure "
+    "mesos incomplets; els camps «només_mesos_complets» els exclouen."
+)
+st.write(historic_pagaments["resum_per_servei_i_periode"])
+historic_detail = historic_pagaments["historic_mensual"]
+historical_filters = st.columns(2)
+historical_services = historical_filters[0].multiselect(
+    "Serveis de l'històric", SERVEIS_CANONICS,
+    default=SERVEIS_CANONICS, key="historic_pagaments_serveis",
+)
+historical_period = historical_filters[1].selectbox(
+    "Període de l'històric", ["Tots", "transicio_2022_2023_06", "prioritari_des_de_2023_07"],
+    key="historic_pagaments_periode",
+)
+historic_detail = historic_detail.loc[historic_detail["servei"].isin(historical_services)]
+if historical_period != "Tots":
+    historic_detail = historic_detail.loc[historic_detail["periode_historic"].eq(historical_period)]
+st.write("Sèrie mensual cronològica: sortides, entrades, despesa neta i ocurrència.")
+st.write(historic_detail)
+st.write("Ingressos registrats per servei/mes — no classificats automàticament com a devolucions confirmades.")
+st.write(historic_detail.loc[historic_detail["moviments_entrada"].fillna(0).gt(0)])
+st.write("Incidències de data/import o sentit econòmic no determinat.")
+st.write(historic_pagaments["incidencies_qualitat"])
+st.write("Correccions manuals i traçabilitat conservades de la fase 2.4.")
+st.write(historic_pagaments["correccions_aplicades_i_auditoria"])
+st.write("Reconciliació entre imports individuals classificables i totals agregables (tolerància absoluta 0,005 EUR).")
+st.write(historic_pagaments["reconciliacio_imports"])
+st.caption(
+    "La declaració de completesa no és una comprovació independent amb extractes. "
+    "Els mesos complets sense moviments s'interpreten com a zero registres per servei; "
+    "les sèries poden no ser representatives ni aptes per predir."
+)
+
+st.subheader("H. Prediccions inicials de sortides econòmiques")
+st.caption(
+    "Models de referència sobre mesos complets. P(ocurrència) × mediana "
+    "condicional és un import ponderat, no necessàriament l'esperança "
+    "matemàtica ni la moda monetària. Cap resultat acredita un càrrec bancari futur."
+)
+prediccions_pagaments = predecir_pagaments(historic_pagaments)
+st.write({
+    "Mesos d'entrenament": prediccions_pagaments["periode_entrenament"],
+    "Inclou transició": prediccions_pagaments["incloure_transicio"],
+    "Horitzó": f"{prediccions_pagaments['horitzo_meses']} mesos naturals després del mes de referència",
+    "Data de referència": prediccions_pagaments["data_referencia"],
+    "Últim mes complet": prediccions_pagaments["ultim_mes_complet"],
+})
+st.write("Models d'ocurrència: suficiencia, observacions recents i fase inferida.")
+st.write(prediccions_pagaments["models_ocurrencia"])
+st.write("Models d'import condicionat a sortida: recompte, finestra i suficiència.")
+st.write(prediccions_pagaments["models_import"])
+prediction_filters = st.columns(len(SERVEIS_CANONICS))
+selection_by_service = {}
+for index, service in enumerate(SERVEIS_CANONICS):
+    with prediction_filters[index]:
+        st.write(service)
+        selected_occurrence_model = st.selectbox(
+            f"Ocurrència — {service}", MODELS_OCURRENCIA, index=2,
+            key=f"prediccio_pagaments_model_ocurrencia_{service}",
+        )
+        selected_amount_model = st.selectbox(
+            f"Import — {service}", MODELS_IMPORT, index=0,
+            key=f"prediccio_pagaments_model_import_{service}",
+        )
+    selection_by_service[service] = {
+        "model_ocurrencia": selected_occurrence_model,
+        "model_import": selected_amount_model,
+    }
+forecast_table = prediccions_pagaments["prediccions_mensuals"]
+selected_frames = []
+for service, models in selection_by_service.items():
+    selected_frames.append(forecast_table.loc[
+        forecast_table["servei"].eq(service)
+        & forecast_table["model_ocurrencia"].eq(models["model_ocurrencia"])
+        & forecast_table["model_import"].eq(models["model_import"])
+    ])
+forecast_table = pd.concat(selected_frames, ignore_index=True)
+forecast_columns = [
+    "servei", "mes_objectiu", "probabilitat_ocurrencia_sortida",
+    "ocurrencia_prevista", "import_condicional_pagament_eur",
+    "import_ponderat_per_probabilitat_eur", "import_calendari_mes_probable_eur",
+    "n_observacions_entrenament_ocurrencia", "n_observacions_entrenament_import",
+    "estat_suficiencia", "estat_suficiencia_import", "limitacions",
+]
+st.write("Probabilitat, import condicional, import ponderat i calendari més probable són camps diferents.")
+st.write(forecast_table[forecast_columns])
+selected_totals = agregar_totals_prediccio_per_servei(
+    prediccions_pagaments["prediccions_mensuals"], selection_by_service
+)
+st.write("Totals mensuals amb la selecció independent de models de cada servei; es mostren només si tots quatre totals són vàlids.")
+st.write(selected_totals["totals_mensuals"])
+st.write("Totals anuals disponibles només per anys naturals complets coberts per l'horitzó.")
+st.write(selected_totals["totals_anuals"])
+st.write("Mesos provisionals/parcials observats, conservats fora de l'entrenament.")
+st.write(prediccions_pagaments["observacions_provisionals_parcials_no_entrenament"])
+st.write(prediccions_pagaments["notes_metodologiques"])
+
+st.subheader("I. Detall cronològic dels moviments candidats")
 detail = preparats.loc[
     preparats[camps["prioritat_servei"]].isin(
         ["prioritari", "possible_relacionat", "ambigui", "ingres_associat"]
