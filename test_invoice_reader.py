@@ -2,10 +2,17 @@
 test_invoice_reader.py
 Pantalla de control de qualitat de l'històric de consums.
 """
+import hashlib
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from auth import load_data
+from conciliacio_economica import (
+    VERSIO_ESQUEMA_CONCILIACIO,
+    generar_candidats_conciliacio,
+)
 from invoice_reader import process_invoice_files
 from normalitzacio import (
     construir_taules_normalitzades, construir_historic_mensual_df,
@@ -38,6 +45,56 @@ def descarrega(nom, df):
         )
 
 
+def _credencials_sheets():
+    """Llegeix secrets només quan es prem el botó de lectura de DATA."""
+    credentials = {
+        "type": st.secrets["type"],
+        "project_id": st.secrets["project_id"],
+        "private_key_id": st.secrets["private_key_id"],
+        "private_key": st.secrets["private_key"].replace("\\\\n", "\\n"),
+        "client_email": st.secrets["client_email"],
+        "client_id": st.secrets["client_id"],
+        "auth_uri": st.secrets["auth_uri"],
+        "token_uri": st.secrets["token_uri"],
+        "auth_provider_x509_cert_url": st.secrets[
+            "auth_provider_x509_cert_url"
+        ],
+        "client_x509_cert_url": st.secrets["client_x509_cert_url"],
+    }
+    return credentials, st.secrets["INPUT_SPREADSHEET_ID"]
+
+
+def _fingerprint_dataframe(df, columnes):
+    columnes_present = [camp for camp in columnes if camp in df.columns]
+    digest = hashlib.sha256()
+    digest.update(str(df.shape).encode("utf-8"))
+    digest.update("|".join(columnes_present).encode("utf-8"))
+    if columnes_present:
+        selected = df[columnes_present]
+        try:
+            hashed = pd.util.hash_pandas_object(
+                selected, index=True, categorize=True
+            )
+            digest.update(hashed.to_numpy().tobytes())
+        except (TypeError, ValueError):
+            digest.update(
+                selected.astype("string").to_json(
+                    orient="split", date_format="iso"
+                ).encode("utf-8")
+            )
+    return digest.hexdigest()
+
+
+def _fingerprint_conciliacio(esdeveniments, moviments):
+    return _fingerprint_dataframe(
+        esdeveniments,
+        list(esdeveniments.columns),
+    ) + ":" + _fingerprint_dataframe(
+        moviments,
+        list(moviments.columns),
+    )
+
+
 def amb_etiqueta_servei(df):
     """Etiqueta els serveis antics buits només a la còpia de presentació."""
     resultat = df.copy()
@@ -55,6 +112,8 @@ if st.button("Extreure totes les factures", type="primary"):
         factures = process_invoice_files(show_progress=False)
     st.session_state["invoice_test_df"] = factures
     st.session_state.pop("taules_normalitzades", None)
+    st.session_state.pop("conciliacio_resultat", None)
+    st.session_state.pop("conciliacio_fingerprint_fonts", None)
     st.success(f"Extracció completada: {len(factures)} documents.")
 
 if "invoice_test_df" not in st.session_state:
@@ -194,6 +253,176 @@ columnes_detall = [
     camp for camp in columnes_detall if camp in detall_esdeveniments.columns
 ]
 st.write(detall_esdeveniments[columnes_detall])
+
+st.divider()
+st.subheader("3. Diagnòstic de conciliació econòmica (candidats, no pagaments confirmats)")
+st.caption(
+    "La lectura de DATA i el càlcul de candidats són accions separades. "
+    "Els filtres reutilitzen les dades locals i no tornen a llegir serveis externs. "
+    "Una correspondència candidata no acredita per si sola un pagament bancari."
+)
+
+if st.button("Llegir moviments de DATA per a la conciliació"):
+    try:
+        credencials, spreadsheet_id = _credencials_sheets()
+        moviments_llegits = load_data(
+            credencials, spreadsheet_id, sheet_name="DATA"
+        )
+    except Exception:
+        st.error("No s'ha pogut llegir DATA. No s'ha escrit cap dada externa.")
+    else:
+        st.session_state["conciliacio_moviments_originals"] = (
+            moviments_llegits.copy(deep=True)
+        )
+        st.session_state.pop("conciliacio_resultat", None)
+        st.session_state.pop("conciliacio_fingerprint_fonts", None)
+        st.session_state.pop("conciliacio_esquema_version", None)
+        st.success(f"Lectura completada: {len(moviments_llegits)} moviments.")
+
+esdeveniments_conciliacio = diagnostic_esdeveniments["esdeveniments"].copy(deep=True)
+moviments_conciliacio = st.session_state.get("conciliacio_moviments_originals")
+if not isinstance(moviments_conciliacio, pd.DataFrame):
+    st.info("Prem el botó anterior per carregar explícitament els moviments de DATA.")
+else:
+    st.write("Moviments llegits (recompte total; el detall personal no es mostra):", len(moviments_conciliacio))
+    if st.button("Calcular candidats i diagnòstics localment"):
+        with st.spinner("Calculant candidats sense assignar pagaments..."):
+            conciliacio = generar_candidats_conciliacio(
+                esdeveniments_conciliacio, moviments_conciliacio
+            )
+        st.session_state["conciliacio_resultat"] = conciliacio
+        st.session_state["conciliacio_esquema_version"] = VERSIO_ESQUEMA_CONCILIACIO
+        st.session_state["conciliacio_fingerprint_fonts"] = _fingerprint_conciliacio(
+            esdeveniments_conciliacio, moviments_conciliacio
+        )
+
+    conciliacio = st.session_state.get("conciliacio_resultat")
+    fingerprint_actual = _fingerprint_conciliacio(
+        esdeveniments_conciliacio, moviments_conciliacio
+    )
+    if isinstance(conciliacio, dict) and (
+        st.session_state.get("conciliacio_esquema_version")
+        != VERSIO_ESQUEMA_CONCILIACIO
+        or st.session_state.get("conciliacio_fingerprint_fonts")
+        != fingerprint_actual
+    ):
+        st.session_state.pop("conciliacio_resultat", None)
+        st.session_state.pop("conciliacio_fingerprint_fonts", None)
+        conciliacio = None
+        st.info(
+            "El resultat guardat correspon a un esquema o unes dades anteriors. "
+            "Torna a calcular els candidats amb les fonts actuals."
+        )
+
+    if not isinstance(conciliacio, dict):
+        st.info("Carrega DATA i prem el botó de càlcul per veure els diagnòstics.")
+    else:
+        resum_conciliacio = conciliacio["resum_reconciliacio"].iloc[0]
+        st.subheader("A. Documents i moviments disponibles, aptes i exclosos")
+        st.write({
+            "Documents originals / aptes / no aptes / duplicats exclosos": (
+                int(resum_conciliacio["documents_originals"]),
+                int(resum_conciliacio["documents_aptes"]),
+                int(resum_conciliacio["documents_no_aptes"]),
+                int(resum_conciliacio["documents_exclosos_duplicats"]),
+            ),
+            "Moviments originals / rellevants per servei / aptes / no aptes": (
+                int(resum_conciliacio["moviments_originals"]),
+                int(resum_conciliacio["moviments_rellevants_serveis"]),
+                int(resum_conciliacio["moviments_aptes"]),
+                int(resum_conciliacio["moviments_no_aptes"]),
+            ),
+            "Parelles candidates / unívoques per ambdós costats": (
+                int(resum_conciliacio["parelles_candidates"]),
+                int(resum_conciliacio["parelles_univoces_dos_costats"]),
+            ),
+        })
+
+        st.subheader("B. Cobertura de candidats per servei")
+        st.write(conciliacio["cobertura_servei"])
+
+        st.subheader("C. Desfasaments temporals segons cardinalitat")
+        st.write(conciliacio["estadistiques_desfasaments"])
+
+        st.subheader("D. Possibles registres el dia 1 del mes següent")
+        st.write(conciliacio["possibles_desplacaments_dia_1"])
+
+        st.subheader("E. Correspondències candidates individuals")
+        candidats_detall = conciliacio["candidats_individuals"].copy()
+        if not candidats_detall.empty:
+            filtres_candidats = st.columns(3)
+            serveis_candidats = sorted(candidats_detall["servei"].dropna().unique().tolist())
+            serveis_triats = filtres_candidats[0].multiselect(
+                "Servei", serveis_candidats, default=serveis_candidats,
+                key="conciliacio_filtres_servei",
+            )
+            cardinalitats = sorted(candidats_detall["cardinalitat"].dropna().unique().tolist())
+            cardinalitats_triades = filtres_candidats[1].multiselect(
+                "Cardinalitat", cardinalitats, default=cardinalitats,
+                key="conciliacio_filtres_cardinalitat",
+            )
+            candidats_detall = candidats_detall.loc[
+                candidats_detall["servei"].isin(serveis_triats)
+                & candidats_detall["cardinalitat"].isin(cardinalitats_triades)
+            ].copy()
+            dates_moviment = pd.to_datetime(
+                candidats_detall["data_registre_economic"], errors="coerce"
+            ).dropna()
+            if not dates_moviment.empty:
+                rang = filtres_candidats[2].date_input(
+                    "Interval de data registrada",
+                    value=(dates_moviment.min().date(), dates_moviment.max().date()),
+                    key="conciliacio_filtres_data_registre",
+                )
+                if isinstance(rang, (tuple, list)) and len(rang) == 2:
+                    inici, final = pd.Timestamp(rang[0]), pd.Timestamp(rang[1])
+                    dates_parelles = pd.to_datetime(
+                        candidats_detall["data_registre_economic"], errors="coerce"
+                    )
+                    candidats_detall = candidats_detall.loc[
+                        dates_parelles.isna()
+                        | dates_parelles.between(inici, final, inclusive="both")
+                    ].copy()
+            else:
+                filtres_candidats[2].write("Sense dates de registre vàlides")
+            candidats_detall = candidats_detall.sort_values(
+                ["data_registre_economic", "data_carrec_prevista"],
+                na_position="last",
+            )
+        st.write(candidats_detall)
+
+        st.subheader("F. Ingressos de Gas, abonaments, regularitzacions i signes negatius")
+        st.write(conciliacio["diagnostic_ingressos_gas_i_signes"])
+
+        st.subheader("G. Registres sense candidat, no aptes o exclosos")
+        st.write("Documents aptes sense candidat")
+        st.write(conciliacio["documents_sense_candidat"])
+        st.write("Moviments rellevants aptes sense candidat")
+        st.write(conciliacio["moviments_sense_candidat"])
+        st.write("Documents exclosos per duplicació (amb traçabilitat)")
+        st.write(conciliacio["registres_exclosos_duplicats"])
+        st.write("Registres rellevants no aptes per generar candidats")
+        st.write(conciliacio["registres_no_aptes"])
+
+        st.subheader("H. Hipòtesis complexes i límits de cerca")
+        st.write(conciliacio["hipotesis_complexes"])
+        st.write(conciliacio["limitacions_cerca"])
+        st.caption(
+            "Les hipòtesis agrupades, fraccionades o compensades són alternatives "
+            "revisables. No reutilitzen files dins d'una mateixa hipòtesi ni creen assignacions."
+        )
+
+        st.subheader("I. Resum monetari sense doble recompte de candidats")
+        camps_resum_monetari = [
+            "import_signat_documents_aptes", "import_signat_moviments_aptes",
+            "import_signat_documents_univocs", "import_signat_moviments_univocs",
+            "diferencia_import_univocs", "confirmacions_pagament",
+        ]
+        st.write(resum_conciliacio[camps_resum_monetari].to_dict())
+        st.caption(
+            "Els imports resumeixen registres un cop per fila; no se sumen les arestes "
+            "candidates repetides ni es confirmen càrrecs bancaris."
+        )
 
 st.divider()
 st.subheader("2. Normalització")
