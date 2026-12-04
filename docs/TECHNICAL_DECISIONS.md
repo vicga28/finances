@@ -101,3 +101,22 @@ Aquest registre inclou només decisions visibles al codi, als tests, als commits
 - **Decisió:** els diagnòstics són funcions pures i independents de Streamlit. La reconciliació compara recomptes, imports agregats i documents individuals; no fa merges que multipliquin files ni declara correspondències ambigües com a vàlides.
 - **Criteris monetaris:** tolerància absoluta de 0,005 euros, sense tolerància relativa. Els imports negatius vàlids es conserven. Imports absents, invàlids o no finits no es converteixen en zero; una suma sense imports vàlids queda absent i les sumes amb valors absents o invàlids s'identifiquen com a parcials.
 - **Conseqüències i límits:** els totals descriuen imports documentals, incloent-hi separadament duplicats exclosos i no exclosos; no són imports pagats. Les absències de documents i les classificacions no identificades no provoquen exclusió automàtica.
+
+## DEC-012 — Completesa mensual declarada del registre econòmic
+
+- **Data:** 2026-12-04; decisió explícita del propietari, inclosa l'esmena metodològica final de fase 3.
+- **Àmbit:** històric mensual de moviments econòmics per Aigua, Electricitat, Gas i WiFi.
+- **Decisió:** el registre es considera sistemàticament complet des de gener de 2022. Des de 2022-01 fins al segon mes anterior a la data de referència, ambdós inclosos, els mesos són complets per defecte; el mes immediatament anterior és provisional i el mes actual parcial. Amb referència 2026-12-04, hi ha 58 mesos complets: 18 de transició (2022-01–2023-06) i 40 prioritaris (2023-07–2026-10); novembre de 2026 és provisional i desembre parcial.
+- **Absències:** en un mes complet sense moviments d'un servei, els imports registrats i el recompte d'ocurrències són zero. En mesos provisionals/parcials, una absència de files no és un total mensual zero. Les sumes sense import vàlid continuen nul·les.
+- **Separació metodològica:** completesa del registre, representativitat de les observacions i aptitud per predir són camps/criteris diferents. La declaració de completesa és del propietari i no ha estat contrastada independentment amb extractes. Aquesta decisió no canvia els criteris d'ocupació dels models de consum existents. Juliol de 2023 continua sent l'inici predeterminat prioritari; la transició pot alimentar models alternatius.
+- **Configuració:** la data de referència és paràmetre explícit i el retard de tancament mensual configurable, amb un mes de retard per defecte. Mesos/serveis es poden excloure explícitament sense crear un sistema complex de cobertura.
+- **Conseqüències i límits:** la completesa no acredita la data d'introducció històrica ni que cada moviment sigui un càrrec bancari confirmat. No s'ha de presentar un backtest retrospectiu com a reconstrucció exacta de la informació que existia aleshores.
+
+## DEC-013 — Base mensual dels moviments registrats
+
+- **Data:** 2026-12-04; primera implementació de fase 3 a `historic_pagaments.py`.
+- **Àmbit:** agregació per servei i mes a partir dels moviments individuals de DATA.
+- **Decisió:** conservar una fila individual amb valors originals, data corregida/efectiva quan correspongui i referència ordinal de lectura. Reutilitzar `preparar_moviments_economics()` i `aplicar_correccions_manuals_moviments()`; no crear identificadors persistents ni reescriure DATA.
+- **Agregació:** separar sortides, entrades, saldo net registrat, recompte de moviments i ocurrència. Un mes complet buit rep zeros; imports observats en mesos provisionals/parcials es conserven i s'etiqueten com a parcials, no com a totals definitius. Imports originals negatius no s'alteren; els imports econòmics derivats segueixen la convenció de la normalització existent.
+- **Classificació i ús:** conservar ingressos sense classificar-los automàticament com a devolucions confirmades. La data de registre no s'anomena ni s'interpreta com una data de pagament bancari verificada. La base mensual no depèn de tenir factura conciliada; aquesta conciliació és complementària i no és un requisit general dels models de pagaments.
+- **Conseqüències i límits:** les referències són ordinals d'una lectura, no claus persistents. Les proves sintètiques no substitueixen la validació amb DATA ni l'anàlisi de representativitat de cada sèrie.
