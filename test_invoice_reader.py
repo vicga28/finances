@@ -11,7 +11,7 @@ import streamlit as st
 from auth import load_data
 from conciliacio_economica import (
     VERSIO_ESQUEMA_CONCILIACIO,
-    generar_candidats_conciliacio,
+    diagnosticar_fase24,
 )
 from invoice_reader import process_invoice_files
 from normalitzacio import (
@@ -287,7 +287,7 @@ else:
     st.write("Moviments llegits (recompte total; el detall personal no es mostra):", len(moviments_conciliacio))
     if st.button("Calcular candidats i diagnòstics localment"):
         with st.spinner("Calculant candidats sense assignar pagaments..."):
-            conciliacio = generar_candidats_conciliacio(
+            conciliacio = diagnosticar_fase24(
                 esdeveniments_conciliacio, moviments_conciliacio
             )
         st.session_state["conciliacio_resultat"] = conciliacio
@@ -341,6 +341,19 @@ else:
         st.subheader("B. Cobertura de candidats per servei")
         st.write(conciliacio["cobertura_servei"])
 
+        if conciliacio.get("diagnostic_fase24"):
+            st.subheader("B1. Cobertura seleccionada per servei i període")
+            st.write(conciliacio["cobertura_servei_periode"])
+            st.caption(
+                "Període prioritari des de juliol de 2023; període de transició "
+                "de gener de 2022 a juny de 2023 consultable separadament. "
+                "Abans de 2022 queda fora de l'abast actual, sense eliminar dades."
+            )
+            st.subheader("B2. Correccions manuals explícites")
+            st.write(conciliacio["correccions_manuales"])
+            st.subheader("B3. Moviment Fixe / Serveis de 2,29 EUR sense concepte")
+            st.write(conciliacio["diagnostic_moviment_2_29"])
+
         st.subheader("C. Desfasaments temporals segons cardinalitat")
         st.write(conciliacio["estadistiques_desfasaments"])
 
@@ -348,7 +361,9 @@ else:
         st.write(conciliacio["possibles_desplacaments_dia_1"])
 
         st.subheader("E. Correspondències candidates individuals")
-        candidats_detall = conciliacio["candidats_individuals"].copy()
+        candidats_detall = conciliacio.get(
+            "candidats_amb_filtre_temporal", conciliacio["candidats_individuals"]
+        ).copy()
         if not candidats_detall.empty:
             filtres_candidats = st.columns(3)
             serveis_candidats = sorted(candidats_detall["servei"].dropna().unique().tolist())
@@ -356,14 +371,16 @@ else:
                 "Servei", serveis_candidats, default=serveis_candidats,
                 key="conciliacio_filtres_servei",
             )
-            cardinalitats = sorted(candidats_detall["cardinalitat"].dropna().unique().tolist())
+            cardinality_column = "estat_seleccio" if "estat_seleccio" in candidats_detall else "cardinalitat"
+            cardinalitats = sorted(candidats_detall[cardinality_column].dropna().unique().tolist())
             cardinalitats_triades = filtres_candidats[1].multiselect(
-                "Cardinalitat", cardinalitats, default=cardinalitats,
+                "Selecció temporal" if "estat_seleccio" in candidats_detall else "Cardinalitat",
+                cardinalitats, default=cardinalitats,
                 key="conciliacio_filtres_cardinalitat",
             )
             candidats_detall = candidats_detall.loc[
                 candidats_detall["servei"].isin(serveis_triats)
-                & candidats_detall["cardinalitat"].isin(cardinalitats_triades)
+                & candidats_detall[cardinality_column].isin(cardinalitats_triades)
             ].copy()
             dates_moviment = pd.to_datetime(
                 candidats_detall["data_registre_economic"], errors="coerce"
@@ -391,6 +408,19 @@ else:
             )
         st.write(candidats_detall)
 
+        if conciliacio.get("diagnostic_fase24"):
+            st.subheader("E1. Parelles seleccionades plausibles (no pagaments confirmats)")
+            st.write(conciliacio["correspondencies_seleccionades_plausibles"])
+            pendents = conciliacio["casos_pendents_prioritat_transicio"]
+            st.write("Pendents — període prioritari")
+            st.write(pendents.loc[pendents["periode_fase24"].eq("prioritari_des_de_2023_07")])
+            st.write("Pendents — període de transició")
+            st.write(pendents.loc[pendents["periode_fase24"].eq("transicio_2022_2023_06")])
+            st.write("Pendents — fora d'abast o sense data")
+            st.write(pendents.loc[~pendents["periode_fase24"].isin([
+                "prioritari_des_de_2023_07", "transicio_2022_2023_06"
+            ])])
+
         st.subheader("F. Ingressos de Gas, abonaments, regularitzacions i signes negatius")
         st.write(conciliacio["diagnostic_ingressos_gas_i_signes"])
 
@@ -413,6 +443,11 @@ else:
         )
 
         st.subheader("I. Resum monetari sense doble recompte de candidats")
+        if conciliacio.get("diagnostic_fase24"):
+            st.caption(
+                "La taula de cobertura per servei i període anterior inclou els imports "
+                "de parelles seleccionades; WiFi es conserva però queda fora de la comparació documental."
+            )
         camps_resum_monetari = [
             "import_signat_documents_aptes", "import_signat_moviments_aptes",
             "import_signat_documents_univocs", "import_signat_moviments_univocs",

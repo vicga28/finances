@@ -12,13 +12,23 @@ import pandas as pd
 from normalitzacio_moviments import preparar_moviments_economics
 
 
-VERSIO_ESQUEMA_CONCILIACIO = 1
+VERSIO_ESQUEMA_CONCILIACIO = 2
 TOLERANCIA_MONETARIA_EUR = Decimal("0.005")
 MAX_ELEMENTS_GRUP_DEFAULT = 3
 FINESTRA_TEMPORAL_DIES_DEFAULT = 90
 MAX_SUBCONJUNTS_DEFAULT = 50_000
 MAX_COMBINACIONS_DEFAULT = 50_000
 MAX_HIPOTESIS_DEFAULT = 500
+_FACTURES_REGULARITZACIO_ELECTRICA_MARC_2023 = {
+    "PML301N0318885", "PML301N0326647", "PML301N0336012", "PML301N0313260",
+}
+REGLES_TEMPORALS_FASE24 = {
+    "Aigua": {"base": "data_emissio", "min": 0, "max": 7},
+    "Electricitat": {"base": "data_carrec_prevista", "min": 0, "max": 7,
+                     "fallback_base": "data_emissio", "fallback_min": 0, "fallback_max": 15,
+                     "dia_1_min": 0, "dia_1_max": 21},
+    "Gas": {"base": "data_carrec_prevista", "min": -7, "max": 7},
+}
 
 
 def _absent(value) -> bool:
@@ -311,6 +321,15 @@ def generar_candidats_conciliacio(
             "Tipus": row.get("Tipus"),
             "Categoria": row.get("Categoria"),
             "Concepte": row.get("Concepte"),
+            "Concepte_original": row.get(
+                "_fase24_concepte_original", row.get("Concepte")
+            ),
+            "data_registre_economic_original": _data(
+                row.get("_fase24_data_registre_original")
+            ) if "_fase24_data_registre_original" in row.index else _data(movement_value("data")),
+            "id_correccio_manual": row.get("_fase24_id_correccio"),
+            "motiu_correccio_manual": row.get("_fase24_motiu_correccio"),
+            "estat_correccio_manual": row.get("_fase24_estat_correccio"),
             "Obs": row.get("Obs"),
             "servei": service,
             "serveis_candidats": service_hints,
@@ -362,6 +381,13 @@ def generar_candidats_conciliacio(
                 "import_signat_documental": document["_amount"],
                 "import_moviment_original": movement["Import_original"],
                 "import_amb_signe_economic": movement["_amount"],
+                "servei_moviment_original": movement["Concepte_original"],
+                "data_registre_economic_original": movement[
+                    "data_registre_economic_original"
+                ],
+                "id_correccio_manual": movement["id_correccio_manual"],
+                "motiu_correccio_manual": movement["motiu_correccio_manual"],
+                "estat_correccio_manual": movement["estat_correccio_manual"],
                 "diferencia_import_eur": difference,
                 "data_registre_economic": registered,
                 "data_carrec_prevista": due,
@@ -743,4 +769,315 @@ def generar_candidats_conciliacio(
         "esdeveniments_originals": events,
         "moviments_originals": source_movements,
         "moviments_preparats": movements,
+    }
+
+
+_CORRECCIONS_MANUALS = (
+    {
+        "id": "servei_gas_electricitat_2022_08_19",
+        "motiu": "Intercanvi de servei acceptat pel propietari; no verificat amb extracte bancari.",
+        "data": (2022, 8, 19), "tipus": "Fixe", "categoria": "Serveis",
+        "concepte": "Electricitat", "import": Decimal("7.19"),
+        "concepte_corr": "Gas",
+    },
+    {
+        "id": "servei_electricitat_gas_2022_08_19",
+        "motiu": "Intercanvi de servei acceptat pel propietari; no verificat amb extracte bancari.",
+        "data": (2022, 8, 19), "tipus": "Fixe", "categoria": "Serveis",
+        "concepte": "Gas", "import": Decimal("16.60"),
+        "concepte_corr": "Electricitat",
+    },
+    {
+        "id": "data_gas_2023_12_28_a_2022",
+        "motiu": "Any corregit segons acceptació del propietari; no verificat amb extracte bancari.",
+        "data": (2023, 12, 28), "tipus": "Fixe", "categoria": "Serveis",
+        "concepte": "Gas", "import": Decimal("32.74"),
+        "data_corr": (2022, 12, 28),
+    },
+)
+
+
+def aplicar_correccions_manuals_moviments(moviments_df: pd.DataFrame | None):
+    """Aplica només correccions explícites i inequívocament localitzades.
+
+    Retorna (moviments corregits, traçabilitat). La font mai no es modifica;
+    els ordinales són exclusivament referències d'aquesta execució.
+    """
+    source = moviments_df.copy(deep=True) if isinstance(moviments_df, pd.DataFrame) else pd.DataFrame()
+    result = source.copy(deep=True).reset_index(drop=True)
+    for column, default in (("_fase24_concepte_original", None),
+                            ("_fase24_data_registre_original", None),
+                            ("_fase24_id_correccio", None),
+                            ("_fase24_motiu_correccio", None),
+                            ("_fase24_estat_correccio", None)):
+        if column not in result:
+            result[column] = default
+
+    def find(spec):
+        if not {"Any", "Mes", "Dia", "Tipus", "Categoria", "Concepte", "Import"}.issubset(result.columns):
+            return []
+        matches = []
+        for i, row in result.iterrows():
+            try:
+                date = (int(row["Any"]), int(row["Mes"]), int(row["Dia"]))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            amount = _decimal_finit(row["Import"])
+            if (date == spec["data"] and _clau(row["Tipus"]) == _clau(spec["tipus"])
+                    and _clau(row["Categoria"]) == _clau(spec["categoria"])
+                    and _clau(row["Concepte"]) == _clau(spec["concepte"])
+                    and amount == spec["import"]):
+                matches.append(i)
+        return matches
+
+    found = [find(spec) for spec in _CORRECCIONS_MANUALS]
+    swap_ok = len(found[0]) == 1 and len(found[1]) == 1
+    applied_rows = set()
+    audit = []
+    for n, (spec, matches) in enumerate(zip(_CORRECCIONS_MANUALS, found)):
+        is_swap = n in (0, 1)
+        applied = swap_ok if is_swap else len(matches) == 1
+        status = "aplicada" if applied else (
+            "no_aplicada_parella_no_inequivoca" if is_swap else
+            "no_aplicada_signatura_no_trobada" if not matches else
+            "no_aplicada_signatura_ambigua"
+        )
+        selected = matches if applied else []
+        if applied:
+            for idx in selected:
+                row = result.loc[idx]
+                result.at[idx, "_fase24_concepte_original"] = row["Concepte"]
+                result.at[idx, "_fase24_data_registre_original"] = pd.Timestamp(
+                    int(row["Any"]), int(row["Mes"]), int(row["Dia"])
+                )
+                result.at[idx, "_fase24_id_correccio"] = spec["id"]
+                result.at[idx, "_fase24_motiu_correccio"] = spec["motiu"]
+                result.at[idx, "_fase24_estat_correccio"] = status
+                if "concepte_corr" in spec:
+                    result.at[idx, "Concepte"] = spec["concepte_corr"]
+                if "data_corr" in spec:
+                    for column, value in zip(("Any", "Mes", "Dia"), spec["data_corr"]):
+                        result.at[idx, column] = value
+                applied_rows.add(idx)
+        audit.append({
+            "id_correccio": spec["id"], "motiu": spec["motiu"],
+            "files_coincidents": len(matches), "referencies_fila_execucio": selected,
+            "estat_aplicacio": status,
+            "valors_originals_conservats": bool(applied),
+            "valors_originals": {
+                "Any_Mes_Dia": spec["data"], "Tipus": spec["tipus"],
+                "Categoria": spec["categoria"], "Concepte": spec["concepte"],
+                "Import": spec["import"],
+            },
+            "valors_corregits_proposats": {
+                "Concepte": spec.get("concepte_corr"),
+                "Any_Mes_Dia": spec.get("data_corr"),
+            },
+        })
+    # A shared status makes the coupled nature of the service swap explicit.
+    return result, pd.DataFrame(audit)
+
+
+def _periode_fase24(date):
+    if pd.isna(date):
+        return "data_absent"
+    date = date.normalize()
+    if date < pd.Timestamp("2022-01-01"):
+        return "fora_abast_anterior_2022"
+    if date < pd.Timestamp("2023-07-01"):
+        return "transicio_2022_2023_06"
+    return "prioritari_des_de_2023_07"
+
+
+def seleccionar_correspondencies_plausibles(
+    candidats_df: pd.DataFrame | None,
+    *,
+    regles_temporals: dict | None = None,
+):
+    """Marca arestes temporals i selecciona només parelles úniques als dos costats."""
+    rules = regles_temporals or REGLES_TEMPORALS_FASE24
+    edges = candidats_df.copy(deep=True) if isinstance(candidats_df, pd.DataFrame) else pd.DataFrame()
+    if edges.empty:
+        edges["finestra_temporal"] = pd.Series(dtype="object")
+        edges["estat_seleccio"] = pd.Series(dtype="object")
+        edges["periode_fase24"] = pd.Series(dtype="object")
+        return edges, edges.copy()
+    windows, lags, bases, periods = [], [], [], []
+    for _, row in edges.iterrows():
+        service = _servei(row.get("servei"))
+        movement_date = _data(row.get("data_registre_economic"))
+        period = _periode_fase24(movement_date)
+        periods.append(period)
+        due, issue = _data(row.get("data_carrec_prevista")), _data(row.get("data_emissio"))
+        selected = None
+        if service == "Aigua":
+            rule = rules.get("Aigua", {})
+            selected = (issue, rule.get("base", "data_emissio"),
+                        rule.get("min", 0), rule.get("max", 7)) if pd.notna(issue) else None
+        elif service == "Electricitat":
+            rule = rules.get("Electricitat", {})
+            if pd.notna(due):
+                lag = _diferencia_dies(movement_date, due)
+                if (pd.notna(movement_date) and movement_date.day == 1
+                      and movement_date == _mes_seguent_dia_u(due)
+                      and lag is not None
+                      and rule.get("dia_1_min", 0) <= lag <= rule.get("dia_1_max", 21)):
+                    selected = (due, "excepcio_dia_1_seguent_carrec",
+                                rule.get("dia_1_min", 0), rule.get("dia_1_max", 21))
+                elif lag is not None and rule.get("min", 0) <= lag <= rule.get("max", 7):
+                    selected = (due, rule.get("base", "data_carrec_prevista"),
+                                rule.get("min", 0), rule.get("max", 7))
+            elif pd.notna(issue):
+                selected = (issue, rule.get("fallback_base", "data_emissio_fallback"),
+                            rule.get("fallback_min", 0), rule.get("fallback_max", 15))
+        elif service == "Gas":
+            rule = rules.get("Gas", {})
+            selected = (due, rule.get("base", "data_carrec_prevista"),
+                        rule.get("min", -7), rule.get("max", 7)) if pd.notna(due) else None
+        if selected is None or pd.isna(movement_date):
+            windows.append(None); lags.append(None); bases.append(None)
+            continue
+        reference, basis, lower, upper = selected
+        lag = _diferencia_dies(movement_date, reference)
+        bases.append(basis); lags.append(lag)
+        windows.append(lower <= lag <= upper)
+    edges["periode_fase24"] = periods
+    edges["base_finestra_temporal"] = bases
+    edges["desfasament_finestra_dies"] = lags
+    edges["dins_finestra_temporal"] = windows
+    in_scope = edges["periode_fase24"].ne("fora_abast_anterior_2022")
+    document_degree = edges.loc[edges["dins_finestra_temporal"].eq(True) & in_scope].groupby(
+        "referencia_esdeveniment").size().to_dict()
+    movement_degree = edges.loc[edges["dins_finestra_temporal"].eq(True) & in_scope].groupby(
+        "referencia_moviment").size().to_dict()
+    statuses = []
+    for _, row in edges.iterrows():
+        if row["periode_fase24"] == "fora_abast_anterior_2022":
+            statuses.append("pendent_fora_abast_actual")
+        elif row["dins_finestra_temporal"] is not True:
+            statuses.append("pendent_fora_finestra_o_data_absent")
+        elif (document_degree.get(row["referencia_esdeveniment"], 0) == 1
+              and movement_degree.get(row["referencia_moviment"], 0) == 1):
+            statuses.append("seleccionada_plausible_no_confirmada")
+        else:
+            statuses.append("pendent_ambigua")
+    edges["estat_seleccio"] = statuses
+    selected = edges.loc[edges["estat_seleccio"].eq("seleccionada_plausible_no_confirmada")].copy()
+    return edges, selected
+
+
+def diagnosticar_fase24(esdeveniments_df: pd.DataFrame | None,
+                        moviments_df: pd.DataFrame | None) -> dict[str, object]:
+    """Orquestra el diagnòstic 2.3/2.4 sense efectes externs ni mutacions font."""
+    originals = moviments_df.copy(deep=True) if isinstance(moviments_df, pd.DataFrame) else pd.DataFrame()
+    corrected, corrections = aplicar_correccions_manuals_moviments(originals)
+    base = generar_candidats_conciliacio(esdeveniments_df, originals)
+    corrected_diag = generar_candidats_conciliacio(esdeveniments_df, corrected)
+    edges, selected = seleccionar_correspondencies_plausibles(corrected_diag["candidats_individuals"])
+
+    rows = []
+    for (service, period), group in edges.groupby(["servei", "periode_fase24"], dropna=False):
+        selected_group = group.loc[group["estat_seleccio"].eq("seleccionada_plausible_no_confirmada")]
+        comparable = service != "WiFi"
+        rows.append({
+            "servei": service, "periode": period,
+            "parelles_candidates": len(group),
+            "parelles_seleccionades_plausibles": len(selected_group),
+            "parelles_pendents": int(group["estat_seleccio"].str.startswith("pendent").sum()),
+            "comparacio_documental_inclosa": comparable,
+            "import_documents_seleccionats_eur": _suma(selected_group["import_signat_documental"].tolist()) if comparable else None,
+            "import_moviments_seleccionats_eur": _suma(selected_group["import_amb_signe_economic"].tolist()) if comparable else None,
+            "confirmacio_pagament": False,
+        })
+    for service in sorted(set(corrected_diag["documents_aptes"].get("servei", pd.Series(dtype=object)).dropna())
+                          | set(corrected_diag["moviments_aptes"].get("servei", pd.Series(dtype=object)).dropna())):
+        if service != "WiFi" or not any(row["servei"] == service for row in rows):
+            rows.append({"servei": service, "periode": "sense_candidat", "parelles_candidates": 0,
+                         "parelles_seleccionades_plausibles": 0, "parelles_pendents": 0,
+                         "comparacio_documental_inclosa": service != "WiFi",
+                         "import_documents_seleccionats_eur": None,
+                         "import_moviments_seleccionats_eur": None,
+                         "confirmacio_pagament": False})
+    coverage = pd.DataFrame(rows)
+
+    focal = []
+    if {"Tipus", "Categoria", "Concepte", "Import"}.issubset(originals.columns):
+        for _, row in originals.iterrows():
+            amount = _decimal_finit(row.get("Import"))
+            if (_clau(row.get("Tipus")) == "fixe" and _clau(row.get("Categoria")) == "serveis"
+                    and not _text(row.get("Concepte")) and amount == Decimal("2.29")):
+                try:
+                    date = pd.Timestamp(int(row["Any"]), int(row["Mes"]), int(row["Dia"]))
+                except (TypeError, ValueError, KeyError):
+                    date = pd.NaT
+                focal.append({"tipus_registre": "moviment_sense_concepte",
+                              "data": date, "numero_factura": None,
+                              "Import_original": row.get("Import"),
+                              "import_signat_economic": abs(amount) if amount is not None else None,
+                              "Obs": row.get("Obs"), "servei_assignat": None,
+                              "estat": "moviment focal; servei no assignat",
+                              "nota": "Relació amb regularització elèctrica no confirmada."})
+    focus_rows = list(focal)
+    matching_docs = []
+    if isinstance(esdeveniments_df, pd.DataFrame) and "numero_factura" in esdeveniments_df:
+        for invoice_number in sorted(_FACTURES_REGULARITZACIO_ELECTRICA_MARC_2023):
+            found = esdeveniments_df.loc[
+                esdeveniments_df["numero_factura"].astype("string").eq(invoice_number)
+            ]
+            if len(found) == 1:
+                doc = found.iloc[0]
+                raw = _decimal_finit(doc.get("import_total"))
+                classification = _clau(doc.get("classificacio_document"))
+                signed = (-abs(raw) if classification == "abonament" else raw)
+                matching_docs.append((invoice_number, raw, signed))
+                focus_rows.append({"tipus_registre": "document_regularitzacio_electrica",
+                                   "data": _data(doc.get("data_emissio")),
+                                   "numero_factura": invoice_number,
+                                   "Import_original": doc.get("import_total"),
+                                   "import_signat_economic": signed, "Obs": None,
+                                   "servei_assignat": doc.get("servei"),
+                                   "estat": "document identificat per número",
+                                   "nota": "Import documental; no acredita el pagament."})
+            else:
+                matching_docs.append((invoice_number, None, None))
+                focus_rows.append({"tipus_registre": "document_regularitzacio_electrica",
+                                   "data": pd.NaT, "numero_factura": invoice_number,
+                                   "Import_original": None, "import_signat_economic": None,
+                                   "Obs": None, "servei_assignat": "Electricitat",
+                                   "estat": "absent o no únic a les dades carregades",
+                                   "nota": "No s'infereix ni es crea una factura absent."})
+    all_docs_unique_and_valid = (len(matching_docs) == 4 and
+        all(raw is not None and signed is not None for _, raw, signed in matching_docs))
+    movement_unique = len(focal) == 1
+    doc_sum = (_suma(signed for _, _, signed in matching_docs)
+               if all_docs_unique_and_valid else None)
+    movement_signed = _decimal_finit(focal[0]["import_signat_economic"]) if movement_unique else None
+    difference = doc_sum - movement_signed if doc_sum is not None and movement_signed is not None else None
+    if focal:
+        focus_rows.append({"tipus_registre": "resum_comparatiu_no_confirmat", "data": pd.NaT,
+                           "numero_factura": None, "Import_original": None,
+                           "import_signat_economic": None, "Obs": None,
+                           "servei_assignat": None, "estat": "només diagnòstic",
+                           "import_documents_4_eur": doc_sum,
+                           "import_moviment_focal_eur": movement_signed,
+                           "diferencia_documental_menys_moviment_eur": difference,
+                           "diferencia_absoluta_eur": abs(difference) if difference is not None else None,
+                           "dins_tolerancia_0_005": bool(abs(difference) <= TOLERANCIA_MONETARIA_EUR)
+                               if difference is not None else None,
+                           "correspondencia_confirmada": False,
+                           "nota": "Sense correspondència automàtica; tolerància monetària no relaxada."})
+    focus_df = pd.DataFrame(focus_rows)
+    return {
+        **base,
+        "versio_esquema": VERSIO_ESQUEMA_CONCILIACIO,
+        "diagnostic_fase24": True,
+        "diagnostic_moviments_corregits": corrected_diag,
+        "candidats_pre_correccions": base["candidats_individuals"],
+        "correccions_manuales": corrections,
+        "candidats_amb_filtre_temporal": edges,
+        "correspondencies_seleccionades_plausibles": selected,
+        "casos_pendents_prioritat_transicio": edges.loc[edges["estat_seleccio"].str.startswith("pendent")].copy(),
+        "cobertura_servei_periode": coverage,
+        "diagnostic_moviment_2_29": focus_df,
+        "candidats_individuals": base["candidats_individuals"],
     }

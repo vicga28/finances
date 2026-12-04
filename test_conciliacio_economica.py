@@ -5,7 +5,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from conciliacio_economica import generar_candidats_conciliacio
+from conciliacio_economica import (
+    aplicar_correccions_manuals_moviments,
+    diagnosticar_fase24,
+    generar_candidats_conciliacio,
+    seleccionar_correspondencies_plausibles,
+)
 
 
 def _event(
@@ -321,7 +326,7 @@ def test_entrades_buides_i_no_mutacio():
 
 
 def test_contracte_de_sortida_cobreix_totes_les_claus_de_la_interficie():
-    result = generar_candidats_conciliacio(pd.DataFrame(), pd.DataFrame())
+    result = diagnosticar_fase24(pd.DataFrame(), pd.DataFrame())
     ui_tree = ast.parse(
         Path(__file__).with_name("test_invoice_reader.py").read_text(encoding="utf-8")
     )
@@ -346,3 +351,133 @@ def test_contracte_de_sortida_cobreix_totes_les_claus_de_la_interficie():
 
     assert ui_result_keys <= set(result)
     assert ui_summary_keys <= set(result["resum_reconciliacio"].columns)
+
+
+def _manual_movement(date, concept, amount):
+    date = pd.Timestamp(date)
+    return {"Any": date.year, "Mes": date.month, "Dia": date.day,
+            "Tipus": "Fixe", "Categoria": "Serveis", "Concepte": concept,
+            "Import": amount, "Obs": "prova"}
+
+
+def test_correccions_manuals_son_uniques_conjuntes_i_no_mutables():
+    source = pd.DataFrame([
+        _manual_movement("2022-08-19", "Electricitat", 7.19),
+        _manual_movement("2022-08-19", "Gas", 16.60),
+        _manual_movement("2023-12-28", "Gas", 32.74),
+    ])
+    original = source.copy(deep=True)
+    corrected, audit = aplicar_correccions_manuals_moviments(source)
+    assert corrected.loc[0, "Concepte"] == "Gas"
+    assert corrected.loc[1, "Concepte"] == "Electricitat"
+    assert corrected.loc[0, "_fase24_concepte_original"] == "Electricitat"
+    assert corrected.loc[2, ["Any", "Mes", "Dia"]].tolist() == [2022, 12, 28]
+    assert corrected.loc[2, "_fase24_data_registre_original"] == pd.Timestamp("2023-12-28")
+    assert audit["estat_aplicacio"].eq("aplicada").all()
+    pd.testing.assert_frame_equal(source, original)
+
+    ambiguous = pd.DataFrame([
+        _manual_movement("2022-08-19", "Electricitat", 7.19),
+        _manual_movement("2022-08-19", "Electricitat", 7.19),
+        _manual_movement("2022-08-19", "Gas", 16.60),
+    ])
+    unchanged, audit = aplicar_correccions_manuals_moviments(ambiguous)
+    assert unchanged["Concepte"].tolist() == ambiguous["Concepte"].tolist()
+    assert audit.iloc[0]["estat_aplicacio"] != "aplicada"
+    assert audit.iloc[1]["estat_aplicacio"] != "aplicada"
+
+    missing_pair = pd.DataFrame([
+        _manual_movement("2022-08-19", "Electricitat", 7.19),
+        _manual_movement("2023-12-28", "Gas", 32.74),
+        _manual_movement("2023-12-28", "Gas", 32.74),
+    ])
+    unchanged, audit = aplicar_correccions_manuals_moviments(missing_pair)
+    assert unchanged["Concepte"].tolist() == missing_pair["Concepte"].tolist()
+    assert audit.iloc[0]["estat_aplicacio"] == "no_aplicada_parella_no_inequivoca"
+    assert audit.iloc[1]["estat_aplicacio"] == "no_aplicada_parella_no_inequivoca"
+    assert audit.iloc[2]["estat_aplicacio"] == "no_aplicada_signatura_ambigua"
+
+
+def _edge(doc, movement, service, date, due, issue="2025-01-01"):
+    return {"referencia_esdeveniment": doc, "referencia_moviment": movement,
+            "servei": service, "data_registre_economic": pd.Timestamp(date),
+            "data_carrec_prevista": pd.Timestamp(due) if due else pd.NaT,
+            "data_emissio": pd.Timestamp(issue) if issue else pd.NaT}
+
+
+def test_finestres_temporals_seleccionen_només_aresta_univoca_als_dos_costats():
+    edges = pd.DataFrame([
+        _edge(1, 1, "Aigua", "2025-01-05", "2025-01-01", "2025-01-01"),
+        _edge(2, 2, "Gas", "2025-01-12", "2025-01-05"),  # +7
+        _edge(3, 3, "Electricitat", "2025-01-16", None, "2025-01-01"),  # +15 fallback
+        _edge(4, 4, "Electricitat", "2025-02-01", "2025-01-31"),  # dia 1
+        _edge(5, 5, "Gas", "2025-01-20", "2025-01-05"),  # fora finestra
+    ])
+    all_edges, selected = seleccionar_correspondencies_plausibles(edges)
+    assert set(selected["referencia_esdeveniment"]) == {1, 2, 3, 4}
+    assert all_edges.loc[3, "base_finestra_temporal"] == "excepcio_dia_1_seguent_carrec"
+    assert all_edges.loc[4, "estat_seleccio"] == "pendent_fora_finestra_o_data_absent"
+
+
+def test_ambiguitat_temporal_es_resol_sense_reutilitzar_moviments():
+    edges = pd.DataFrame([
+        _edge(1, 1, "Gas", "2025-01-05", "2025-01-05"),
+        _edge(1, 2, "Gas", "2025-01-06", "2025-01-05"),
+        _edge(2, 3, "Gas", "2025-01-05", "2025-01-05"),
+    ])
+    all_edges, selected = seleccionar_correspondencies_plausibles(edges)
+    assert selected["referencia_esdeveniment"].tolist() == [2]
+    assert all_edges.loc[all_edges["referencia_esdeveniment"].eq(1), "estat_seleccio"].eq("pendent_ambigua").all()
+    assert selected["referencia_moviment"].is_unique
+
+
+def test_periodes_separats_i_pre_2022_conservat_fora_de_seleccio():
+    edges = pd.DataFrame([
+        _edge(1, 1, "Gas", "2021-12-31", "2022-01-01"),
+        _edge(2, 2, "Gas", "2022-02-01", "2022-02-01"),
+        _edge(3, 3, "Gas", "2023-07-01", "2023-07-01"),
+        _edge(2, 4, "Gas", "2021-12-31", "2021-12-31"),
+    ])
+    all_edges, selected = seleccionar_correspondencies_plausibles(edges)
+    assert len(all_edges) == 4
+    assert all_edges["periode_fase24"].tolist() == [
+        "fora_abast_anterior_2022", "transicio_2022_2023_06",
+        "prioritari_des_de_2023_07", "fora_abast_anterior_2022"
+    ]
+    assert set(selected["referencia_esdeveniment"]) == {2, 3}
+
+
+def test_resum_fase24_exclou_wifi_i_mostra_moviment_229_sense_confirmar():
+    events = pd.DataFrame([
+        _event(10, service="Gas", due="2025-01-05"),
+        _event(11.42, service="Electricitat", invoice_id="PML301N0318885"),
+        _event(21.44, service="Electricitat", invoice_id="PML301N0326647", file_id="PDF-2"),
+        _event(21.67, service="Electricitat", invoice_id="PML301N0336012", file_id="PDF-3"),
+        _event(-56.69, service="Electricitat", invoice_id="PML301N0313260", file_id="PDF-4"),
+    ])
+    movements = pd.DataFrame([
+        _movement(10, "2025-01-05", service="Gas"),
+        _movement(8, "2025-01-05", service="WiFi"),
+        _manual_movement("2025-01-05", "", 2.29),
+    ])
+    movements.loc[2, "Any"] = 2025
+    movements.loc[2, "Mes"] = 1
+    movements.loc[2, "Dia"] = 5
+    movements.loc[2, "Obs"] = "focal observació"
+    diag = diagnosticar_fase24(events, movements)
+    wifi = diag["cobertura_servei_periode"].loc[
+        diag["cobertura_servei_periode"]["servei"].eq("WiFi")
+    ].iloc[0]
+    assert not wifi["comparacio_documental_inclosa"]
+    assert pd.isna(wifi["import_moviments_seleccionats_eur"])
+    focus_df = diag["diagnostic_moviment_2_29"]
+    focus = focus_df.loc[focus_df["tipus_registre"].eq("moviment_sense_concepte")].iloc[0]
+    assert focus["Obs"] == "focal observació"
+    assert focus["Import_original"] == 2.29
+    summary = focus_df.loc[focus_df["tipus_registre"].eq("resum_comparatiu_no_confirmat")].iloc[0]
+    assert summary["import_documents_4_eur"] == Decimal("-2.16")
+    assert summary["diferencia_documental_menys_moviment_eur"] == Decimal("-4.45")
+    assert summary["diferencia_absoluta_eur"] == Decimal("4.45")
+    assert focus_df["tipus_registre"].eq("document_regularitzacio_electrica").sum() == 4
+    assert not summary["correspondencia_confirmada"]
+    assert not diag["correspondencies_seleccionades_plausibles"]["confirmacio_pagament"].any()
