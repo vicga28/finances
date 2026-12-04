@@ -3,6 +3,7 @@ test_invoice_reader.py
 Pantalla de control de qualitat de l'històric de consums.
 """
 import hashlib
+import math
 
 import pandas as pd
 import plotly.express as px
@@ -13,7 +14,10 @@ from conciliacio_economica import (
     VERSIO_ESQUEMA_CONCILIACIO,
     diagnosticar_fase24,
 )
-from invoice_reader import process_invoice_files
+from invoice_reader import (
+    diagnosticar_procedencia_imports_naturgy,
+    process_invoice_files,
+)
 from normalitzacio import (
     construir_taules_normalitzades, construir_historic_mensual_df,
     construir_estacionalitat_df, construir_solidesa_estacional_df,
@@ -106,6 +110,106 @@ def amb_etiqueta_servei(df):
     return resultat
 
 
+def _resum_disponibilitat_i_no_seleccionats_fase24(esdeveniments, conciliacio):
+    """Agrega cobertura i registres no seleccionats sense alterar cap font."""
+    selected = conciliacio.get("correspondencies_seleccionades_plausibles", pd.DataFrame())
+    selected_docs = set(selected.get("referencia_esdeveniment", pd.Series(dtype=object)))
+    selected_movements = set(selected.get("referencia_moviment", pd.Series(dtype=object)))
+    groups = {}
+
+    def period(value):
+        date = pd.to_datetime(value, errors="coerce")
+        if pd.isna(date) or date < pd.Timestamp("2022-01-01"):
+            return None
+        return "transicio_2022_2023_06" if date < pd.Timestamp("2023-07-01") else "prioritari_des_de_2023_07"
+
+    def amount(value):
+        parsed = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
+        if pd.isna(parsed):
+            return None
+        parsed = float(parsed)
+        return parsed if math.isfinite(parsed) else None
+
+    def service_name(value):
+        return "Servei no identificat" if pd.isna(value) or not str(value).strip() else str(value).strip()
+
+    def group_for(service, phase):
+        key = (service, phase)
+        return groups.setdefault(key, {
+            "servei": service, "periode": phase,
+            "documents_totals_inclosos_duplicats": 0,
+            "documents_duplicats_exclosos": 0,
+            "documents_disponibles_no_duplicats": 0,
+            "documents_seleccionats_per_data_document": 0,
+            "documents_no_seleccionats": 0,
+            "imports_documents_no_seleccionats_eur": [],
+            "moviments_rellevants": 0,
+            "moviments_seleccionats_per_data_registre": 0,
+            "moviments_no_seleccionats": 0,
+            "imports_moviments_no_seleccionats_eur": [],
+        })
+
+    for ref, (_, row) in enumerate(esdeveniments.iterrows(), start=1):
+        due = pd.to_datetime(row.get("data_carrec_prevista"), errors="coerce")
+        issue = pd.to_datetime(row.get("data_emissio"), errors="coerce")
+        phase = period(due if pd.notna(due) else issue)
+        service = service_name(row.get("servei"))
+        if phase is None:
+            continue
+        bucket = group_for(service, phase)
+        bucket["documents_totals_inclosos_duplicats"] += 1
+        duplicate = row.get("duplicat_exclos", False)
+        duplicate = bool(duplicate) if pd.notna(duplicate) else False
+        if duplicate:
+            bucket["documents_duplicats_exclosos"] += 1
+            continue
+        bucket["documents_disponibles_no_duplicats"] += 1
+        if ref in selected_docs:
+            bucket["documents_seleccionats_per_data_document"] += 1
+        else:
+            bucket["documents_no_seleccionats"] += 1
+            raw_amount = amount(row.get("import_total"))
+            if raw_amount is not None:
+                signed = -abs(raw_amount) if str(row.get("classificacio_document", "")).casefold() == "abonament" else raw_amount
+                bucket["imports_documents_no_seleccionats_eur"].append(signed)
+
+    nested = conciliacio.get("diagnostic_moviments_corregits", {})
+    movement_detail = nested.get("moviments_aptes", pd.DataFrame()).copy()
+    unfit = nested.get("registres_no_aptes", pd.DataFrame())
+    if not unfit.empty and "tipus_registre" in unfit:
+        movement_detail = pd.concat([
+            movement_detail, unfit.loc[unfit["tipus_registre"].eq("moviment")]
+        ], ignore_index=True, sort=False)
+    if not movement_detail.empty:
+        for _, row in movement_detail.iterrows():
+            phase = period(row.get("data_registre_economic"))
+            if phase is None:
+                continue
+            service = service_name(row.get("servei"))
+            bucket = group_for(service, phase)
+            bucket["moviments_rellevants"] += 1
+            ref = row.get("referencia_moviment")
+            if ref in selected_movements:
+                bucket["moviments_seleccionats_per_data_registre"] += 1
+            else:
+                bucket["moviments_no_seleccionats"] += 1
+                movement_amount = amount(row.get("import_amb_signe_economic"))
+                if movement_amount is not None:
+                    bucket["imports_moviments_no_seleccionats_eur"].append(movement_amount)
+
+    output = []
+    for bucket in groups.values():
+        row = dict(bucket)
+        for amount_column in ("imports_documents_no_seleccionats_eur", "imports_moviments_no_seleccionats_eur"):
+            values = row.pop(amount_column)
+            row[amount_column] = sum(values) if values else None
+        row["comparacio_documental_inclosa"] = row["servei"].casefold() != "wifi"
+        if not row["comparacio_documental_inclosa"]:
+            row["imports_documents_no_seleccionats_eur"] = None
+        output.append(row)
+    return pd.DataFrame(output).sort_values(["servei", "periode"]).reset_index(drop=True) if output else pd.DataFrame()
+
+
 st.subheader("1. Extracció")
 if st.button("Extreure totes les factures", type="primary"):
     with st.spinner("Processant factures de Google Drive..."):
@@ -124,6 +228,51 @@ factures_df = st.session_state["invoice_test_df"].copy()
 if factures_df.empty:
     st.warning("No s'han trobat factures compatibles.")
     st.stop()
+
+st.subheader("Procedència de l'import total de Naturgy")
+if "fitxer_id" in factures_df.columns:
+    naturgy_mask = factures_df["companyia"].astype("string").str.contains(
+        "naturgy", case=False, na=False
+    )
+    naturgy_ids = factures_df.loc[naturgy_mask, "fitxer_id"].dropna().astype(str).str.strip()
+    naturgy_ids = sorted({value for value in naturgy_ids if value and value.casefold() not in {"none", "nan", "<na>"}})
+else:
+    naturgy_ids = []
+if st.button("Actualitzar procedència només de les factures Naturgy carregades"):
+    if not naturgy_ids:
+        st.warning("No hi ha fitxer_id Naturgy a la sessió; cal tornar a carregar les factures.")
+    else:
+        with st.spinner("Actualitzant només els PDFs Naturgy identificats a la sessió..."):
+            naturgy_actualitzades = process_invoice_files(
+                file_ids=naturgy_ids, show_progress=False
+            )
+        if naturgy_actualitzades.empty or "fitxer_id" not in naturgy_actualitzades.columns:
+            st.warning("No s'ha pogut actualitzar cap PDF Naturgy; les dades de sessió es conserven.")
+        else:
+            actualitzats_ids = set(naturgy_actualitzades["fitxer_id"].dropna().astype(str))
+            existents = st.session_state["invoice_test_df"].copy(deep=True)
+            conservats = existents.loc[
+                ~existents.get("fitxer_id", pd.Series(index=existents.index, dtype=object)).astype(str).isin(actualitzats_ids)
+            ]
+            factures_df = pd.concat([conservats, naturgy_actualitzades], ignore_index=True, sort=False)
+            st.session_state["invoice_test_df"] = factures_df.copy(deep=True)
+            st.session_state.pop("taules_normalitzades", None)
+            st.session_state.pop("conciliacio_resultat", None)
+            st.session_state.pop("conciliacio_fingerprint_fonts", None)
+            st.session_state.pop("conciliacio_esquema_version", None)
+            st.success(f"Procedència actualitzada per {len(naturgy_actualitzades)} PDFs Naturgy.")
+diagnostic_import_naturgy = diagnosticar_procedencia_imports_naturgy(factures_df)
+if not diagnostic_import_naturgy["camp_disponible"]:
+    st.warning(
+        "Les dades Naturgy de la sessió no contenen origen_import_total. "
+        "Cal actualitzar l'extracció per obtenir la procedència documental."
+    )
+st.write("Documents Naturgy per procedència de l'import:")
+st.write(diagnostic_import_naturgy["recompte"])
+st.write("Documents amb TOTAL IVA o procedència absent/no identificada:")
+st.write(diagnostic_import_naturgy["detall_revisio"])
+st.write("Documents AE emesos el 14/12/2024:")
+st.write(diagnostic_import_naturgy["ae_14_12_2024"])
 
 estat = factures_df.groupby(["companyia", "estat_extraccio"], dropna=False).size().reset_index(name="factures")
 st.caption("Recompte d'extracció agregat per companyia, entre serveis.")
@@ -261,6 +410,11 @@ st.caption(
     "Els filtres reutilitzen les dades locals i no tornen a llegir serveis externs. "
     "Una correspondència candidata no acredita per si sola un pagament bancari."
 )
+st.info(
+    "Per veure les taules de cobertura, correccions i registres no seleccionats, "
+    "carrega DATA i prem «Calcular candidats i diagnòstics localment». Si es "
+    "canvien les factures o els moviments, el resultat anterior s'invalida i cal recalcular-lo."
+)
 
 if st.button("Llegir moviments de DATA per a la conciliació"):
     try:
@@ -344,10 +498,18 @@ else:
         if conciliacio.get("diagnostic_fase24"):
             st.subheader("B1. Cobertura seleccionada per servei i període")
             st.write(conciliacio["cobertura_servei_periode"])
+            st.subheader("Disponibilitat i registres no seleccionats (transició i període prioritari)")
+            st.write(_resum_disponibilitat_i_no_seleccionats_fase24(
+                esdeveniments_conciliacio, conciliacio
+            ))
             st.caption(
                 "Període prioritari des de juliol de 2023; període de transició "
                 "de gener de 2022 a juny de 2023 consultable separadament. "
                 "Abans de 2022 queda fora de l'abast actual, sense eliminar dades."
+            )
+            st.caption(
+                "Documents agrupats per càrrec previst (emissió si manca) i moviments per data registrada. "
+                "WiFi es conserva al resum, sense comparació documental; imports absents no es tracten com a zero."
             )
             st.subheader("B2. Correccions manuals explícites")
             st.write(conciliacio["correccions_manuales"])
@@ -443,11 +605,6 @@ else:
         )
 
         st.subheader("I. Resum monetari sense doble recompte de candidats")
-        if conciliacio.get("diagnostic_fase24"):
-            st.caption(
-                "La taula de cobertura per servei i període anterior inclou els imports "
-                "de parelles seleccionades; WiFi es conserva però queda fora de la comparació documental."
-            )
         camps_resum_monetari = [
             "import_signat_documents_aptes", "import_signat_moviments_aptes",
             "import_signat_documents_univocs", "import_signat_moviments_univocs",

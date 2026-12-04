@@ -1030,6 +1030,88 @@ def test_parsers_sintetics_preserven_dates_i_classificacio_per_proveidor():
     assert set(esdeveniments["servei"]) == {"Electricitat", "Gas"}
 
 
+def test_naturgy_import_origin_tracks_labels_and_preserves_extracted_amounts(monkeypatch):
+    import invoice_reader
+
+    prefix = (
+        "Nº factura: AE123 Fecha de emisión: 14/12/2024 "
+        "Gas: del 01/11/2024 al 30/11/2024 "
+    )
+    total = invoice_reader.parse_naturgy(
+        prefix + "Total a pagar 42,10 € IMPORTE TOTAL 99,99 €",
+        {"companyia": "Naturgy", "servei": "Gas", "fitxer_id": "n-total"},
+    )
+    importe_total = invoice_reader.parse_naturgy(
+        prefix.replace("AE123", "AE456")
+        + "BASE IMPONIBLE 28,04 € TOTAL IVA 28,04 € IMPORTE TOTAL 29,63 €",
+        {"companyia": "Naturgy", "servei": "Gas", "fitxer_id": "n-iva"},
+    )
+    unknown = invoice_reader.parse_naturgy(
+        prefix.replace("AE123", "AE789") + "BASE IMPONIBLE 8,90 € TOTAL IVA 8,90 €",
+        {"companyia": "Naturgy", "servei": "Gas", "fitxer_id": "n-unknown"},
+    )
+    assert total["origen_import_total"] == "Total a pagar"
+    assert total["import_total"] == 42.10
+    assert importe_total["origen_import_total"] == "IMPORTE TOTAL"
+    assert importe_total["import_total"] == 29.63
+    assert unknown["origen_import_total"] == "import_no_identificat"
+    assert unknown["import_total"] is None
+    assert unknown["classificacio_document"] == "regularitzacio"
+    assert unknown["classificacio_document"] != "abonament"
+
+    explicit_abono = invoice_reader.parse_naturgy(
+        prefix.replace("AE123", "AE999")
+        + "Nota de abono por regularización. IMPORTE TOTAL 8,90 €",
+        {"companyia": "Naturgy", "servei": "Gas", "fitxer_id": "n-abono"},
+    )
+    assert explicit_abono["classificacio_document"] == "abonament"
+    assert explicit_abono["import_total"] == 8.90
+    source_diagnostic = invoice_reader.diagnosticar_procedencia_imports_naturgy(
+        pd.DataFrame([total, importe_total, unknown])
+    )
+    source_counts = source_diagnostic["recompte"].set_index("procedencia_import_total")["documents"]
+    assert source_counts["Total a pagar"] == 1
+    assert source_counts["IMPORTE TOTAL"] == 1
+    assert source_counts["TOTAL IVA"] == 0
+    assert source_counts["import_no_identificat"] == 1
+    assert len(source_diagnostic["detall_revisio"]) == 1
+    assert len(source_diagnostic["ae_14_12_2024"]) == 3
+    assert set(source_diagnostic["ae_14_12_2024"]["sentit_economic_documental"]) == {"desconegut"}
+
+    # Exercise the real record-to-DataFrame path with external I/O replaced.
+    monkeypatch.setattr(invoice_reader, "get_drive_service", lambda: object())
+    monkeypatch.setattr(invoice_reader, "list_invoice_pdfs", lambda *_: [{
+        "companyia": "Naturgy", "servei": "Gas", "fitxer_id": "synthetic",
+        "fitxer_nom": "synthetic.pdf",
+    }])
+    monkeypatch.setattr(invoice_reader, "download_pdf_bytes", lambda *_: b"synthetic")
+    monkeypatch.setattr(
+        invoice_reader, "extract_pdf_text",
+        lambda _: (prefix + "BASE IMPONIBLE 8,90 € TOTAL IVA 8,90 € IMPORTE TOTAL 9,80 €", 1),
+    )
+    extracted = invoice_reader.process_invoice_files(
+        root_folder_id="synthetic-root", show_progress=False
+    )
+    assert "origen_import_total" in extracted.columns
+    assert extracted.loc[0, "origen_import_total"] == "IMPORTE TOTAL"
+    assert extracted.loc[0, "import_total"] == 9.80
+
+    diagnosis = invoice_reader.diagnosticar_procedencia_imports_naturgy(extracted)
+    assert diagnosis["camp_disponible"]
+    assert diagnosis["recompte"].set_index("procedencia_import_total").loc[
+        "IMPORTE TOTAL", "documents"
+    ] == 1
+    assert diagnosis["detall_revisio"].empty
+
+    legacy = invoice_reader.diagnosticar_procedencia_imports_naturgy(
+        extracted.drop(columns=["origen_import_total"])
+    )
+    assert not legacy["camp_disponible"]
+    assert legacy["recompte"].iloc[0]["procedencia_import_total"] == (
+        "camp_absent_actualitzar_extraccio"
+    )
+
+
 def _factura_diagnostic(fitxer_id, import_total, **camps):
     factura = {
         "fitxer_id": fitxer_id,

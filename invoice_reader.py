@@ -58,7 +58,7 @@ OUTPUT_COLUMNS = [
     "lectura_actual_valor",
     "lectura_actual_tipus",
 
-    "import_total", "import_fix", "import_variable",
+    "import_total", "origen_import_total", "import_fix", "import_variable",
     "fitxer_nom", "fitxer_id", "hash_pdf",
     "tipus_factura", "classificacio_document", "causa_ajust_documental",
     "estat_classificacio_documental", "qualitat_consum",
@@ -709,6 +709,7 @@ def base_record(metadata: dict) -> dict:
         "lectura_actual_tipus": None,
 
         "import_total": None,
+        "origen_import_total": None,
         "import_fix": None,
         "import_variable": None,
 
@@ -1898,13 +1899,20 @@ def parse_naturgy(text: str, metadata: dict) -> dict:
     record["data_fi"] = end
     record["dies_facturats"] = days
 
-    record["import_total"] = amount_after_label(
-        flat, r"Total\s+a\s+pagar"
-    )
-    if record["import_total"] is None:
-        record["import_total"] = amount_after_label(
-            flat, r"TOTAL\s+IVA"
-        )
+    total_a_pagar = amount_after_label(flat, r"Total\s+a\s+pagar")
+    if total_a_pagar is not None:
+        record["import_total"] = total_a_pagar
+        record["origen_import_total"] = "Total a pagar"
+    else:
+        importe_total = amount_after_label(flat, r"IMPORTE\s+TOTAL", max_chars=120)
+        if importe_total is not None:
+            record["import_total"] = importe_total
+            record["origen_import_total"] = "IMPORTE TOTAL"
+        else:
+            # TOTAL IVA coincideix amb una base/component en alguns documents;
+            # no és suficient per afirmar que sigui l'import íntegre.
+            record["import_total"] = None
+            record["origen_import_total"] = "import_no_identificat"
 
     record["consum"] = parse_consumption_naturgy(flat)
     record["unitat_consum"] = "kWh" if record["consum"] is not None else None
@@ -1916,6 +1924,67 @@ def parse_naturgy(text: str, metadata: dict) -> dict:
     record = classify_consumption(record)
 
     return finalize_record(record)
+
+
+def diagnosticar_procedencia_imports_naturgy(factures_df: pd.DataFrame | None) -> dict:
+    """Resumeix la procedència estructurada dels imports Naturgy sense text PDF."""
+    columns = [
+        "numero_factura", "data_emissio", "data_inici", "data_fi",
+        "data_carrec", "tipus_factura", "classificacio_document",
+        "import_total", "origen_import_total",
+    ]
+    empty = pd.DataFrame(columns=columns)
+    if not isinstance(factures_df, pd.DataFrame) or "companyia" not in factures_df.columns:
+        return {"camp_disponible": False, "recompte": pd.DataFrame(),
+                "detall_revisio": empty, "ae_14_12_2024": empty}
+
+    naturgy = factures_df.loc[
+        factures_df["companyia"].astype("string").str.contains("naturgy", case=False, na=False)
+    ].copy(deep=True)
+    has_source = "origen_import_total" in naturgy.columns
+    output_columns = [column for column in columns if column in naturgy.columns]
+    if has_source:
+        source = naturgy["origen_import_total"].astype("string").str.strip()
+        source = source.mask(source.eq(""), pd.NA)
+        normalized = source.fillna("procedencia_no_disponible")
+        counts = normalized.value_counts(dropna=False).to_dict()
+        categories = ["Total a pagar", "IMPORTE TOTAL", "TOTAL IVA", "import_no_identificat",
+                      "procedencia_no_disponible"]
+        rows = [{"procedencia_import_total": category,
+                 "documents": int(counts.get(category, 0))} for category in categories]
+        rows.extend({"procedencia_import_total": str(category), "documents": int(count)}
+                    for category, count in counts.items() if category not in categories)
+        summary = pd.DataFrame(rows)
+        needs_review = ~normalized.isin({"Total a pagar", "IMPORTE TOTAL"})
+        detail = naturgy.loc[needs_review, output_columns].copy()
+        detail["origen_import_total"] = normalized.loc[needs_review]
+    else:
+        summary = pd.DataFrame([{
+            "procedencia_import_total": "camp_absent_actualitzar_extraccio",
+            "documents": int(len(naturgy)),
+        }])
+        detail = naturgy[output_columns].copy()
+        detail["origen_import_total"] = "procedencia_no_disponible"
+
+    if "data_emissio" in naturgy.columns:
+        issue_date = pd.to_datetime(naturgy["data_emissio"], errors="coerce").dt.normalize()
+    else:
+        issue_date = pd.Series(pd.NaT, index=naturgy.index)
+    if "numero_factura" in naturgy.columns:
+        ae_mask = naturgy["numero_factura"].astype("string").str.startswith("AE", na=False)
+    else:
+        ae_mask = pd.Series(False, index=naturgy.index)
+    ae_detail = naturgy.loc[ae_mask & issue_date.eq(pd.Timestamp("2024-12-14")), output_columns].copy()
+    for table in (detail, ae_detail):
+        if "classificacio_document" in table.columns:
+            table["sentit_economic_documental"] = table[
+                "classificacio_document"
+            ].map(lambda value: "entrada_documentada" if str(value).casefold() == "abonament"
+                  else "desconegut")
+    if not has_source:
+        ae_detail["origen_import_total"] = "procedencia_no_disponible"
+    return {"camp_disponible": has_source, "recompte": summary,
+            "detall_revisio": detail, "ae_14_12_2024": ae_detail}
 
 
 def finalize_record(record: dict) -> dict:
