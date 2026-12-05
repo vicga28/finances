@@ -119,3 +119,46 @@ En converses anteriors es van reportar 43 i després 45 proves superades en fase
 - **Limitacions:** la reserva és de sis mesos, petita i no completament cega; no és una validació anual independent. La suma des d'origen fix no és una estimació robusta de l'error general a sis mesos. Els retards són simulacions perquè no hi ha snapshots antics de DATA. Les dates de DATA no acrediten càrrecs bancaris verificats.
 - **Proves executades per Codex:** mòdul focal `test_backtesting_pagaments.py`: **23 passed, 1 warning** (AnyIO). Suite transversal explícita: **153 passed, 2 warnings** (AnyIO i importació antiga de PyMuPDF). La suite transversal inclou els tests focals; no se sumen com a execucions independents. No s'han repetit proves en aquesta actualització documental.
 - **Estat de consolidació:** HEAD és `a1207188bd14087ae671ff74fda5d2ceef761cf4` a `feature/forecasting`, quatre commits locals per davant d'origin. No hi ha canvis staged. Els canvis de fase 3–5.2 i aquesta documentació resten locals; encara no s'han creat els commits proposats per als grups manuals.
+
+## 2026-12-05 — Fase 5.3: caracterització empírica de la incertesa
+
+- **Implementació:** `incertesa_pagaments.py` construeix residus real menys predicció, resums per servei/lead/retard/representació, marges mensuals i acumulats, totals conjunts per intersecció de quatre serveis, avaluació reservada i comprovació preqüencial. `diagnostic_backtesting_pagaments.py` mostra aquests resultats en una secció independent i conserva el càlcul en session state per clau de dades/configuració. No hi ha lectures externes noves automàtiques. `backtesting_pagaments.py` no ha requerit canvis perquè ja conserva els leads mensuals 1–12 en el detall.
+- **Mètode:** percentils empírics lineals; central P25–P75 amb n≥12 i ampli P10–P90 amb n≥20. Són llindars heurístics, no garanties. Els acumulats s'obtenen de sumes consecutives d'un mateix origen; no se sumen marges mensuals. Els extrems empírics inferiors es limiten a zero; una referència prudent amb P90 disponible no queda per sota de la central. Els marges històrics completament per sota de la central es conserven i s'assenyalen, no es corregeixen.
+- **Resultats reals de calibratge reportats pel propietari:** retard 0, lead mensual 1, global:
+
+| Servei | Residus vàlids | MAE (€) | P10 (€) | P90 (€) |
+|---|---:|---:|---:|---:|
+| Aigua | 22 | 1,422273 | 0 | 4,7245 |
+| Electricitat | 23 | 6,915217 | −10,096 | 14,296 |
+| Gas | 23 | 6,293043 | −14,588 | 9,674 |
+| WiFi | 23 | 2,355652 | −5 | 0,256 |
+| Total conjunt | 22 | 9,064091 | −17,2055 | 9,637 |
+
+- **Avaluació reservada mensual individual reportada pel propietari:** reentrenament mensual, retard 0: Aigua P25–P75 3/6 i P10–P90 4/6; Electricitat 2/6 i 4/6; Gas 4/6 i 5/6; WiFi 5/6 i 6/6. La referència prudent elèctrica fou superada en dos mesos. Mostra curta maig–octubre de 2026, ja inspeccionada a la fase 5.2; no implica cobertura futura.
+- **Avaluació reservada mensual conjunta confirmada pel propietari a Streamlit:**
+
+| Estratègia | Retard | Central dins | Ampli dins | Casos amb marge ampli | Supera prudent |
+|---|---:|---:|---:|---:|---:|
+| Reentrenament mensual | 0 | 1/6 | 4/6 | 6 | 2/6 |
+| Reentrenament mensual | 1 | 2/6 | 4/6 | 6 | 2/6 |
+| Origen fix abril | 0 | 2/6 | 3/3 | 3 de 6 disponibles | 0/3 |
+| Origen fix abril | 1 | 2/6 | 2/2 | 2 de 6 disponibles | 0/2 |
+
+Els casos d'origen fix sense marge ampli disponible no compten com a encerts ni errors; la disponibilitat és explícita al denominador.
+- **Acumulat conjunt d'origen fix reportat pel propietari:**
+
+| Horitzó | Retard | Real (€) | Prevista (€) | Marge central P25–P75 (€) |
+|---:|---:|---:|---:|---:|
+| 3 mesos | 0 | 213,98 | 234,62 | 203,57–236,84 |
+| 3 mesos | 1 | 213,98 | 235,77 | 192,105–230,85 |
+| 6 mesos | 0 | 509,98 | 441,75 | 357,0075–396,2175 |
+| 6 mesos | 1 | 509,98 | 443,475 | 344,01125–386,92375 |
+
+Una sola finestra per horitzó és massa petita per interpretar-la com a taxa robusta de cobertura.
+- **Previsió central actual reportada pel propietari:** referència desembre de 2026 i retard 1; sumes ponderades anuals 2027: Aigua 272,91 €, Electricitat 755,52 €, Gas 111,30 €, WiFi 84,00 €, total 1.223,73 €. Acumulat conjunt central: 319,40 € a 3 mesos, 611,865 € a 6 i 1.223,73 € a 12. Aquests imports serveixen per contrastar la sortida dinàmica, no són constants codificades. La taula mostra també residus de calibratge disponibles i procedència; marges sense mostra suficient continuen absents.
+- **Validació funcional:** el propietari i ChatGPT han verificat a Streamlit les taules mensuals conjuntes, la disponibilitat dels marges amplis d'origen fix i els acumulats conjunts per retards 0/1. Els resultats anteriors són aportats pel propietari; Codex no ha consultat ni recalculat DATA.
+- **Advertiments:** el residu acumulat de desenvolupament té biaix negatiu important a llarg termini mentre la reserva mostra infraestimació de despesa. Canvis recents de nivell poden limitar la representativitat dels residus antics. Els percentils es conserven sense ajust; cap marge és interval de confiança ni té cobertura garantida. No s'ha desenvolupat escenari d'estrès ni recalibratge adaptatiu.
+- **Proves executades per Codex:** `test_incertesa_pagaments.py`: **12 passed, 1 warning** (AnyIO). Suite transversal explícita (proves de classificació, normalització i predicció econòmica, conciliació, històric, predicció i backtesting de pagaments, més incertesa): **165 passed, 2 warnings** (AnyIO i importació antiga de PyMuPDF). Aquesta execució cobreix les addicions de càlcul; no s'han fet lectures de DATA/Drive ni s'ha executat Streamlit en la tasca actual.
+- **Tancament i límits:** la fase 5.3 queda completada funcionalment com a caracterització empírica d'incertesa. Els marges descriuen errors històrics però no han acreditat cobertura futura fiable; no són garanties ni pressupostos prudents validats. Es mantenen els llindars heurístics i la mostra curta ja inspeccionada, el biaix acumulat, els canvis recents de nivell potencialment poc representats i l'absència de calibratge adaptatiu/correcció de biaix.
+- **Proves de Codex:** `test_incertesa_pagaments.py`: 12 passed, 1 warning. Suite transversal: 165 passed, 2 warnings (AnyIO i importació antiga de PyMuPDF), executada abans d'aquest tancament documental. No s'han repetit proves ara.
+- **Estat Git:** al començament d'aquesta tasca documental, `feature/forecasting` era sincronitzada amb `origin/feature/forecasting`, HEAD `ee50ff3`; ja hi havia canvis locals de fase 5.3 a `diagnostic_backtesting_pagaments.py` i els fitxers nous `incertesa_pagaments.py` i `test_incertesa_pagaments.py`. Després de documentar, aquests tres fitxers i els tres documents de continuïtat resten locals i sense stage. No s'han fet operacions Git d'escriptura.

@@ -1,8 +1,8 @@
 # Estat del projecte
 
-**Actualitzat:** 2026-12-04
+**Actualitzat:** 2026-12-05
 **Branca de referència:** `feature/forecasting`
-**HEAD de referència:** `a1207188bd14087ae671ff74fda5d2ceef761cf4` — `Document economic reconciliation and invoice validation` (quatre commits locals per davant d'origin)
+**HEAD de referència:** `ee50ff3` — `Document payment forecasting and validation results` (branca sincronitzada amb origin abans dels canvis locals de fase 5.3)
 
 ## Objectiu
 
@@ -12,7 +12,7 @@ El propietari ha identificat `visavis_v8.py` com la versió principal de la visu
 
 ## Estat actual
 
-Les fases **1, 1.5 i 2** estan consolidades als commits corresponents. Les fases **3, 4.1, 5.1 i 5.2** estan implementades i validades funcionalment pel propietari; els fitxers de codi, proves i aquesta actualització documental continuen pendents de consolidació manual. La suite transversal explícita reporta 153 proves superades i dos warnings coneguts. La validació temporal reservada s'ha executat amb dades reals pel propietari; els seus resultats i limitacions es documenten a continuació i a `WORK_LOG.md`.
+Les fases **1, 1.5, 2, 3, 4.1, 5.1, 5.2 i 5.3** estan completades funcionalment. El propietari ha validat a Streamlit la caracterització individual, conjunta i acumulada dels marges; els 165 tests reportats anteriorment continuen sent la validació automatitzada. La incertesa és descriptiva dels errors històrics: no ha demostrat cobertura futura fiable i no constitueix garantia ni pressupost prudent validat. Resultats i limitacions a `WORK_LOG.md`.
 
 | Bloc | Estat | Evidència i límits |
 |---|---|---|
@@ -24,6 +24,7 @@ Les fases **1, 1.5 i 2** estan consolidades als commits corresponents. Les fases
 | Històric mensual de pagaments | Fase 3 completada i validada funcionalment | `historic_pagaments.py` conserva el nivell individual, aplica les correccions manuals existents i construeix sèries per servei. El propietari ha validat els 58 mesos complets (18 de transició, 40 prioritaris), les correccions i els resums; totals de mesos observats i complets queden separats. La data de registre no acredita un pagament bancari. |
 | Predicció mensual de pagaments | Fase 4.1 completada i validada funcionalment; baseline fixat | `prediccio_pagaments.py` separa ocurrència, import condicional, import ponderat i calendari probable. Baseline per comparacions futures: Aigua bimestral inferida + mediana 6 pagaments; Electricitat mensual + mediana 3; Gas bimestral inferida + mediana 3; WiFi mensual + últim pagament vàlid. Són referències de desenvolupament, no guanyadors òptims ni selecció de producció. |
 | Backtesting de pagaments | Fases 5.1 i 5.2 completades funcionalment | `backtesting_pagaments.py` implementa rolling-origin, diagnòstics compactes, comparació aparellada i validació reservada mensual/fixa. El propietari ha validat les pantalles amb dades reals. La reserva és maig–octubre de 2026, sis mesos, petita i no completament cega; no avalua de manera independent un horitzó anual. Les dates de DATA no acrediten càrrecs bancaris. |
+| Incertesa de pagaments | Fase 5.3 completada funcionalment | `incertesa_pagaments.py` calibra marges empírics globals/recents per servei, lead, retard i representació, i marges conjunts i acumulats. El propietari ha validat les taules mensuals individuals i conjuntes, les acumulades reservades i la previsió actual. Els resultats són descriptius; no acrediten cobertura futura fiable ni un pressupost prudent validat. |
 | Normalització | Implementada i coberta per proves | `normalitzacio.py` normalitza factures, consums, lectures, històric mensual, dades econòmiques i esdeveniments documentals. Hi ha tractament de duplicats, exclusions i regularitzacions. |
 | Històric de consums | Implementat, amb diagnòstics temporals | La cobertura i els solapaments es calculen per companyia, servei, unitat i mes. El consum atribuït conserva la suma de les factures; els solapaments invaliden el mes per a modelatge i resums estacionals. |
 | Predicció de consums | Implementada com a base experimental, no validada com a producte operatiu | `prediccio_consum.py` ofereix referència recent i estacional, previsió segons disponibilitat temporal i backtesting. Les proves automatitzades reportades no substitueixen l'avaluació predictiva amb dades representatives i períodes futurs. |
@@ -85,7 +86,7 @@ Google Sheets (DATA)
 
 ## Full de ruta prioritzat
 
-Les fases 1, 1.5, 2, 3, 4.1, 5.1 i 5.2 estan completes segons l'abast validat. La següent fase és caracteritzar la incertesa predictiva, sense presentar la reserva curta com una validació anual. Després es compararan els models de pagaments amb models basats en consum i tarifes. La integració a `visavis_v8.py` continua sent una fase posterior.
+Les fases 1, 1.5, 2, 3, 4.1, 5.1, 5.2 i 5.3 estan completes funcionalment segons l'abast validat. La següent és la **fase 6.1: auditoria focalitzada de la informació disponible sobre consums, components econòmics, tarifes, contractes i calendaris de facturació**, orientada a construir models predictius explicatius. La integració a `visavis_v8.py` continua sent posterior.
 
 L'objectiu prioritari és anticipar els imports que sortiran efectivament del compte bancari cada mes. L'atribució de costos als períodes de consum i les prediccions de consums existents continuen com a perspectives complementàries; no s'han de confondre amb càrrecs o pagaments confirmats. La conciliació factura-moviment és complementària i no condiciona necessàriament l'ús dels moviments en els models predictius.
 
@@ -99,4 +100,4 @@ Les pantalles `test_*.py` continuen sent eines de QA, no la interfície final. L
 
 ## Proper pas recomanat
 
-Caracteritzar la incertesa predictiva i preparar, després, la comparació amb models basats en consum i tarifes. Mantenir els quatre parells de models actuals com a baseline comparatiu; no ajustar-los retroactivament a la mostra reservada ni atribuir els errors elèctrics a tarifes o consum sense evidència.
+Iniciar la fase 6.1 amb una auditoria acotada de les fonts i variables explicatives disponibles. Mantenir els quatre parells de models actuals com a baseline comparatiu; no ajustar-los retroactivament a la mostra reservada ni atribuir els errors elèctrics a tarifes o consum sense evidència.
