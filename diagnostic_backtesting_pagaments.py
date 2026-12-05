@@ -29,6 +29,17 @@ from backtesting_pagaments import (
     validar_mostra_reservada,
 )
 from historic_pagaments import construir_historic_pagaments
+from incertesa_pagaments import (
+    VERSIO_CALCUL_INCERTESA,
+    avaluar_acumulats_reservats,
+    avaluar_marges_reservats,
+    avaluar_prequential,
+    construir_mostra_residus,
+    construir_prediccio_actual,
+    construir_residus_acumulats,
+    resumir_residus,
+    resumir_residus_acumulats,
+)
 from normalitzacio_moviments import SERVEIS_CANONICS
 
 
@@ -107,6 +118,8 @@ if st.button("Llegir moviments de DATA", type="primary"):
         st.session_state.pop("backtest_pagaments_historic_cache", None)
         st.session_state.pop("backtest_pagaments_resultat", None)
         st.session_state.pop("backtest_pagaments_resultat_key", None)
+        st.session_state.pop("incertesa_pagaments_resultat", None)
+        st.session_state.pop("incertesa_pagaments_resultat_key", None)
     except Exception:
         st.error("No s'han pogut llegir els moviments. Revisa l'accés i torna-ho a provar; no s'ha escrit cap dada.")
     else:
@@ -127,6 +140,8 @@ if current_fingerprint != st.session_state.get("backtest_pagaments_fingerprint")
     st.session_state.pop("backtest_pagaments_historic_cache", None)
     st.session_state.pop("backtest_pagaments_resultat", None)
     st.session_state.pop("backtest_pagaments_resultat_key", None)
+    st.session_state.pop("incertesa_pagaments_resultat", None)
+    st.session_state.pop("incertesa_pagaments_resultat_key", None)
     st.session_state["backtest_pagaments_fingerprint"] = current_fingerprint
 
 config_columns = st.columns(3)
@@ -252,6 +267,155 @@ if isinstance(reserved_result, dict) and st.session_state.get("validacio_reserva
     st.write(reserved_result["resum_acumulat_planificacio"])
     st.subheader("D. Despesa conjunta i comparació aparellada dels retards")
     st.write(reserved_result["despesa_conjunta_i_retards"])
+
+st.header("Incertesa predictiva empírica")
+st.caption(
+    "Caracterització dels errors fora de mostra dels quatre models baseline, amb objectius de desenvolupament "
+    "fins a febrer de 2026. Els marges no són intervals de confiança ni garanteixen cobertura; "
+    "les dates de DATA no acrediten càrrecs bancaris. La reserva maig–octubre de 2026 ja havia estat inspeccionada."
+)
+uncertainty_delay = st.selectbox(
+    "Retard per a la previsió actual", options=(1, 0), index=0,
+    format_func=lambda value: f"{value} mes(os)" + (" (conservador, predeterminat)" if value == 1 else " (mes anterior confirmat complet)"),
+    key="incertesa_retard_previsio_actual",
+)
+uncertainty_key = hashlib.sha256(json.dumps({
+    "dades": current_fingerprint,
+    "referencia": reference_date.isoformat(),
+    "final_desenvolupament": development_end.isoformat(),
+    "versio": VERSIO_CALCUL_INCERTESA,
+}, sort_keys=True).encode("utf-8")).hexdigest()
+if st.session_state.get("incertesa_pagaments_resultat_key") != uncertainty_key:
+    st.session_state.pop("incertesa_pagaments_resultat", None)
+
+if st.button("Calcular caracterització de la incertesa", key="calcular_incertesa_pagaments"):
+    try:
+        history_key = (current_fingerprint, reference_date.isoformat())
+        cached_histories = st.session_state.get("incertesa_pagaments_historics_cache")
+        if not isinstance(cached_histories, dict) or cached_histories.get("key") != history_key:
+            histories = {
+                delay_value: construir_historic_pagaments(
+                    originals, data_referencia=reference_date, retard_mesos_complets=delay_value
+                )
+                for delay_value in (0, 1)
+            }
+            st.session_state["incertesa_pagaments_historics_cache"] = {"key": history_key, "value": histories}
+        else:
+            histories = cached_histories["value"]
+
+        backtests_by_delay = {}
+        existing_result = st.session_state.get("backtest_pagaments_result")
+        existing_key = st.session_state.get("backtest_pagaments_resultat_key")
+        existing_origin_config = existing_result.get("configuracio_origenes", {}) if isinstance(existing_result, dict) else {}
+        for delay_value in (0, 1):
+            if existing_key == current_config_key and existing_origin_config.get("retard_mesos_complets") == delay_value:
+                backtests_by_delay[delay_value] = existing_result
+                continue
+            origin_config = generar_origenes_potencials(
+                histories[delay_value], data_objectiu_final=development_end,
+                horitzons=HORITZONS_PER_DEFECTE, minim_mesos_entrenament=8,
+            )
+            backtests_by_delay[delay_value] = backtest_pagaments(
+                histories[delay_value], dates_origen=origin_config["origenes"],
+                horitzons=HORITZONS_PER_DEFECTE, incloure_transicio=(False,),
+                finestres_ocurrencia_meses=(12,), data_avaluacio=development_end,
+                minim_casos_metriques=6, minim_mesos_entrenament=8,
+                opcions_model={"minim_observacions_mensual": 8, "minim_observacions_freq": 6},
+            )
+        residuals = construir_mostra_residus(backtests_by_delay, ultim_mes_desenvolupament="2026-02-01")
+        monthly_stats = resumir_residus(residuals)
+        cumulative_residuals = construir_residus_acumulats(residuals)
+        cumulative_stats = resumir_residus_acumulats(cumulative_residuals)
+        reserve = st.session_state.get("validacio_reservada_resultat")
+        if not isinstance(reserve, dict) or st.session_state.get("validacio_reservada_resultat_key") != reserved_key:
+            reserve = validar_mostra_reservada(histories)
+        reserve_margins = avaluar_marges_reservats(reserve["detall_mensual"], monthly_stats)
+        reserve_accumulated_margins = avaluar_acumulats_reservats(
+            reserve["resum_acumulat_planificacio"], cumulative_stats
+        )
+        prequential = avaluar_prequential(residuals)
+        current_forecasts = {
+            delay_value: construir_prediccio_actual(
+                histories, data_referencia=reference_date, retard=delay_value,
+                resum_mensual=monthly_stats, resum_acumulat=cumulative_stats,
+            )
+            for delay_value in (0, 1)
+        }
+        st.session_state["incertesa_pagaments_resultat"] = {
+            "mostra_residus": residuals,
+            "resum_mensual": monthly_stats,
+            "residus_acumulats": cumulative_residuals,
+            "resum_acumulat": cumulative_stats,
+            "avaluacio_reservada": reserve_margins,
+            "avaluacio_acumulada_reservada": reserve_accumulated_margins,
+            "avaluacio_prequential": prequential,
+            "previsio_actual_per_retard": current_forecasts,
+            "data_referencia": reference_date,
+            "ultim_mes_desenvolupament": development_end,
+        }
+        st.session_state["incertesa_pagaments_resultat_key"] = uncertainty_key
+    except Exception as exc:
+        st.error(f"No s'ha pogut calcular la caracterització de la incertesa: {exc}")
+
+uncertainty_result = st.session_state.get("incertesa_pagaments_resultat")
+if isinstance(uncertainty_result, dict) and st.session_state.get("incertesa_pagaments_resultat_key") == uncertainty_key:
+    stats = uncertainty_result["resum_mensual"]
+    st.subheader("A. Cobertura i caracterització dels residus")
+    st.write("Residus = real − predicció. Percentils empírics amb interpolació lineal. La mostra recent són els darrers 12 mesos objectiu disponibles.")
+    display_stats = stats.loc[stats["cohort"].eq("global")].copy() if not stats.empty else stats
+    st.write(display_stats)
+    if not stats.empty:
+        st.write("Cobertura de calibratge recent (12 mesos objectiu):")
+        st.write(stats.loc[stats["cohort"].eq("recent_12_mesos")])
+
+    st.subheader("B. Incertesa mensual i acumulada per servei")
+    per_service = display_stats.loc[display_stats["servei"].isin(SERVEIS_CANONICS)] if not display_stats.empty else display_stats
+    st.write(per_service)
+    st.write("Residus acumulats sobre finestres completes 3/6/12 des d'un mateix origen (no són sumes de marges mensuals):")
+    st.write(uncertainty_result["resum_acumulat"])
+
+    st.subheader("C. Incertesa conjunta dels quatre serveis")
+    if not display_stats.empty:
+        st.write(display_stats.loc[display_stats["servei"].eq("Total conjunt")])
+    if not uncertainty_result["resum_acumulat"].empty:
+        st.write(uncertainty_result["resum_acumulat"].loc[
+            uncertainty_result["resum_acumulat"]["servei"].eq("Total conjunt")
+        ])
+
+    st.subheader("D. Avaluació temporal dels marges")
+    st.write("Marges congelats amb desenvolupament fins a febrer de 2026, aplicats a maig–octubre de 2026. Aquesta reserva ja s'havia inspeccionat a la fase 5.2 i no és validació independent de totes les decisions d'incertesa.")
+    st.write(uncertainty_result["avaluacio_reservada"])
+    st.write("Avaluació dels acumulats des de l'origen fix d'abril; els percentatges 1/n són descriptius i no una cobertura robusta:")
+    st.write(uncertainty_result["avaluacio_acumulada_reservada"])
+    st.write("Comprovació preqüencial de desenvolupament: cada cas només utilitza residus amb mes objectiu ja complet en aquell origen segons el retard seleccionat.")
+    st.write(uncertainty_result["avaluacio_prequential"])
+
+    st.subheader("E. Previsió actual amb marges")
+    st.write("Els marges empírics completament per sota de la predicció central es conserven com a descripció del biaix històric; no s'han d'usar com a pressupost prudent. La referència prudent, quan hi ha mostra suficient, no baixa de la predicció central. Canvis recents de nivell poden reduir la representativitat dels residus passats.")
+    first_forecast_month = pd.Timestamp(reference_date).to_period("M").to_timestamp() + pd.DateOffset(months=1)
+    last_forecast_month = first_forecast_month + pd.DateOffset(months=11)
+    st.write(f"Objectius naturals posteriors a la referència: {first_forecast_month:%m/%Y}–{last_forecast_month:%m/%Y}. Retard de completesa seleccionat: {uncertainty_delay}.")
+    current_forecast = uncertainty_result["previsio_actual_per_retard"][int(uncertainty_delay)]
+    forecast = current_forecast["prediccions_mensuals"]
+    st.write(forecast)
+    if not forecast.empty:
+        chart_service = st.selectbox(
+            "Servei o total per al gràfic", [*SERVEIS_CANONICS, "Total conjunt"],
+            index=len(SERVEIS_CANONICS), key="incertesa_servei_grafic",
+        )
+        chart_representation = st.selectbox(
+            "Representació central", ["import_ponderat", "calendari_probable"],
+            format_func=lambda value: "Import ponderat" if value == "import_ponderat" else "Calendari probable",
+            key="incertesa_representacio_grafic",
+        )
+        chart = forecast.loc[
+            forecast["servei"].eq(chart_service) & forecast["tipus_prediccio"].eq(chart_representation),
+            ["mes_objectiu", "inferior_ampli_eur", "inferior_central_eur", "prediccio_central_eur", "superior_central_eur", "superior_ampli_eur"],
+        ].set_index("mes_objectiu")
+        if not chart.empty:
+            st.line_chart(chart)
+    st.write("Acumulats des del mateix origen, amb calibratge acumulat independent (no suma de bandes mensuals):")
+    st.write(current_forecast["prediccions_acumulades"])
 
 result = st.session_state.get("backtest_pagaments_resultat")
 if not isinstance(result, dict) or st.session_state.get("backtest_pagaments_resultat_key") != current_config_key:
