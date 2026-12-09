@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-09
 **Branch:** `feature/forecasting`
-**Latest local checkpoint:** `499a419` — `Checkpoint local transaction diagnostics export` (four recovery/protection checkpoints are local; none pushed).
+**Latest local checkpoint:** `2be10b8` — `Integrate MAS-09 contracts into explainable forecasts` (local only; no push).
 
 ## Current state
 
@@ -11,7 +11,7 @@
 - **Git:** latest checkpoint is `499a419`; branch was 4 commits ahead of `origin/feature/forecasting`, 0 behind. No push. Tree was clean after the four checkpoints. Recheck status before work.
 - **Recovery copy:** `C:\Users\gullonav\Documents\GitHub\finances-codex-recovery\FIN-COORD-REC-02-20261209`; manifest and 60-file preservation copy exist. It is on the same physical C: disk. Do not delete it or caches as a space-cleanup measure.
 
-**Latest code work (uncommitted):** FIN-B06-T06/T07/T08 now adapts MAS-09 `|` contracts and explicitly compatible currency/denominator units in `integracio_models_explicatius.py`; tests drive the producer `_build_mas09_mas10` through ZIP/CSV import for Tempo Happy, PVPC and bimonthly Gas. Focused integration/backtest: 29 passed; full 18-module analytical suite: 325 passed, 2 warnings. Review `git status` before continuing; no checkpoint for this task has yet been created.
+**Latest code work:** FIN-B06-T06/T07/T08 checkpoint `2be10b8` adapts MAS-09 `|` contracts and explicitly compatible currency/denominator units in `integracio_models_explicatius.py`; tests drive producer `_build_mas09_mas10` through ZIP/CSV import for Tempo Happy, PVPC and bimonthly Gas. Focused integration/backtest: 29 passed; full 18-module analytical suite: 325 passed, 2 warnings. No real-data backtest was run.
 
 ## Last completed work
 
