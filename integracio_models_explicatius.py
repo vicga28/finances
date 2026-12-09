@@ -76,11 +76,52 @@ def _name_set(value: Any) -> tuple[str, ...]:
                 candidates = list(parsed)
                 break
         if candidates is None:
-            candidates = token.strip("[](){} ").replace(";", ",").split(",")
+            # MAS-09 serialitza tuples com a text amb " | "; també acceptem
+            # comes i punt i coma sense executar contingut del CSV.
+            candidates = token.strip("[](){} ").replace(";", ",").replace("|", ",").split(",")
     return tuple(dict.fromkeys(
         str(item).strip().strip("'\" ") for item in candidates
         if _present(item) and str(item).strip().strip("'\" ")
     ))
+
+
+def adaptar_unitats_mas09_per_model(components_df: pd.DataFrame | None) -> pd.DataFrame:
+    """Adapta unitats explícites del CSV MAS-09 a les unitats del provider.
+
+    La font queda intacta. Només s'adapten parelles de moneda/denominador
+    explícites i compatibles; qualsevol combinació desconeguda es conserva.
+    """
+    frame = components_df.copy(deep=True) if isinstance(components_df, pd.DataFrame) else pd.DataFrame()
+    for field in ("unitat", "unitat_preu", "unitat_quantitat", "unitat_divisor"):
+        if field not in frame:
+            frame[field] = pd.NA
+    for field in ("preu_unitari", "quantitat", "divisor_temporal"):
+        if field not in frame:
+            frame[field] = pd.NA
+
+    def norm(value):
+        return "" if not _present(value) else str(value).strip().casefold()
+
+    for idx, row in frame.iterrows():
+        currency = norm(row.get("unitat"))
+        source = norm(row.get("unitat_preu"))
+        quantity = norm(row.get("unitat_quantitat"))
+        target = None
+        if currency in {"eur", "€", "euro", "euros"} and source in {"kwh", "kw", "m3", "dia", "día", "dias", "días", "day", "days"}:
+            if source in {"kwh", "kw", "m3"} and quantity != source:
+                continue
+            denominator = "dia" if source in {"dia", "día", "dias", "días", "day", "days"} else source
+            target = f"EUR/{denominator}"
+        elif source in {"eur/(kw*any)", "eur/(kw*ano)", "eur/(kw*year)"}:
+            divisor = _finite(row.get("divisor_temporal"))
+            divisor_unit = norm(row.get("unitat_divisor")).replace(" ", "")
+            if (currency in {"eur", "€", "euro", "euros"} and quantity == "kw"
+                    and divisor is not None and divisor > 0
+                    and divisor_unit in {"dies/any", "days/year", "dia/any"}):
+                target = "EUR/kW/any"
+        if target is not None:
+            frame.at[idx, "unitat_preu"] = target
+    return frame
 
 
 def seleccionar_regim_i_contracte_asof(
@@ -94,7 +135,7 @@ def seleccionar_regim_i_contracte_asof(
     components s'obté només d'aquesta mateixa cohort documental.
     """
     origin = pd.to_datetime(data_origen, errors="coerce")
-    frame = components_df.copy(deep=True) if isinstance(components_df, pd.DataFrame) else pd.DataFrame()
+    frame = adaptar_unitats_mas09_per_model(components_df)
     if frame.empty or pd.isna(origin):
         return {"regim_tarifari": None, "estat_regim": "regim_no_identificat_asof",
                 "regims_historics": (), "canvi_regim_acreditat": False,
@@ -369,8 +410,8 @@ def estimar_import_documental_asof(
         trace["motiu_import_no_disponible"] = "unitat_consum_previst_absent"
         return trace
 
-    source = _component_key(components_asof_df)
-    linked = _component_key(components_enllacats_df)
+    source = _component_key(adaptar_unitats_mas09_per_model(components_asof_df))
+    linked = _component_key(adaptar_unitats_mas09_per_model(components_enllacats_df))
     taxes = {"iva", "impost_electric"}
     required = tuple(dict.fromkeys(str(item).strip() for item in components_requerits if _present(item)))
     tax_required = tuple(name for name in required if name in taxes)
@@ -1141,6 +1182,30 @@ def construir_driver_provider_diagnostic(
                 unitat_consum=estimate.get("unitat"), dies_prevists=days,
                 fallback_baseline_eur=None,
             )
+            available_components = set(
+                cached.get("components_asof", pd.DataFrame())
+                .get("component", pd.Series(dtype="object")).dropna().astype(str)
+            )
+            linked_names = set(
+                linked_components.get("component", pd.Series(dtype="object")).dropna().astype(str)
+            )
+            required_names = set(regime_info.get("components_requerits", ()))
+            selected_required = required_names & available_components
+            econ_reason = str(economics.get("motiu_import_no_disponible") or "")
+            if not regime:
+                blocked_reason = "regim_contracte_no_identificat"
+            elif not required_names:
+                blocked_reason = "contracte_sense_components_obligatoris"
+            elif not selected_required:
+                blocked_reason = "components_contractuals_absents_o_no_aptes_asof"
+            elif "unitat" in econ_reason or "driver" in econ_reason:
+                blocked_reason = "unitats_o_drivers_incompatibles"
+            elif "parametre" in econ_reason or "base_fiscal" in econ_reason:
+                blocked_reason = "parametres_fiscals_absents_o_ambigus"
+            elif economics.get("estat_import") == "explicativa_completa":
+                blocked_reason = "contracte_i_parametres_disponibles"
+            else:
+                blocked_reason = "altres_evidencies_economiques_insuficients" if econ_reason else ""
             physical_rows.append({
                 "servei": servei,
                 "data_origen": origin,
@@ -1168,6 +1233,12 @@ def construir_driver_provider_diagnostic(
                 "canvi_regim_acreditat": regime_info.get("canvi_regim_acreditat"),
                 "data_regim_asof": regime_info.get("data_regim_asof"),
                 "estat_contracte": regime_info.get("estat_contracte"),
+                "causa_bloqueig_economic": blocked_reason,
+                "components_disponibles_asof": len(available_components),
+                "components_enllacats_asof": len(linked_names),
+                "components_seleccionats_contracte": len(selected_required),
+                "components_descartats_asof": len(available_components - selected_required),
+                "motius_components_descartats_asof": " | ".join(sorted(available_components - required_names)),
                 "companyia_asof": company,
                 "dies_prevists": days,
                 "pagament_confirmat": False,

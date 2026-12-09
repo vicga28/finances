@@ -11,6 +11,8 @@
 - **Git:** latest checkpoint is `499a419`; branch was 4 commits ahead of `origin/feature/forecasting`, 0 behind. No push. Tree was clean after the four checkpoints. Recheck status before work.
 - **Recovery copy:** `C:\Users\gullonav\Documents\GitHub\finances-codex-recovery\FIN-COORD-REC-02-20261209`; manifest and 60-file preservation copy exist. It is on the same physical C: disk. Do not delete it or caches as a space-cleanup measure.
 
+**Latest code work (uncommitted):** FIN-B06-T06/T07/T08 now adapts MAS-09 `|` contracts and explicitly compatible currency/denominator units in `integracio_models_explicatius.py`; tests drive the producer `_build_mas09_mas10` through ZIP/CSV import for Tempo Happy, PVPC and bimonthly Gas. Focused integration/backtest: 29 passed; full 18-module analytical suite: 325 passed, 2 warnings. Review `git status` before continuing; no checkpoint for this task has yet been created.
+
 ## Last completed work
 
 FIN-COORD-REC-03 created local checkpoints for Block 6/recovery, Block 7, shared documentation, and the movement-diagnostic export. The recovered module is 69,297 bytes with Git blob hash `0e22c230151caa55493b117e072434baa9a0904e`. No tests were rerun during checkpointing; four EOF blank lines were normalized to satisfy staged whitespace checks.
@@ -23,7 +25,7 @@ Historical real-data reports are owner-reported, not independently revalidated i
 
 ## Next action
 
-No Block 6/7 development is authorized by this handoff. When the owner starts a new task, read `AGENTS.md`, this file, then the applicable block status and `TECHNICAL_DECISIONS.md`. First confirm Git status and disk space. If continuing recovery patches, treat them as a new, narrowly scoped task and add tests before claiming compatibility.
+No Block 7 development is authorized by this handoff. For Block 6 continuation, first review the current uncommitted MAS-09 integration diff and validate it against the acceptance criteria in the task; no real-data backtesting has been run. Read `AGENTS.md`, this file, the applicable block status and `TECHNICAL_DECISIONS.md`; confirm Git status and disk space before work. Do not reapply preserved patches blindly.
 
 ## References
 

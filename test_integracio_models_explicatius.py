@@ -1,8 +1,11 @@
 import pandas as pd
 import pytest
+from io import BytesIO
+from zipfile import ZipFile
 import calendari_explicatiu
 import integracio_models_explicatius as integration
 import models_components_energia_gas as candidate_models
+import diagnostic_components_batch as mas09_producer
 
 from integracio_models_explicatius import (
     comprovar_preparacio_experiment_models_explicatius,
@@ -15,10 +18,29 @@ from integracio_models_explicatius import (
 )
 from backtesting_components_explicatius import executar_backtesting_components_energia_gas
 from models_components_energia_gas import (
+    carregar_components_mas09_zip,
     construir_predictor_rolling_origin_components,
     preparar_mostra_components_asof,
     vincular_components_amb_consums_fisics,
 )
+
+
+def test_mas09_pipe_contract_and_unit_adapter_preserve_source():
+    raw = pd.DataFrame([
+        {"components_obligatoris_contracte": "energia_p1 | iva | impost_electric",
+         "unitat": "EUR", "unitat_preu": "kWh", "unitat_quantitat": "kWh",
+         "preu_unitari": 0.24, "quantitat": 10.0, "divisor_temporal": pd.NA,
+         "unitat_divisor": pd.NA},
+        {"components_obligatoris_contracte": "terme_fix",
+         "unitat": "EUR", "unitat_preu": "mystery", "unitat_quantitat": "mystery",
+         "preu_unitari": 1.0, "quantitat": 1.0},
+    ])
+    names = integration._name_set(raw.iloc[0]["components_obligatoris_contracte"])
+    adapted = integration.adaptar_unitats_mas09_per_model(raw)
+    assert names == ("energia_p1", "iva", "impost_electric")
+    assert adapted.loc[0, "unitat_preu"] == "EUR/kwh"
+    assert adapted.loc[1, "unitat_preu"] == "mystery"
+    assert raw.loc[0, "unitat_preu"] == "kWh"
 
 
 def _invoice(hash_pdf, issue, available=None, *, end=None, amount=20.0, consumption=10.0):
@@ -611,6 +633,20 @@ def test_positive_candidate_runs_through_screen_backtest_and_pairs_later_actual(
     physical, components, _required, company, stored_regime = _full_candidate_fixture(
         service, regime, cadence_months=cadence_months,
     )
+    documents = components.drop_duplicates("document_id").copy()
+    if regime == "Tempo Happy":
+        documents["plantilla_id"] = "plantilla-endesa-tempo-happy"
+    elif regime == "PVPC":
+        documents["plantilla_id"] = "plantilla-energia-xxi-pvpc"
+    else:
+        documents["plantilla_id"] = "plantilla-naturgy-gas"
+    produced_mas09, _ = mas09_producer._build_mas09_mas10(
+        pd.DataFrame(), documents, components,
+    )
+    archive = BytesIO()
+    with ZipFile(archive, "w") as zipped:
+        zipped.writestr("MAS-09_synthetic.csv", produced_mas09.to_csv(index=False))
+    components = carregar_components_mas09_zip(archive.getvalue())
     component_amounts = pd.to_numeric(components["import_calculat_eur"], errors="coerce")
     components_for_total = components.assign(_amount=component_amounts)
     document_totals = components_for_total.groupby("document_id", sort=False)["_amount"].sum()

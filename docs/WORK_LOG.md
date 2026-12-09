@@ -465,3 +465,11 @@ Una sola finestra per horitzó és massa petita per interpretar-la com a taxa ro
 - Afegits `AGENTS.md` i `docs/HANDOFF.md` amb llindars de disc, protecció de dades, Git explícit, escriptura segura, límits entre blocs i continuïtat entre sessions.
 - Afegida a `CODEX_WORKFLOW.md` una secció portable de seguretat, separada de les instruccions específiques de Finances. `PROJECT_STATUS.md` referencia els quatre checkpoints locals i el handoff.
 - No s'han modificat codi ni proves ni s'han executat suites. Revisió documental i whitespace; `git diff --check` pendent al tancament d'aquesta tasca.
+
+## 2026-12-09 — FIN-B06-T06/T07/T08: integració sintètica MAS-09
+
+- **Causes demostrades:** delimitador `|` de camps de contracte no entès per `_name_set`; unitats MAS-09 amb moneda i denominador separats no adaptades al format de model; i règim Tempo/PVPC no identificable quan el document sintètic no portava `plantilla_id`, clau usada pel productor MAS-09. L'última era defecte de la fixture/contracte de dades i no absència demostrada al productor real.
+- **Canvis:** parser de llista segur amb `|`; adaptador conservador de `unitat`+`unitat_preu` i quantitat coherent; ús d'aquest adaptador al selector/estimador; EXP-22 informa camps as-of de disponibilitat, enllaç, components contractuals i causa de bloqueig. Es preserven valors d'origen i unitats no reconegudes.
+- **Cobertura integral:** regressions Tempo Happy, PVPC i Gas bimestral generen la sortida amb `_build_mas09_mas10`, l'exporten CSV en ZIP, la rellegeixen amb el carregador de diagnòstic i executen backtesting fins a resultat explicatiu pur i comparació aparellada. S'afegeix prova de contracte separat per `|`, adaptació d'unitats i no-mutació.
+- **Validació de Codex:** 29 proves focals (integració + backtesting) superades; suite analítica explícita de 18 mòduls: **325 passed, 2 warnings en 166,75 s**. Avisos coneguts AnyIO/pytest i PyMuPDF. `PermissionError` post-test en netejar directori temporal, amb pytest exit 0. No s'han consultat dades/PDFs/serveis reals ni s'ha executat Streamlit/backtesting real.
+- No s'han seleccionat models ni relaxat aptitud física, as-of, tall o reserva. Els paquets de gas es modelen per servei/companyia econòmica, no com a tarifa comercial. Checkpoint d'aquesta tasca pendent de revisió staged i commit autoritzat pel prompt.
