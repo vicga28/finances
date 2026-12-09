@@ -1,0 +1,1 @@
+"""Regles pures del prototip."""
