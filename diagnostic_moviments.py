@@ -69,6 +69,14 @@ if "diagnostic_moviments_resultat" not in st.session_state:
     st.stop()
 
 diagnostic = st.session_state["diagnostic_moviments_resultat"]
+originals_export = st.session_state.get("diagnostic_moviments_originals")
+if isinstance(originals_export, pd.DataFrame):
+    st.download_button(
+        "Descarregar moviments originals per al diagnòstic local",
+        originals_export.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
+        "moviments_data.csv", "text/csv",
+        help="Export local de només lectura; no modifica DATA. Les observacions no es mostren en aquesta pantalla.",
+    )
 if st.session_state.get("diagnostic_moviments_esquema_version") != VERSIO_ESQUEMA_DIAGNOSTIC:
     originals_en_cache = st.session_state.get("diagnostic_moviments_originals")
     if not isinstance(originals_en_cache, pd.DataFrame):
