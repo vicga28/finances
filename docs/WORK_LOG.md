@@ -452,3 +452,16 @@ Una sola finestra per horitzó és massa petita per interpretar-la com a taxa ro
 - **Proves de Codex:** 1 regressió dtype; 44 focals d'integració/predictors físics/backtesting; suite analítica explícita de 18 mòduls: **324 passed, 2 warnings** (AnyIO/pytest i PyMuPDF). No inclou `app_next` ni dades reals. Es van observar `PermissionError` només en la neteja de directoris temporals després de pytest amb codi de sortida 0; no s'han netejat aquests temporals.
 - S'han guardat 60 fitxers modificats/no rastrejats i els artefactes de recuperació a `finances-codex-recovery\FIN-COORD-REC-02-20261209`; és una còpia al mateix disc físic. Cap PDF, dada financera o secret no s'hi ha inclòs.
 - No s'han executat Streamlit real/backtesting real ni s'han consultat fonts externes. No s'ha fet stage, commit, push ni cap altra operació Git d'escriptura. Estat, incerteses i instrucció de continuïtat: `docs/RECOVERY_LOG.md`.
+
+## 2026-12-09 — FIN-COORD-REC-03: checkpoints locals de seguretat
+
+- **Commits creats a `feature/forecasting`:** `b6d682c` — `Checkpoint Block 06 forecasting and recovered integration` (26 fitxers); `c2a62b4` — `Checkpoint Block 07 app modernization` (30 fitxers); `ccf55d0` — `Checkpoint shared forecasting documentation` (4 documents); `499a419` — `Checkpoint local transaction diagnostics export` (1 fitxer). No s'ha fet push.
+- `integracio_models_explicatius.py` queda rastrejat al primer checkpoint. Els blocs continuen en desenvolupament i les limitacions de recuperació/paritat continuen vigents.
+- Abans dels commits, staged diffs i escaneig de privacitat han estat revisats; `git diff --cached --check` ha passat. L'escaneig no ha trobat patrons de credencials als fitxers staged. `.streamlit/secrets.toml`, backups, caches i dades no s'han inclòs.
+- La suite analítica no s'ha repetit; es mantenen els resultats previs de 324 proves i 2 warnings i 44 focals. Estat de continuïtat: `docs/HANDOFF.md`.
+
+## 2026-12-09 — FIN-COORD-REC-04: protocol permanent i handoff
+
+- Afegits `AGENTS.md` i `docs/HANDOFF.md` amb llindars de disc, protecció de dades, Git explícit, escriptura segura, límits entre blocs i continuïtat entre sessions.
+- Afegida a `CODEX_WORKFLOW.md` una secció portable de seguretat, separada de les instruccions específiques de Finances. `PROJECT_STATUS.md` referencia els quatre checkpoints locals i el handoff.
+- No s'han modificat codi ni proves ni s'han executat suites. Revisió documental i whitespace; `git diff --check` pendent al tancament d'aquesta tasca.

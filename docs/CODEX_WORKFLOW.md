@@ -62,3 +62,7 @@ Aquest protocol documenta com continuar el projecte. **Les instruccions explíci
 2. Actualitzar la documentació corresponent només quan la tasca estigui completada, el resultat estigui verificat i l'actualització documental formi part de l'abast autoritzat. La recomanació general de mantenir la documentació al dia no autoritza Codex a modificar-la automàticament durant una auditoria, revisió o proposta.
 3. No eliminar, amagar ni sobrescriure canvis locals previs de l'usuari.
 4. Aturar-se després del lliurament si el propietari ha demanat revisar abans de continuar.
+
+## Protocol portable de seguretat i continuïtat
+
+Aquest nucli és reutilitzable en altres repositoris: comprovar estat i espai abans d'escriure; preservar canvis previs; limitar cada tasca als fitxers autoritzats; evitar secrets i dades personals; escriure fitxers crítics amb còpia verificable i substitució segura; executar només validacions autoritzades; revisar el diff i staged abans de commit; mantenir un handoff amb estat, limitacions i següent pas. Ajustar llindars, entorns, documents i efectes externs a les instruccions de cada projecte. No accedir ni modificar altres repositoris per reutilitzar aquest protocol sense autorització.

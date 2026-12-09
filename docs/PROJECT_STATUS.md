@@ -160,3 +160,7 @@ Codex ha executat la suite analítica explícita de 18 mòduls: **316 passed, 2 
 ## Recuperació de FIN-B06-T08 (2026-12-09)
 
 `integracio_models_explicatius.py` s'ha restaurat des del blob Git no referenciat `53a5ef54b5ec9047370822bb5e2351b805d3a816` i s'hi ha reincorporat la correcció històrica de dtypes recuperada de la sessió Codex. La suite analítica explícita de 18 mòduls ha passat: **324 passed, 2 warnings**. La recuperació no reaplica els pedaços de contracte econòmic de la tasca interrompuda; el provider recuperat pot no emplenar tots els camps EXP-22 afegits durant aquella tasca. No s'ha executat backtesting real ni accedit a dades externes. Detalls i còpies: `docs/RECOVERY_LOG.md` i el manifest fora del checkout.
+
+## Checkpoints i continuïtat (2026-12-09)
+
+S'han creat quatre checkpoints locals a `feature/forecasting`: `b6d682c` (Bloc 6 i recuperació), `c2a62b4` (Bloc 7), `ccf55d0` (documentació compartida) i `499a419` (export local del diagnòstic de moviments). No s'han enviat al remot. `AGENTS.md` i `docs/HANDOFF.md` defineixen les instruccions per reprendre el projecte. Els checkpoints protegeixen el treball; no tanquen blocs ni equivalen a aprovació funcional.
