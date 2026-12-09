@@ -124,6 +124,19 @@ def test_abonament_signat_negatiu_regularitzacio_conserva_signe_original():
     assert by_ref.loc[2, "causa_ajust_documental"] == "regularitzacio"
 
 
+def test_import_documental_negatiu_extret_es_conserva_i_es_concilia_amb_sentit_economic():
+    result = _run(
+        [_event(-29.63, classification="regularitzacio", cause="regularitzacio")],
+        [_movement(29.63, kind="Income", category="Altres")],
+    )
+    pairs = result["candidats_individuals"]
+    assert len(pairs) == 1
+    assert Decimal(str(pairs.iloc[0]["import_total_original"])) == Decimal("-29.63")
+    assert Decimal(str(pairs.iloc[0]["import_signat_documental"])) == Decimal("-29.63")
+    assert pairs.iloc[0]["import_moviment_original"] == 29.63
+    assert Decimal(str(pairs.iloc[0]["import_amb_signe_economic"])) == Decimal("-29.63")
+
+
 def test_import_original_negatiu_a_sheets_es_excepcio_no_candidat_ordinari():
     result = _run([_event(50)], [_movement(-50)])
     assert result["candidats_individuals"].empty

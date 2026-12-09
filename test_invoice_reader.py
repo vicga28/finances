@@ -18,6 +18,7 @@ from invoice_reader import (
     diagnosticar_procedencia_imports_naturgy,
     process_invoice_files,
 )
+from models_explicatius import exportar_factures_json_estructurat
 from normalitzacio import (
     construir_taules_normalitzades, construir_historic_mensual_df,
     construir_estacionalitat_df, construir_solidesa_estacional_df,
@@ -278,6 +279,12 @@ estat = factures_df.groupby(["companyia", "estat_extraccio"], dropna=False).size
 st.caption("Recompte d'extracció agregat per companyia, entre serveis.")
 st.dataframe(estat, hide_index=True, use_container_width=True)
 descarrega("factures_extretes", factures_df)
+st.download_button(
+    "Descarregar factures estructurades (JSON)",
+    exportar_factures_json_estructurat(factures_df),
+    "factures_extretes.json", "application/json",
+    help="Conserva lectures i components niats per al diagnòstic local; exclou camps de text íntegre del PDF.",
+)
 
 st.subheader("Diagnòstic de la base documental d'esdeveniments")
 diagnostic_esdeveniments = diagnosticar_esdeveniments_factura_df(factures_df)

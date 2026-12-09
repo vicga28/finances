@@ -354,11 +354,22 @@ def amount_after_label(
         return None
 
     section = text[match.end():match.end() + max_chars]
+    signe = r"[+\-\u2212\u2012\u2013\u2014\ufe63\uff0b\uff0d]"
+    import_europeu = r"(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}"
     money = re.search(
-        r"(?<!\d)(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\s*€",
+        rf"(?<![\d.,])({signe}\s*)?({import_europeu})\s*€",
         section,
     )
-    return parse_european_decimal(money.group(1)) if money else None
+    if not money:
+        return None
+
+    prefix_signe = (money.group(1) or "").strip()
+    if prefix_signe:
+        prefix_signe = prefix_signe.translate(str.maketrans({
+            "−": "-", "‒": "-", "–": "-", "—": "-", "﹣": "-", "－": "-", "＋": "+",
+        }))
+    token = f"{prefix_signe}{money.group(2)}"
+    return parse_european_decimal(token)
 
 
 def parse_invoice_number(text: str) -> str | None:

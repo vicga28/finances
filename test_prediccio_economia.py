@@ -1112,6 +1112,68 @@ def test_naturgy_import_origin_tracks_labels_and_preserves_extracted_amounts(mon
     )
 
 
+def test_amount_after_label_preserves_ascii_unicode_and_spaced_signs():
+    from invoice_reader import amount_after_label
+
+    cases = [
+        ("IMPORTE TOTAL -29,63 €", -29.63),
+        ("IMPORTE TOTAL 29,63 €", 29.63),
+        ("IMPORTE TOTAL -56,69 €", -56.69),
+        ("IMPORTE TOTAL -1.234,56 €", -1234.56),
+        ("IMPORTE TOTAL − 1.234,56 €", -1234.56),
+        ("IMPORTE TOTAL + 29,63 €", 29.63),
+        ("IMPORTE TOTAL 29,63", None),
+    ]
+    for text, expected in cases:
+        assert amount_after_label(text, r"IMPORTE\s+TOTAL") == expected
+
+
+def test_four_endesa_and_naturgy_amount_after_label_callers_keep_negative_sign():
+    from invoice_reader import parse_endesa, parse_naturgy
+
+    metadata_endesa = {"companyia": "Endesa", "servei": "Electricitat", "fitxer_id": "E-sign"}
+    direct_endesa = parse_endesa(
+        "Nº factura FE123 IMPORTE FACTURA: -29,63 €", metadata_endesa,
+    )
+    fallback_endesa = parse_endesa(
+        "Nº factura FE124 TOTAL IMPORTE FACTURA − 1.234,56 €", metadata_endesa,
+    )
+    naturgy_prefix = "Fecha de emisión: 10/02/2023 Gas: 01/01/2023 al 31/01/2023 "
+    direct_naturgy = parse_naturgy(
+        "Nº factura FE123 " + naturgy_prefix + "Total a pagar -56,69 €",
+        {"companyia": "Naturgy", "servei": "Gas", "fitxer_id": "N-sign-direct"},
+    )
+    fallback_naturgy = parse_naturgy(
+        "Nº factura FE124 " + naturgy_prefix + "IMPORTE TOTAL − 1.234,56 €",
+        {"companyia": "Naturgy", "servei": "Gas", "fitxer_id": "N-sign-fallback"},
+    )
+
+    assert direct_endesa["import_total"] == -29.63
+    assert fallback_endesa["import_total"] == -1234.56
+    assert direct_naturgy["import_total"] == -56.69
+    assert direct_naturgy["origen_import_total"] == "Total a pagar"
+    assert fallback_naturgy["import_total"] == -1234.56
+    assert fallback_naturgy["origen_import_total"] == "IMPORTE TOTAL"
+
+
+def test_negative_parser_sign_flows_through_normalization_and_ae_classification():
+    from invoice_reader import build_ae_economic_dataframe, parse_naturgy
+    from normalitzacio import construir_esdeveniments_factura_df
+
+    parsed = parse_naturgy(
+        "Nº factura: AE123 Fecha de emisión: 10/02/2023 "
+        "Gas: del 01/01/2023 al 31/01/2023 Total a pagar -29,63 €",
+        {"companyia": "Naturgy", "servei": "Gas", "fitxer_id": "N-AE-sign"},
+    )
+    events = construir_esdeveniments_factura_df(pd.DataFrame([parsed]))
+    ae = build_ae_economic_dataframe(pd.DataFrame([parsed])).iloc[0]
+
+    assert parsed["import_total"] == -29.63
+    assert events.iloc[0]["import_total"] == -29.63
+    assert ae["import_total"] == -29.63
+    assert ae["tipus_moviment_economic"] == "abonament"
+
+
 def _factura_diagnostic(fitxer_id, import_total, **camps):
     factura = {
         "fitxer_id": fitxer_id,
