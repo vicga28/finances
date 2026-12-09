@@ -1,6 +1,33 @@
 # Estat del projecte
 
-**Actualitzat:** 2026-12-05
+## Continuïtat especialitzada (2026-12-08)
+
+El treball actiu es divideix en dues línies independents al mateix repositori: **bloc 6**, infraestructura analítica i models explicatius/predictius (`BLOCK_06_STATUS.md`), i **bloc 7**, arquitectura, migració i interfície (`BLOCK_07_STATUS.md`). Abans de reprendre una línia, llegiu el seu document d'estat; després de cada tasca completada, actualitzeu-lo. Les sessions no comparteixen automàticament `session_state` i no han de modificar en paral·lel fitxers compartits. Els documents específics són la guia de continuïtat d'aquests blocs; el registre històric d'aquest fitxer es conserva.
+
+**Bloc 6:** el candidat d'aigua continua experimental i el baseline és operatiu. EXP-22/23 s'han integrat com a passada local explícita, amb contextos as-of i proves sintètiques; Codex no ha consultat dades reals ni executat Streamlit/backtesting real, i no s'ha seleccionat cap model. El provider encara no pot estimar un import explicatiu complet sense bases fiscals i assignació futura inequívoca. Vegeu `docs/BLOCK_06_STATUS.md` per les fonts locals, escenaris temporals, limitacions i validació propietari pendent.
+
+**Bloc 7:** la segona iteració de paritat amb `visavis_v8.py` encara no s'ha executat. La valoració favorable de l'estructura, colors i majoria de gràfics conviu amb mancances funcionals, numèriques i visuals documentades a `BLOCK_07_STATUS.md`; la migració definitiva no està aprovada.
+
+## Blocs 6 i 7 — estat de treball (2026-12-05, actualització)
+
+Els blocs 6 (models explicatius) i 7 (migració de l'aplicació) continuen com a desenvolupament tècnic reversible i **no es declaren completats**. `app_next` manté modes sintètic/local i no és validació amb dades personals ni aprovació de producció. La fase actual implementa la primera passada recognoscible de les pestanyes originals i queda pendent de revisió del propietari.
+
+- **6.1 — parcial:** auditoria estàtica dels parsers, esquemes normalitzats i funcions econòmiques/temporals; la cobertura poblada no s'ha verificat amb factures reals.
+- **6.2 — implementada i verificada sintèticament:** `models_explicatius.py` afegeix aptitud física, econòmica i temporal, diagnòstic de cobertura i reconstrucció conservadora de components. La base explicativa reutilitza `construir_consums_df()` quan disposa del contracte físic normalitzat; no modifica els models ni els parsers consolidats.
+- **6.3 — parcial:** reconstruccions parcials de components d'electricitat i d'aigua; el gas no disposa d'esquema econòmic estructurat. Cap total parcial es presenta com a total reconstruït.
+- **6.4 — candidat provisional:** estimador empíric de cost efectiu per unitat si s'aporten consum previst i factures històriques amb disponibilitat acreditada; no és tarifa contractual ni model seleccionat. Contracte de condicions WiFi preparat sense dates inventades.
+- **6.5 — infraestructura inicial:** conversió d'estimacions a mes de càrrec previst sense distribuir factures ni confirmar pagaments.
+- **6.6 — primer candidat connectat sintèticament:** rolling-origin d'aigua per components connectat al callback de `backtesting_explicatiu.py`; cada origen torna a filtrar/normalitzar factures i recalcula correspondències només amb els documents i moviments visibles al tall. Només es puntuen totals complets. La validació real i snapshots contemporanis continuen absents.
+- **6.6 — correcció focal del calendari (2026-12-05):** l'inici futur es calcula des de la fase mensual inferida, sense desplaçar-la a `data_origen + 1 dia`. Un període que ja ha començat es conserva si encara és en curs; els períodes acabats s'avancen segons la cadència inferida. Factures emeses sense registre observat s'etiqueten com a possibles pendents, mai com a impagaments confirmats. Verificat sintèticament; no s'han repetit diagnòstics amb dades reals.
+- **6.7 — diagnòstic compacte:** taules amb identificadors estables EXP-01–EXP-15, configuració completa de backtest i export Markdown local. El rang d'orígens és juliol de 2023–febrer de 2026 (32 mesos), seleccionat complet per defecte; es mantenen selectors per retard 0/1 i horitzó. Els imports documentals futurs es mostren com estimacions, sense error contra factures futures quan no hi ha una correspondència documental/outcome fiable.
+- **Resultats reals de referència aportats pel propietari:** 112 documents (27 Aigua, 54 Electricitat, 31 Gas), disponibilitat acreditada 0/112 i aproximada per emissió 99/112; reconstrucció completa d'aigua 23/27 i parcial 4/27; electricitat/gas sense components suficients. No s'han recalculat aquests diagnòstics després de la correcció sintètica del calendari.
+- **7.1–7.3 — auditoria i proposta documentades:** `visavis_v8.py` té lectures i una actualització de fulls durant l'execució; no s'ha executat ni modificat.
+- **7.4 — prototip separat ampliat:** `app_next/` obre Demo sintètica o CSV local injectable; la font, fingerprint, esquema i període observat es mostren. Sense fallback al demo quan falta el CSV local; no és substitut aprovat.
+- **7.5–7.7 — primera passada de migració implementada:** les cinc pestanyes originals ara tenen estructura i funcionalitats recognoscibles a `app_next`; la matriu granular separa paritat funcional, numèrica i visual. Persistència de límits, observacions lliures, zero-fill i estil exacte continuen pendents.
+
+Validació Codex: proves focals i una suite transversal explícita registrades al WORK_LOG; AppTest només amb dades sintètiques. No s'han consultat Sheets/Drive, secrets ni dades reals, ni executat l'aplicació original.
+
+**Actualitzat:** 2026-12-08
 **Branca de referència:** `feature/forecasting`
 **HEAD de referència:** `ee50ff3` — `Document payment forecasting and validation results` (branca sincronitzada amb origin abans dels canvis locals de fase 5.3)
 
@@ -86,7 +113,7 @@ Google Sheets (DATA)
 
 ## Full de ruta prioritzat
 
-Les fases 1, 1.5, 2, 3, 4.1, 5.1, 5.2 i 5.3 estan completes funcionalment segons l'abast validat. La següent és la **fase 6.1: auditoria focalitzada de la informació disponible sobre consums, components econòmics, tarifes, contractes i calendaris de facturació**, orientada a construir models predictius explicatius. La integració a `visavis_v8.py` continua sent posterior.
+Les fases 1, 1.5, 2, 3, 4.1, 5.1, 5.2 i 5.3 estan completes funcionalment segons l'abast validat. La fase 6.1 d'auditoria focalitzada s'ha fet estàticament. Els blocs 6 i 7 continuen com a desenvolupament reversible de capes explicatives i de `app_next`, que és una alternativa offline; la primera passada de migració fidel de les cinc pestanyes originals està implementada i resta pendent de revisió funcional/visual del propietari. La integració a `visavis_v8.py` no forma part d'aquest canvi.
 
 L'objectiu prioritari és anticipar els imports que sortiran efectivament del compte bancari cada mes. L'atribució de costos als períodes de consum i les prediccions de consums existents continuen com a perspectives complementàries; no s'han de confondre amb càrrecs o pagaments confirmats. La conciliació factura-moviment és complementària i no condiciona necessàriament l'ús dels moviments en els models predictius.
 
@@ -100,4 +127,36 @@ Les pantalles `test_*.py` continuen sent eines de QA, no la interfície final. L
 
 ## Proper pas recomanat
 
-Iniciar la fase 6.1 amb una auditoria acotada de les fonts i variables explicatives disponibles. Mantenir els quatre parells de models actuals com a baseline comparatiu; no ajustar-los retroactivament a la mostra reservada ni atribuir els errors elèctrics a tarifes o consum sense evidència.
+Revisió funcional i visual del prototip `app_next` amb dades sintètiques o un export local triat explícitament pel propietari. La matriu `docs/APP_MIGRATION_PLAN.md` identifica individualment els elements migrats, els estats de paritat funcional/numèrica/visual i els pendents. Les diferències principals són el tractament dels períodes absents (NA, sense zero-fill), persistència externa dels límits, observacions lliures i estil exacte dels gràfics.
+
+Els blocs 6 i 7 continuen sent desenvolupament tècnic reversible. El candidat explicatiu d'aigua i el backtest no s'han validat amb dades reals ni estan aprovats per a producció. Les apps Streamlit independents no comparteixen `session_state`; una validació amb exports reals requereix càrrega local explícita de cada font. No atribuir errors a tarifes/consum ni correspondències de caixa sense evidència.
+
+## Bloc 6 — primera iteració econòmica d'electricitat i gas (2026-12-05)
+
+El candidat d'aigua es manté experimental. La referència operativa continua sent la periodicitat bimestral amb mediana dels últims sis pagaments. El període setembre–novembre pot estimar el consum de setembre amb l'històric anterior a l'origen; si falta mostra apta, l'import continua absent. Una factura amb data probable de registre passada no es trasllada a un mes futur. Una factura sense data de registre estimable continua sent una incertesa explícita.
+
+S'han afegit `components_economics.py`, extractor lateral conservador, i `diagnostic_components_economics.py`, pantalla local per a PDFs seleccionats manualment. L'extractor separa totals, imports de components, subcomponents, preus unitaris, quantitats i factors de conversió; conserva valors, etiquetes i pàgina i evita sumar total/agregat amb subcomponents. Les etiquetes i plantilles no s'han validat encara contra factures reals. No hi ha candidat complet seleccionat per electricitat o gas.
+
+EXP-12 prioritza la cobertura absent del primer lead, els casos aparellats i els orígens recents; EXP-14 prioritza els primers períodes dels orígens recents i ofereix exportació completa; EXP-16 resumeix disponibilitat per servei, lead, cadència i motiu. EXP-15 conserva recomptes configurats, potencials, elegibles, disponibles i aparellats. Els outcomes només descriuen retrospectivament cobertura i error; no determinen aptitud d'entrenament.
+
+## Bloc 6 — Calendari documentals i auditoria de components (2026-12-05)
+
+La correcció del calendari evita saltar una cadència completa quan la fase inferida cau dins l'últim dia inclusiu conegut: el període nou comença l'endemà, sense solapament. La inferència usa una mostra documental temporalment elegible separada de la mostra físicament apta per entrenar consum; els duplicats exclosos, les regularitzacions i els documents futurs continuen fora d'aquesta mostra. El diagnòstic de backtesting torna a tenir per defecte els 12 leads, el retard continua seleccionable i es conserven els 32 orígens de desenvolupament.
+
+La regressió sintètica reprodueix una factura bimestral que acaba a l'origen de fase i confirma la predicció al lead 1. No s'han recalculat mètriques reals: els valors de novembre de 2025 i les mètriques compartides pel propietari continuen sent evidència reportada pel propietari.
+
+EXP-06 separa la cobertura de `data_carrec_prevista` de la presència de `data_carrec` extreta, sense qualificar aquesta última com a pagament real. EXP-12 mostra errors i valors real/baseline/candidat en la mateixa taula. EXP-15 declara separadament orígens configurats, elegibles temporalment, disponibles i aparellats.
+
+L'auditoria estàtica dels parsers d'Endesa i Naturgy confirma que s'extreuen imports totals, consums i estructures de lectures; no hi ha una descomposició monetària completa dels components d'energia, potència, impostos, peatges i altres conceptes. Es proposa un parser additiu lateral amb camps monetaris, procedència, unitat/base i evidència de text localitzada, provat amb fixtures sintètiques i després amb una mostra real revisada pel propietari. No s'han modificat els parsers consolidats ni s'ha llegit cap PDF real.
+
+## Bloc 6 — activació sintètica i validació del flux T06/T07/T08 (2026-12-09)
+
+S'han corregit dos punts d'integració as-of: la mostra física conserva `duplicat_exclos` i `consum_valid`, i l'enriquiment documental unívoc porta fins al provider `data_carrec` i la procedència. Les fixtures positives completes de Tempo Happy, PVPC i Gas bimestral passen per la integració rolling-origin, inclouen components/bases fiscals i un outcome posterior aparellat, sense fallback ni mutació de les fonts. Es mantenen les regles de no-fuita, no parcials mensuals i no confirmació de pagaments.
+
+El propietari comunica que la primera experimentació real de quatre escenaris va obtenir zero prediccions explicatives pures avaluades i que totes les prediccions del candidat efectivament avaluades eren fallback del baseline. Aquesta és evidència externa comunicada, no verificada per Codex; no permet afirmar millora, pitjor rendiment ni selecció de model. L'enllaç físic reportat és 38/54 per Electricitat i 7/30 per Gas, i la disponibilitat acreditada 0/112; les dades reals s'han de tornar a revisar a EXP-22/23 després de la correcció. El baseline de pagaments continua sent la referència operativa i el candidat d'aigua resta experimental/congelat.
+
+Codex ha executat la suite analítica explícita de 18 mòduls: **316 passed, 2 warnings** (AnyIO/pytest i PyMuPDF), incloent-hi les regressions noves. No s'ha executat Streamlit, backtesting real ni cap lectura de PDFs, DATA, Drive, Sheets o secrets. Les aplicacions Streamlit separades necessiten tenir les fonts locals disponibles a la mateixa sessió; es pot reutilitzar els fitxers ja exportats i executar conjuntament `acreditada/emissió aproximada × R0/R1` sense repetir ingesta ni aportar PDFs nous.
+
+## Recuperació de FIN-B06-T08 (2026-12-09)
+
+`integracio_models_explicatius.py` s'ha restaurat des del blob Git no referenciat `53a5ef54b5ec9047370822bb5e2351b805d3a816` i s'hi ha reincorporat la correcció històrica de dtypes recuperada de la sessió Codex. La suite analítica explícita de 18 mòduls ha passat: **324 passed, 2 warnings**. La recuperació no reaplica els pedaços de contracte econòmic de la tasca interrompuda; el provider recuperat pot no emplenar tots els camps EXP-22 afegits durant aquella tasca. No s'ha executat backtesting real ni accedit a dades externes. Detalls i còpies: `docs/RECOVERY_LOG.md` i el manifest fora del checkout.

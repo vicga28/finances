@@ -38,6 +38,24 @@ Aquest protocol documenta com continuar el projecte. **Les instruccions explíci
 5. Revisar els diffs afectats i executar `git diff --check` quan l'abast ho permeti; agrupar comprovacions relacionades sense ometre'n cap.
 6. No iniciar Streamlit ni accedir a serveis externs sense haver revisat possibles efectes secundaris i tenir autorització de la tasca.
 
+### Identificació de taules de diagnòstic
+
+1. Cada taula nova de diagnòstic mostra un identificador estable i un títol visible immediatament abans de la taula.
+2. A `diagnostic_models_explicatius.py` es reserva la sèrie EXP-01–EXP-15 per als significats registrats a `TECHNICAL_DECISIONS.md`; no es reassigna un identificador a un contingut diferent.
+3. Les taules encara no implementades o sense dades s'identifiquen explícitament com a pendents, absents o buides, no amb resultats substitutius.
+4. Les columnes declaren unitats i la configuració de backtest inclou data de referència, orígens, horitzons, retard, política documental i final de desenvolupament.
+5. Els informes descarregables reutilitzen resultats ja calculats, indiquen recompte/truncament i ometen per defecte text lliure, PDF íntegre i identificadors personals innecessaris.
+
+## Coordinació dels blocs 6 i 7
+
+1. Identifica cada tasca amb un identificador únic i seqüencial: `FIN-B06-Txx` per a infraestructura analítica i predicció, `FIN-B07-Txx` per a arquitectura/migració/interfície, i `FIN-COORD-Txx` per a coordinació compartida. L'informe final comença amb l'identificador de la tasca.
+2. Abans de començar una tasca d'un bloc, llegeix `BLOCK_06_STATUS.md` o `BLOCK_07_STATUS.md`, respectivament, a més de les instruccions generals pertinents. Actualitza el document d'estat específic després de completar la tasca, si l'abast autoritza documentació.
+3. Mantén separats els resultats de proves analítiques, proves d'`app_next` (inclòs AppTest) i suites transversals. Informa sempre dels fitxers/suites que formen cada recompte; no comparis totals de composició diferent.
+4. Les taules de diagnòstic mantenen identificadors estables i exportacions compactes que reusen resultats calculats. No reassignis IDs ni regeneris backtests en canviar filtres de presentació.
+5. No iniciïs tasques de l'altre bloc si falta context o autorització específica: registra el bloqueig i demana que la sessió especialitzada n'assumeixi la tasca. Els dos blocs comparteixen repositori, no necessàriament `session_state`.
+6. Dues sessions no poden modificar simultàniament fitxers compartits. Abans de tocar un fitxer compartit, comprova l'estat i coordina explícitament qui n'és responsable. Les actualitzacions de `PROJECT_STATUS.md`, `WORK_LOG.md`, `TECHNICAL_DECISIONS.md` i aquest protocol també requereixen coordinació explícita.
+7. Preserva els canvis locals acumulats: no els descartis, sobrescriguis ni incorporis al teu abast per inferència. Les restriccions de fitxers, Git, secrets i serveis externs continuen vigents per a cada tasca.
+
 ## En acabar
 
 1. Informar dels fitxers modificats, canvis, proves i resultats, limitacions i riscos.
