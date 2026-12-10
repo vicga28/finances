@@ -164,3 +164,7 @@ Codex ha executat la suite analítica explícita de 18 mòduls: **316 passed, 2 
 ## Checkpoints i continuïtat (2026-12-09)
 
 S'han creat quatre checkpoints locals a `feature/forecasting`: `b6d682c` (Bloc 6 i recuperació), `c2a62b4` (Bloc 7), `ccf55d0` (documentació compartida) i `499a419` (export local del diagnòstic de moviments). No s'han enviat al remot. `AGENTS.md` i `docs/HANDOFF.md` defineixen les instruccions per reprendre el projecte. Els checkpoints protegeixen el treball; no tanquen blocs ni equivalen a aprovació funcional.
+
+## FIN-B06-T15 — completada dins l'abast acordat (2026-12-10)
+
+T15/T15.6 queda tancada amb benchmarks sintètics current/legacy H1/H3/H6/H12, perfilat i validació manual de 17 proves (propietari: 7 proves d'execució/checkpoint i 10 de components; 1 warning AnyIO). Vegeu `BLOCK_06_STATUS.md`, `TECHNICAL_DECISIONS.md` i `WORK_LOG.md`. El rendiment real complet continua sense acreditar; cancel·lació és cooperativa entre orígens, Streamlit continua síncron sense cancel·lació interactiva, no hi ha paral·lelització i la comparació entre ordinadors és opcional pendent. Següent actuació: regeneració controlada de MAS-09 amb esquema actual i experimentació real reduïda.

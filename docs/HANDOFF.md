@@ -35,3 +35,11 @@ Prepare a controlled local validation using owner-selected local sources, starti
 - `docs/WORK_LOG.md` — dated implementation and validation history.
 - `docs/CODEX_WORKFLOW.md` — coordination, diagnostics, and validation workflow.
 - `docs/RECOVERY_LOG.md` — module recovery evidence and limitations.
+
+## FIN-B06-T15 — tancament (2026-12-10)
+
+T15 i T15.6 es consideren completades dins l'abast sintètic i d'execució acordat. Benchmarks current/legacy H1/H3/H6/H12: wall/CPU/RSS respectivament current 7.97/1.92/224.15, 16.24/9.06/224.20, 25.38/16.86/224.57, 31.71/20.41/224.59; legacy 14.55/9.80/223.43, 17.84/12.50/223.22, 22.90/14.50/223.94, 33.34/22.20/224.57. Current H3 amb tres orígens: 39.69 s (11.23/11.08/11.42 s per origen). La clau de caché manté horitzó perquè els resultats projectats en depenen. No s'ha justificat optimització addicional ni paral·lelització.
+
+El propietari confirma validació local manual amb Python 3.11.15/pytest 9.2.0: 17 proves passades (7 execution + 10 components), 1 warning conegut d'AnyIO, sense fallades ni errors de teardown. Proves de checkpoint cobreixen integritat/hash, rebuig d'identitat incompatible, cancel·lació entre orígens, represa i exportació ZIP final; no és cancel·lació immediata dins un origen. Limitacions: Streamlit síncron sense cancel·lació interactiva; pressupost entre orígens; paral·lelització absent; rendiment real complet no acreditat; comparació entre ordinadors pendent/opcional.
+
+Següent: regeneració controlada de MAS-09 amb esquema actual i després experimentació real reduïda, amb tall i reserva vigents i checkpoints consentits. No executar encara backtest complet.

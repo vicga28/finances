@@ -419,3 +419,10 @@ Aquest registre inclou només decisions visibles al codi, als tests, als commits
 - Un ZIP incomplet requereix opt-in explícit, i el manifest marca cada escenari com a complet, parcial, no iniciat o fallit. Una fallada no transforma l'escenari en complet. Es conserven resultats bons d'altres escenaris i els resultats checkpointats disponibles.
 - No es paral·lelitza encara: l'acceleració seqüencial sintètica és d'aproximadament 2,49× per a l'escenari de referència, mentre que l'experiment real anterior va mostrar pressió global de RAM. Cal evidència nova de rendiment i memòria abans de comparar 1/2/4 processos.
 - L'equivalència observada respecte de `8685f30` és exacta per a les nou taules de sortida de dues dates sintètiques. Aquest test no valida dades reals, la suficiència documental ni el comportament de la passada completa. Els checkpoints locals poden contenir resultats estructurats i s'han de tractar com a privats; no són còpia de seguretat independent.
+
+## DEC-045 — Tancament de rendiment i checkpoints FIN-B06-T15 (2026-12-10)
+
+- T15/T15.6 es tanquen per benchmark sintètic i control de checkpoints, no per validació predictiva real. Current/legacy H1/3/6/12 van trigar 7.97/16.24/25.38/31.71 s i 14.55/17.84/22.90/33.34 s; current H3 tres orígens 39.69 s.
+- Es conserva horitzó a la clau de caché: calendari, períodes i prediccions en depenen. No s'ha incorporat optimització residual ni paral·lelisme sense benefici segur.
+- El propietari confirma 17 proves locals passades (7 execució/checkpoint i 10 components) i un warning AnyIO. Les proves cobreixen integritat/checksums, rebuig incompatible, cancel·lació cooperativa entre orígens, represa i exportació final.
+- Limitacions vigents: cap cancel·lació interactiva durant Streamlit síncron; pressupost només comprovat entre orígens; rendiment real complet no acreditat; comparació entre ordinadors opcional pendent. Següent pas controlat: regenerar MAS-09 amb esquema actual i després executar experimentació real reduïda.

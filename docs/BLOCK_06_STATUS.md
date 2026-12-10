@@ -303,3 +303,11 @@ No executar `visavis_v8.py`, Streamlit o ingesta sense autorització explícita.
 
 - Codi i regressions protegits pel checkpoint local `e94cbbb` (`Optimize explainable backtest execution`), sense push. Les modificacions preexistents del bloc 7 romanen locals i fora del checkpoint.
 - Proper pas: executar primer una passada local controlada i limitada amb fonts seleccionades explícitament pel propietari, observar el progrés/checkpoints i validar la represa. Considerar la passada completa només després de comprovar durada per origen i disponibilitat real dels components; no seleccionar models ni calibrar incertesa amb els modes reduïts.
+
+## FIN-B06-T15/T15.6 — completades dins l'abast (2026-12-10)
+
+Campanya sintètica supervisada (94 factures, 5.137 moviments, 3.243 components): current H1/H3/H6/H12 7.97/16.24/25.38/31.71 s; legacy 14.55/17.84/22.90/33.34 s. CPU/RSS: current 1.92/224.15, 9.06/224.20, 16.86/224.57, 20.41/224.59; legacy 9.80/223.43, 12.50/223.22, 14.50/223.94, 22.20/224.57. Tres orígens current H3: 39.69 s total, 11.23/11.08/11.42 s per origen. Perfil cProfile afegeix ~3.78× current i ~3.54× legacy. El cost creix amb H perquè períodes/calendaris/prediccions depenen de l'horitzó; es manté a la caché. Sense optimització residual substancial demostrada.
+
+Validació local confirmada pel propietari: 17 passed, 1 warning AnyIO en 112.52 s, amb `test_backtesting_execution.py` (7) i `test_backtesting_components_explicatius.py` (10). Inclou integritat de checkpoints, incompatibilitat de fonts/configuració, cancel·lació cooperativa, represa i exportació després de reprendre. T15 es tanca dins aquest abast, no com a acreditació del backtesting real complet. Limitacions: cancel·lació només entre orígens, Streamlit síncron sense botó de cancel·lació interactiva, sense paral·lelisme, comparació entre ordinadors opcional pendent i rendiment real complet no acreditat.
+
+Següent actuació: regenerar MAS-09 amb l'esquema actual de manera controlada; després fer experimentació real reduïda abans de considerar una execució llarga. Mantenir tall/reserva i no seleccionar models.
