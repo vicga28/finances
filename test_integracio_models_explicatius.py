@@ -593,6 +593,66 @@ def test_positive_full_document_candidate_uses_asof_physical_rates_and_fiscal_ba
         assert "impost_electric" not in forecast["components_requerits"]
 
 
+@pytest.mark.parametrize("service,regime,cadence_months,template,expected_required", [
+    ("Electricitat", "Tempo Happy", 1, "plantilla-endesa-tempo-happy",
+     {"potencia_punta", "potencia_valle", "energia_happy", "energia_resto",
+      "bo_social", "lloguer_comptador", "impost_electric", "iva"}),
+    ("Electricitat", "PVPC", 1, "plantilla-energia-xxi-pvpc",
+     {"terme_potencia", "terme_energia", "cost_energia", "bo_social",
+      "lloguer_comptador", "impost_electric", "iva"}),
+    ("Gas", "no_identificat", 2, "plantilla-naturgy-gas-ordinaria-v1",
+     {"terme_fix", "terme_variable_tram", "impost_hidrocarburs",
+      "lloguer_comptador", "iva"}),
+])
+def test_legacy_mas09_without_contract_columns_recovers_profile_conservatively(
+    service, regime, cadence_months, template, expected_required,
+):
+    _physical, raw_components, _required, _company, _stored_regime = _full_candidate_fixture(
+        service, regime, cadence_months=cadence_months,
+    )
+    documents = raw_components.drop_duplicates("document_id").copy()
+    documents["plantilla_id"] = template
+    produced_mas09, _ = mas09_producer._build_mas09_mas10(
+        pd.DataFrame(), documents, raw_components,
+    )
+    # L'esquema antic real no inclou aquestes columnes exportades avui pel productor.
+    legacy_csv = produced_mas09.drop(columns=[
+        "components_obligatoris_contracte", "components_condicionals_contracte", "estat_valor",
+    ], errors="ignore")
+    archive = BytesIO()
+    with ZipFile(archive, "w") as zipped:
+        zipped.writestr("MAS-09_synthetic.csv", legacy_csv.to_csv(index=False))
+    legacy_components = carregar_components_mas09_zip(archive.getvalue())
+    assert not ({"components_obligatoris_contracte", "components_condicionals_contracte", "estat_valor"}
+                & set(legacy_components.columns))
+
+    origin = pd.Timestamp("2025-12-01")
+    asof = preparar_mostra_components_asof(
+        legacy_components, servei=service, data_origen=origin,
+        politica_disponibilitat="emissio_aproximada",
+    )["mostra"]
+    selected = seleccionar_regim_i_contracte_asof(
+        asof, servei=service, data_origen=origin,
+        politica_disponibilitat="emissio_aproximada",
+    )
+    assert set(selected["components_requerits"]) == expected_required
+    assert selected["estat_contracte"].startswith("components_condicionals_ambigus:")
+    assert selected["contracte_condicionals_pendents"]
+
+    blocked = estimar_import_documental_asof(
+        asof, pd.DataFrame(), servei=service, data_origen=origin,
+        politica_disponibilitat="emissio_aproximada",
+        regim_tarifari=selected["regim_tarifari"],
+        companyia=selected["companyia_asof"],
+        components_requerits=tuple(selected["components_requerits"]),
+        consum_previst=110.0, unitat_consum="kwh", dies_prevists=30,
+        contracte_condicionals_pendents=tuple(selected["contracte_condicionals_pendents"]),
+    )
+    assert blocked["estat_import"] == "no_disponible"
+    assert blocked["import_factura_estimat_eur"] is None
+    assert blocked["motiu_import_no_disponible"] == "components_condicionals_contracte_indeterminats"
+
+
 def test_latest_tariff_regime_is_selected_asof_without_future_leakage_or_historical_ambiguity():
     components = pd.DataFrame([
         {**_component("H1", "2024-01-05", "2024-01-06", regime="Tempo Happy"),

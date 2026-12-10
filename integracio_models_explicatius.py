@@ -201,6 +201,41 @@ def seleccionar_regim_i_contracte_asof(
     company = next(iter(companies)) if len(companies) == 1 else None
     contract_sets = [_name_set(item["rows"].iloc[0].get("components_obligatoris_contracte"))
                      for item in latest]
+    legacy_profile_columns = {
+        "document_id", "companyia", "component", "rol_valor",
+        "estat_extraccio", "valor_numeric", "nivell_agregacio",
+        "grup_agregacio",
+    }
+    legacy_profile_reconstructable = (
+        not latest_rows.empty
+        and legacy_profile_columns.issubset(latest_rows.columns)
+    )
+    # Els ZIP MAS-09 antics no exportaven les columnes de contracte. Recuperem
+    # el perfil només des de la cohort documental as-of i amb el resum de
+    # contractes existent; no inferim requisits a partir d'import o consum.
+    # Si falta l'esquema mínim (per exemple, rol_valor), el contracte queda
+    # desconegut en lloc de passar una taula incompleta al reconstruïdor.
+    if not any(contract_sets) and legacy_profile_reconstructable:
+        legacy = latest_rows.copy(deep=True)
+        if "estat_valor" not in legacy:
+            extracted_zero = (
+                legacy.get("estat_extraccio", pd.Series(index=legacy.index, dtype="object"))
+                .astype("string").eq("extret")
+                & pd.to_numeric(legacy.get("valor_numeric", pd.Series(index=legacy.index)), errors="coerce").eq(0)
+            )
+            legacy["estat_valor"] = pd.Series(pd.NA, index=legacy.index, dtype="string")
+            legacy.loc[extracted_zero, "estat_valor"] = "zero_explictit"
+        from components_economics import reconstruir_total_des_de_components
+        profiles = reconstruir_total_des_de_components(legacy)
+        by_document = {}
+        if not profiles.empty and "document_id" in profiles:
+            for _, profile in profiles.iterrows():
+                names = _name_set(profile.get("components_obligatoris_contracte"))
+                if names:
+                    by_document[str(profile["document_id"])] = names
+        contract_sets = [
+            by_document.get(str(item["document_id"]), ()) for item in latest
+        ]
     contract_sets = [tuple(sorted(values)) for values in contract_sets]
     contract = contract_sets[0] if contract_sets and contract_sets[0] else ()
     contract_state = (
@@ -209,6 +244,21 @@ def seleccionar_regim_i_contracte_asof(
         else "contracte_ambiguu_a_data_maxima"
     )
     conditionals = _name_set(latest[0]["rows"].iloc[0].get("components_condicionals_contracte")) if latest else ()
+    if (not conditionals and legacy_profile_reconstructable
+            and "components_condicionals_contracte" not in latest_rows):
+        # El mateix perfil contractual existent és l'única font de condicionals
+        # admissible en esquemes legacy; cap condicional s'activa sense estat.
+        legacy = latest_rows.copy(deep=True)
+        if "estat_valor" not in legacy:
+            legacy["estat_valor"] = pd.NA
+        from components_economics import reconstruir_total_des_de_components
+        profiles = reconstruir_total_des_de_components(legacy)
+        conditional_sets = [_name_set(value) for value in profiles.get(
+            "components_condicionals_contracte", pd.Series(dtype="object")
+        )]
+        conditionals = conditional_sets[0] if conditional_sets and all(
+            values == conditional_sets[0] for values in conditional_sets
+        ) else ()
     active_conditionals: list[str] = []
     conditional_unknown: list[str] = []
     for component in conditionals:
@@ -372,6 +422,7 @@ def estimar_import_documental_asof(
     components_requerits: tuple[str, ...], consum_previst: float | None,
     unitat_consum: str | None, dies_prevists: int,
     fallback_baseline_eur: float | None = None, minim_documents: int = 3,
+    contracte_condicionals_pendents: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Projecta import documental usant només drivers/tarifes fiscals as-of.
 
@@ -393,6 +444,7 @@ def estimar_import_documental_asof(
         "import_factura_estimat_eur": None, "import_components_parcials_eur": None,
         "motiu_import_no_disponible": "",
         "pagament_confirmat": False,
+        "components_condicionals_pendents": tuple(contracte_condicionals_pendents),
     }
     if regim_tarifari is None:
         trace["motiu_import_no_disponible"] = "regim_tarifari_no_identificat_a_l_origen"
@@ -402,6 +454,9 @@ def estimar_import_documental_asof(
         return trace
     if not components_requerits:
         trace["motiu_import_no_disponible"] = "components_obligatoris_contracte_absents"
+        return trace
+    if contracte_condicionals_pendents:
+        trace["motiu_import_no_disponible"] = "components_condicionals_contracte_indeterminats"
         return trace
     if consum_previst is None or _finite(consum_previst) is None or _finite(consum_previst) < 0:
         trace["motiu_import_no_disponible"] = "consum_fisic_previst_absent_o_invalid"
@@ -1181,6 +1236,9 @@ def construir_driver_provider_diagnostic(
                 consum_previst=estimate.get("consum_previst"),
                 unitat_consum=estimate.get("unitat"), dies_prevists=days,
                 fallback_baseline_eur=None,
+                contracte_condicionals_pendents=tuple(
+                    regime_info.get("contracte_condicionals_pendents", ())
+                ),
             )
             available_components = set(
                 cached.get("components_asof", pd.DataFrame())

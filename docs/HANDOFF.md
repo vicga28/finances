@@ -1,21 +1,21 @@
 # Project handoff
 
-**Updated:** 2026-12-09
+**Updated:** 2026-12-10
 **Branch:** `feature/forecasting`
-**Latest local checkpoint:** `2be10b8` — `Integrate MAS-09 contracts into explainable forecasts` (local only; no push).
+**Latest local checkpoint:** FIN-B06-T06/T07/T08 legacy MAS-09 compatibility and interrupted validation (current task commit on `feature/forecasting`; local only; no push; see `git log -1`).
 
 ## Current state
 
-- **Block 6:** the recovered `integracio_models_explicatius.py` is tracked. Recovery validation: 324 analytical tests, 2 dependency warnings; 44 focused tests passed. Four real configurations had been run before the disk incident, but their results do not establish pure predictive-model performance. MAS-09 economic contract remains pending; explainable models have not yet produced pure predictions in the reported real run. Interrupted economic-contract patches are preserved externally but unvalidated and must not be presented as implemented.
+- **Block 6:** FIN-B06-T06/T07/T08 legacy MAS-09 compatibility is implemented and synthetically validated. The authorized three-origin real diagnostic completed without runtime exceptions but produced no complete explanatory amounts; indeterminate contractual conditionals remain a documented evidence limit. The full four-configuration real validation was stopped on 2026-12-10 for excessive runtime after 16:13:27 wall time and 03:38:28 CPU; it is **interrupted, neither passed nor functionally failed**. No full-run ZIP or intermediate results were produced. The final explicit 18-module analytical suite passed 328 tests with 2 dependency warnings. Next priority: FIN-B06-T15, optimize backtesting runtime/progress persistence before another full run. Do not treat the reduced diagnostic as model selection or payment confirmation.
 - **Block 7:** `app_next` and its tests/docs are checkpointed. Functional and visual owner validation remains pending as stated in `docs/BLOCK_07_STATUS.md`; migration is not approved.
-- **Git:** latest checkpoint is `499a419`; branch was 4 commits ahead of `origin/feature/forecasting`, 0 behind. No push. Tree was clean after the four checkpoints. Recheck status before work.
+- **Git:** this task is consolidated as a local Block 6 checkpoint; no push. Pre-existing Block 7 modifications are excluded from that checkpoint and remain local/unstaged. Recheck status before further work.
 - **Recovery copy:** `C:\Users\gullonav\Documents\GitHub\finances-codex-recovery\FIN-COORD-REC-02-20261209`; manifest and 60-file preservation copy exist. It is on the same physical C: disk. Do not delete it or caches as a space-cleanup measure.
 
-**Latest code work:** FIN-B06-T06/T07/T08 checkpoint `2be10b8` adapts MAS-09 `|` contracts and explicitly compatible currency/denominator units in `integracio_models_explicatius.py`; tests drive producer `_build_mas09_mas10` through ZIP/CSV import for Tempo Happy, PVPC and bimonthly Gas. Focused integration/backtest: 29 passed; full 18-module analytical suite: 325 passed, 2 warnings. No real-data backtest was run.
+**Latest code work:** checkpoints `2be10b8`/`07e6d98` adapt MAS-09 `|` contracts and explicit currency/denominator units. The current task adds compatibility for legacy MAS-09 exports without contract columns and blocks complete totals when conditional components remain indeterminate. Synthetic compatibility tests and the 18-module suite pass. A reduced three-origin real diagnostic completed with no runtime errors but no complete explanatory total; the full run was interrupted for computational cost, with no intermediate export.
 
 ## Last completed work
 
-FIN-COORD-REC-03 created local checkpoints for Block 6/recovery, Block 7, shared documentation, and the movement-diagnostic export. The recovered module is 69,297 bytes with Git blob hash `0e22c230151caa55493b117e072434baa9a0904e`. No tests were rerun during checkpointing; four EOF blank lines were normalized to satisfy staged whitespace checks.
+FIN-COORD-REC-03 created local checkpoints for Block 6/recovery, Block 7, shared documentation, and the movement-diagnostic export. The recovered module is 69,297 bytes with Git blob hash `0e22c230151caa55493b117e072434baa9a0904e`. No tests were rerun during checkpointing; four EOF blank lines were normalized to satisfy staged whitespace checks. The current FIN-B06-T06/T07/T08 checkpoint is being prepared from the legacy MAS-09 compatibility fix, its regressions, and the interruption record; Block 7 changes remain excluded.
 
 ## Interrupted work and limitations
 
@@ -25,7 +25,7 @@ Historical real-data reports are owner-reported, not independently revalidated i
 
 ## Next action
 
-No Block 7 development is authorized by this handoff. For Block 6 continuation, first review the current uncommitted MAS-09 integration diff and validate it against the acceptance criteria in the task; no real-data backtesting has been run. Read `AGENTS.md`, this file, the applicable block status and `TECHNICAL_DECISIONS.md`; confirm Git status and disk space before work. Do not reapply preserved patches blindly.
+Start FIN-B06-T15 — optimize computational cost and progress observability of the rolling-origin backtest. First profile synthetic inputs and add safe per-configuration/origin progress persistence or resumability only if it preserves existing as-of and output contracts. Then rerun the authorized full validation only after its runtime is bounded and intermediate results can be safely recovered. Preserve the existing legacy MAS-09 fix, tests, and all pre-existing Block 7 changes as unstaged. Do not inspect data beyond the three explicitly authorized Desktop files or the temporal cutoff. No Block 7 development is authorized.
 
 ## References
 

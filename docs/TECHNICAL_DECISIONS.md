@@ -395,3 +395,17 @@ Aquest registre inclou només decisions visibles al codi, als tests, als commits
 - La pantalla pot executar els quatre escenaris `acreditada/emissio_aproximada × R0/R1` sobre les mateixes fonts locals ja carregades i exportar-los en un ZIP amb `escenari_id`. Les fonts d'entrada no es modifiquen i no es repeteix la ingesta.
 - **Evidència sintètica de Codex:** Tempo Happy, PVPC i Gas bimestral han completat el mateix flux de backtesting amb consum, règim/contracte, components, bases fiscals, import mensual, outcome posterior i comparació aparellada; els imports purs són diferents del baseline. Regressions cobreixen fiscalitat futurament alterada, agregació de dos períodes al mes, mes parcial, zero de consum, camps de càrrec, exportació dels quatre escenaris i zero estructural. Aquesta evidència prova el contracte del codi, no l'aptitud de dades reals.
 - **Resultats reals comunicats pel propietari, no verificats per Codex:** els quatre escenaris EXP-23 tenen zero prediccions explicatives pures avaluades; totes les prediccions del candidat avaluades són fallback baseline. No se'n deriva cap conclusió de rendiment ni selecció de model. El baseline continua operatiu; el candidat d'aigua continua experimental i congelat.
+
+## DEC-041 — Compatibilitat contractual MAS-09 legacy i condicionals (2026-12-10)
+
+- Si un export MAS-09 antic no inclou camps contractuals, es pot recuperar el perfil reutilitzant el contracte existent per companyia, `plantilla_id` i naturalesa documental sobre la cohort elegible as-of. No es dedueixen requisits d'import o consum ni s'accepten plantilles desconegudes.
+- Si falta `estat_valor`, només es representa zero explícit quan `estat_extraccio == "extret"` i `valor_numeric == 0`; la resta continua nul·la/indeterminada.
+- Un component condicional absent sense estat negatiu acreditat no equival a `no_activat` ni a zero. Si el perfil legacy identifica condicionals sense evidència d'activació/no-aplicació, l'import complet queda bloquejat amb motiu explícit; no s'afegeix cap substitutori.
+- Es preserven aptitud i disponibilitat as-of, el tall de desenvolupament `2026-02-28` i l'exclusió de la reserva. Cap escenari temporal confirma un pagament bancari.
+
+## DEC-042 — Estat de l'avaluació real MAS-09 legacy (2026-12-10)
+
+- La mostra MAS-09 legacy filtrada al tall `2026-02-28` no conté `components_obligatoris_contracte`, `components_condicionals_contracte` ni `estat_valor`. La recuperació conservadora de perfils contractuals no implica que els components condicionals estiguin absents: sense estat d'activació/no-aplicació, un total complet continua no disponible.
+- La reproducció reduïda de tres orígens va completar les quatre combinacions sense errors tècnics, però no va produir cap import explicatiu complet. La passada completa dels 32 orígens × quatre escenaris va ser interrompuda explícitament per cost computacional; no es considera ni superada ni fallida funcionalment, i no se li atribueixen resultats o mètriques.
+- No s'executarà una nova passada completa fins que FIN-B06-T15 hagi millorat la durada, l'observabilitat del progrés i la recuperabilitat per origen/configuració sense alterar el filtre as-of, el tall temporal, els contractes d'aptitud ni l'exclusió de la reserva.
+- Les proves sintètiques són verdes (328 proves analítiques en la suite explícita), però no substitueixen una validació real completa ni acrediten disponibilitat històrica o pagaments bancaris.
