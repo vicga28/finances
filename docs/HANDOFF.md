@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-10
 **Branch:** `feature/forecasting`
-**Latest Block 6 code checkpoint:** `e94cbbb` — `Optimize explainable backtest execution` (local only; no push).
+**Latest Block 6 code work:** FIN-B06-T14.1 (MAS-09 export contract). Previous execution checkpoint `e94cbbb`. Previous documentation checkpoint `a243295`.
 
 ## Current state
 
@@ -12,7 +12,7 @@
 - **Git:** the T15 code checkpoint is `e94cbbb`; T15 documentation is recorded in the project status/decision/log files. No push. Pre-existing Block 7 modifications are excluded and remain local. Recheck status before further work.
 - **Recovery copy:** `C:\Users\gullonav\Documents\GitHub\finances-codex-recovery\FIN-COORD-REC-02-20261209`; manifest and 60-file preservation copy exist. It is on the same physical C: disk. Do not delete it or caches as a space-cleanup measure.
 
-**Latest code work:** MAS-09 contract adapters and legacy compatibility are protected by earlier Block 6 checkpoints; the current code checkpoint `e94cbbb` adds synthetic benchmarking, sequential precomputation, bounded provider caching, and controlled per-origin execution/checkpoints. The current 18-module analytic suite is 330 passed/2 warnings; focused T15 modules passed. A reduced three-origin real diagnostic completed with no runtime errors but no complete explanatory total; the prior full run was interrupted for computational cost, with no intermediate export. No new real run has occurred in T15.
+**Prior real diagnostic:** A reduced three-origin run completed with no runtime errors and no complete explanatory total. The prior full run was interrupted for computational cost, with no intermediate export. The owner reported that 29 of 31 traces under the emission proxy were blocked by indeterminate conditionals in the reduced sample.
 
 ## Last completed work
 
@@ -24,7 +24,9 @@ The legacy MAS-09 work is now synthetically validated, but conditional component
 
 ## Next action
 
-Prepare a controlled local validation using owner-selected local sources, starting with the rapid/intermediate mode and an explicit checkpoint consent. Observe the actual progress, per-origin duration and saved checkpoint; validate resumption before considering a longer run. Keep the 2026-02-28 development cutoff, exclude the May–October 2026 reserve, and do not select models or calibrate uncertainty. Treat structured checkpoint output as private and keep it outside the repository. Do not modify Block 7 or its unstaged local work.
+FIN-B06-T14.1 incorpora els estats i l'evidència documental al ZIP MAS-09. El provider consulta els estats del lot elegible a l'origen, incloses les files sense valor numèric. Per regenerar l'exportació amb el tall de desenvolupament, segueix la secció FIN-B06-T14.1 de `docs/BLOCK_06_STATUS.md`. La cobertura i l'aptitud de la mostra real queden pendents de comprovació local pel propietari.
+
+After the owner regenerates MAS-09, controlled real validation is a separate task. Keep the 2026-02-28 development cutoff, exclude the May–October 2026 reserve, and keep structured checkpoints private and outside the repository.
 
 ## References
 

@@ -33,7 +33,7 @@ COMPONENT_COLUMNS = [
 _NUM = r"[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+|\.\d+)?"
 _MONEY_RE = re.compile(rf"(?<![\w/])({_NUM})\s*(?:\u20ac|EUR)(?!\w)", re.IGNORECASE)
 _NUMBER_TOKEN_RE = re.compile(rf"(?<![\w/])({_NUM})(?![\w/.,])")
-_RATE_RE = re.compile(rf"(?<![\w/])({_NUM})\s*(?:\u20ac|EUR)\s*/\s*(kWh|kW|kW\s*d[ií]as?|kW\s*day|m3|m³|d[ií]as?|day)", re.IGNORECASE)
+_RATE_RE = re.compile(rf"(?<![\w/])({_NUM})\s*(?:\u20ac|EUR)\s*/\s*(kWh|kW\s*/\s*(?:d[ií]as?|day)|kW|m3|m³|d[ií]as?|day)", re.IGNORECASE)
 _PVPC_RATE_RE = re.compile(
     rf"(?<![\w/])({_NUM})\s*(?:\u20ac|EUR)\s*/\s*(kW|kWh)"
     rf"(?P<period>\s*(?:(?:y|\*)\s*(?:a[nñ]o|d[ií]a)|/\s*(?:a[nñ]o|d[ií]a)))?(?!\w)", re.IGNORECASE
@@ -982,6 +982,11 @@ def _gas_detail_rows(text: str, *, companyia: str, nature: str, cause: str,
 def classificar_naturalesa_causa(text: str) -> tuple[str, str]:
     """Classifica només evidència textual; naturalesa i causa són separades."""
     value = str(text or "").casefold()
+    # Una declaració negativa explícita no és una nota d'abonament.
+    value = "\n".join(line for line in value.splitlines() if not (
+        _CONDITIONAL_NOT_APPLICABLE["abonament"].fullmatch(line.strip(" .:"))
+        or re.fullmatch(r"\s*(?:abono|abonament)\s*[:–-]?\s*no\s+aplica(?:ble)?[.\s]*", line)
+    ))
     rectificativa = bool(re.search(
         r"factura\s+rectificativa|\brectificativa\b|\brectifica\b|complementa\s*/\s*rectifica",
         value,

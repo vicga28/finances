@@ -23,6 +23,14 @@ from models_components_energia_gas import (
     preparar_mostra_components_asof,
     vincular_components_amb_consums_fisics,
 )
+from test_components_economics import (
+    ENDESA_TEMPO_HAPPY_SYNTHETIC,
+    ENERGIA_XXI_PVPC_SYNTHETIC,
+    NATURGY_ORDINARY_SYNTHETIC,
+)
+from test_diagnostic_components_batch import _pdf_multiline
+from models_explicatius import construir_base_explicativa
+from normalitzacio import normalitzar_factures
 
 
 def test_mas09_pipe_contract_and_unit_adapter_preserve_source():
@@ -216,6 +224,149 @@ def _movements():
         {"Any": 2024, "Mes": 4, "Dia": 15, "Tipus": "Fixe", "Categoria": "Serveis", "Concepte": "Gas", "Import": 21.0},
         {"Any": 2024, "Mes": 6, "Dia": 15, "Tipus": "Fixe", "Categoria": "Serveis", "Concepte": "Gas", "Import": 22.0},
     ])
+
+
+@pytest.mark.parametrize("service,template,cadence,consumption", [
+    ("Gas", NATURGY_ORDINARY_SYNTHETIC, 2, 149.0),
+    ("Electricitat", ENDESA_TEMPO_HAPPY_SYNTHETIC, 1, 99.227),
+    ("Electricitat", ENERGIA_XXI_PVPC_SYNTHETIC, 1, 76.95),
+], ids=["gas-bimestral", "tempo-happy", "pvpc"])
+def test_batch_mas09_zip_contract_reaches_provider(service, template, cadence, consumption):
+    company = "Naturgy" if service == "Gas" else "Endesa"
+    is_pvpc = template == ENERGIA_XXI_PVPC_SYNTHETIC
+    negatives = "\nSense regularització\nSin abono\nOtros cargos no aplica\n"
+    if service == "Gas":
+        negatives = negatives.replace("Otros cargos no aplica", "Sense altres càrrecs")
+        negatives += "Intereses moratorios no aplica\n"
+        # Un mateix preu documentat per a tot el consum del període.
+        template = template.replace(
+            "55 kWh\n0,045038 EUR/kWh\n2,48 €\nPeriodo de 01.01.2026 a 05.02.2026\n94 kWh\n0,042596 EUR/kWh\n4,00€",
+            "149 kWh\n0,043490 EUR/kWh\n6,48 €",
+        )
+    elif not is_pvpc:
+        template = template.replace("Eur/kW x", "Eur/kW/día x").replace("37,69 Eur", "37,51 Eur").replace(
+            "Resto de horas 19,062 kWh x 0,327130 Eur/kWh .... 6,24 €\n"
+            "Resto de horas 44,163 kWh x 0,327081 Eur/kWh .... 14,44 €",
+            "Resto de horas 63,225 kWh x 0,327086 Eur/kWh .... 20,68 €",
+        )
+    starts = pd.date_range("2025-01-01", periods=5, freq=f"{cadence}MS")
+    inputs, invoices = [], []
+    for start in starts:
+        end = start + pd.DateOffset(months=cadence) - pd.Timedelta(days=1)
+        issue = end + pd.Timedelta(days=5)
+        register = issue + pd.Timedelta(days=10)
+        body = "\n".join(line for line in template.splitlines()
+                         if not line.startswith(("Fecha emisión", "Fecha de cargo", "Periodo de consumo:")))
+        if service == "Gas":
+            body = body.replace("04.12.2025 a 31.12.2025", f"{start:%d.%m.%Y} a {end:%d.%m.%Y}")
+        body += f"\nFecha emisión factura: {issue:%d/%m/%Y}\n" + negatives
+        pdf = _pdf_multiline(body + "Descuento no aplica")
+        inputs.append({"pdf_bytes": pdf, "companyia": company})
+        invoices.append({
+            "factura_id": f"SYN-{start:%Y%m}", "numero_factura": f"SYN-{start:%Y%m}",
+            "hash_pdf": mas09_producer.sha256_document(pdf),
+            "servei": service, "companyia": company, "tipus_factura": "ordinaria",
+            "data_inici": start, "data_fi": end, "data_emissio": issue,
+            "data_carrec": register, "origen_data_carrec_prevista": "fixture_sintetic_explicita",
+            "data_registre_economic_observada": register,
+            "import_total": 19.75 if service == "Gas" else (32.17 if is_pvpc else 47.64),
+            "consum": consumption, "unitat_consum": "kWh", "tipus_lectura": "real",
+            "lectures": [{"consum_m3": 10.0, "consum_kwh": consumption}] if service == "Gas" else [],
+            "duplicat_exclos": False,
+        })
+
+    next_start = starts[-1] + pd.DateOffset(months=cadence)
+    next_issue = next_start + pd.DateOffset(months=cadence) + pd.Timedelta(days=4)
+    future = body.replace(f"{issue:%d/%m/%Y}", f"{next_issue:%d/%m/%Y}")
+    if service == "Gas":
+        next_end = next_issue - pd.Timedelta(days=5)
+        future = future.replace(f"{start:%d.%m.%Y} a {end:%d.%m.%Y}", f"{next_start:%d.%m.%Y} a {next_end:%d.%m.%Y}")
+    future = future.replace("Otros cargos no aplica\n", "").replace("Sense altres càrrecs\n", "")
+    future += "Descuento 1,00 EUR 2,00 EUR"
+    future_pdf = _pdf_multiline(future)
+    inputs.extend([inputs[-1], {"pdf_bytes": future_pdf, "companyia": company}])
+    report = mas09_producer.processar_lot_documents(inputs)
+    assert report["errors"] == 0
+    components = carregar_components_mas09_zip(mas09_producer.exportar_informe_zip(report))
+    duplicate = components.loc[components["component"].eq("__document_duplicat__")]
+    assert duplicate["duplicat_exclos"].tolist() == [True]
+    discounts = components.loc[components["component"].eq("descompte")]
+    assert discounts["estat_condicional"].value_counts().to_dict() == {
+        "no_aplicable_acreditat": 5, "indeterminat": 1,
+    }
+    assert discounts["valor_numeric"].isna().all()
+    assert set(discounts["estat_valor"]) == {"no_aplicable_acreditat", "ambiguu"}
+    assert set(discounts["evidencia_condicional"]) == {
+        "no_aplicabilitat_explicita", "component_present_ambiguu",
+    }
+    future_rows = components.loc[components["hash_pdf"].eq(mas09_producer.sha256_document(future_pdf))]
+    absent = future_rows.loc[future_rows["component"].eq("altres_carregs")].iloc[0]
+    if not is_pvpc:
+        assert absent["estat_valor"] == "absent"
+        assert absent["estat_condicional"] == "indeterminat"
+        assert pd.isna(absent["valor_numeric"])
+    if template.startswith("Factura de electricidad Tempo Happy"):
+        zero = components.loc[components["component"].eq("energia_happy")]
+        assert zero["estat_valor"].eq("zero_explictit").all()
+        assert zero["valor_numeric"].eq(0).all()
+    mas10 = report["tables"]["MAS-10"]
+    denominators = mas10["documents_denominador_component_aplicable"]
+    assert denominators.max() == 6
+    if not is_pvpc:
+        assert denominators.loc[mas10["component"].eq("descompte")].tolist()
+        assert denominators.loc[mas10["component"].eq("descompte")].eq(1).all()
+    mas11 = report["tables"]["MAS-11"]
+    complete_vat = mas11.loc[mas11["component_fiscal"].eq("iva")
+                             & mas11["estat_parametres"].eq("complet_per_tram")]
+    assert complete_vat["document_id"].nunique() == 6
+
+    invoices = pd.DataFrame(invoices)
+    training = construir_base_explicativa(normalitzar_factures(invoices))
+    assert training["consum_apte_model_base"].all(), training["motiu_exclusio_model"].tolist()
+    target = next_issue + pd.Timedelta(days=10)
+    origin = issue + pd.Timedelta(days=1)
+    movements = pd.DataFrame([
+        {"Any": row.data_carrec.year, "Mes": row.data_carrec.month, "Dia": row.data_carrec.day,
+         "Tipus": "Fixe", "Categoria": "Serveis", "Concepte": service, "Import": row.import_total}
+        for row in invoices.itertuples()
+    ])
+    def forecast(source, policy="emissio_aproximada"):
+        provider = construir_driver_provider_diagnostic(
+            movements, source, retard_mesos_complets=0, factures_raw_df=invoices,
+        )
+        return provider(
+            training, servei=service, data_origen=origin, mes_objectiu=target, horitzo_meses=cadence,
+            politica_disponibilitat=policy, calendar_training_df=invoices,
+        )
+
+    observed = forecast(components)
+    trace = observed["traçabilitat_periodes"]
+    assert len(trace) == 1, observed
+    period = trace.iloc[0] if isinstance(trace, pd.DataFrame) else trace[0]
+    past = components.drop(index=future_rows.index)
+    past_result = forecast(past)
+    assert observed["estat_prediccio"] == past_result["estat_prediccio"]
+    assert observed["import_factura_estimat_eur"] == past_result["import_factura_estimat_eur"]
+    assert pd.Timestamp(period["data_regim_asof"]) == issue
+    assert forecast(components, "acreditada")["import_factura_estimat_eur"] is None
+    if is_pvpc:
+        assert period["motiu_import_no_disponible"] == "components_condicionals_contracte_indeterminats"
+        assert "potencia_pvpc_p1" in period["components_requerits"]
+        assert "potencia_pvpc_tram_sense_etiqueta" in period["components_condicionals_pendents"]
+        assert observed["import_factura_estimat_eur"] is None
+    else:
+        assert period["estat_contracte"] == "contracte_univoc_asof", period
+        assert observed["estat_prediccio"] == "explicativa_completa", period["motiu_import_no_disponible"]
+        assert observed["import_factura_estimat_eur"] > 0
+        later = seleccionar_regim_i_contracte_asof(
+            components, servei=service, data_origen=next_issue,
+            politica_disponibilitat="emissio_aproximada",
+        )
+        assert {"descompte", "altres_carregs"} <= set(later["contracte_condicionals_pendents"])
+        legacy = past.drop(columns=["estat_valor", "estat_condicional", "evidencia_condicional",
+                                    "components_obligatoris_contracte", "components_condicionals_contracte"])
+        legacy = carregar_components_mas09_zip(mas09_producer.exportar_informe_zip({"tables": {"MAS-09": legacy}}))
+        assert forecast(legacy)["import_factura_estimat_eur"] is None
 
 
 def test_source_contract_lists_exact_required_fields_and_missing_sources():

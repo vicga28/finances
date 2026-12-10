@@ -1,10 +1,31 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat:** 2026-12-10 (FIN-B06-T15). **Branca de referència:** `feature/forecasting`.
+**Actualitzat:** 2026-12-10 (FIN-B06-T14.1). **Branca de referència:** `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T14.1 — contracte d'exportació MAS-09
+
+- MAS-09 conserva `estat_valor`, `estat_condicional`, `evidencia_condicional` i la procedència estructurada de l'extracció. Les exclusions explícites porten evidència i un import buit. El silenci documental i l'ambigüitat mantenen el condicional indeterminat. El zero explícit conserva el valor 0.
+- El provider fa la selecció contractual amb l'auditoria as-of, que conserva l'evidència sense import. La selecció aplica els mateixos filtres temporals, documentals i de duplicats que la mostra econòmica. Els ZIP legacy continuen subjectes al perfil i als estats que es poden acreditar.
+- Les files informatives sense tram que s'afegeixen al contracte mantenen els criteris d'elegibilitat de MAS-10. MAS-11 continua vinculant base, taxa i quota per document, tram i impost.
+- Tres regressions amb PDFs sintètics en memòria recorren el lot, l'exportació ZIP, la importació i el provider. Tempo Happy i gas bimestral donen imports explicatius. El PVPC sintètic amb trams sense etiqueta suficient continua bloquejat. Les proves cobreixen zeros explícits, absències, ambigüitats, duplicats, legacy i la separació entre emissió aproximada i disponibilitat acreditada.
+
+### Regeneració local pel propietari
+
+1. Prepara una selecció privada de PDFs amb **data d'emissió fins al 28/02/2026 inclòs**. Fes la selecció per data d'emissió acreditada, encara que el període facturat sigui anterior. Exclou documents amb emissió desconeguda, posteriors al tall i tota la reserva maig–octubre de 2026.
+2. Des del repositori, obre el diagnòstic massiu amb PowerShell.
+
+   ```powershell
+   Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+   & 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe' -m streamlit run diagnostic_components_economics_batch.py --server.address 127.0.0.1
+   ```
+
+3. A **Selecciona PDFs de companyies energètiques**, carrega només la selecció privada. Revisa la família de parser per document. Confirma manualment una data d'emissió només si disposes d'evidència del document. Prem **Processar lot localment**.
+4. Comprova a MAS-02 i MAS-07 les emissions, les mostres temporals i els errors. La mostra dels documents processats ha de ser `desenvolupament_fins_2026_02`. Si hi ha un document fora de mostra, corregeix la selecció i processa el lot de nou abans de descarregar.
+5. Prem **Descarregar informe global (ZIP)** i desa `diagnostic_massiu_factures.zip` fora del repositori. Comprova a l'entrada `MAS-09_*.csv` els camps nous i conserva el ZIP sencer per a la càrrega MAS-09 a EXP-21. Aquesta regeneració acaba amb l'exportació.
 
 ## Estat acreditat
 

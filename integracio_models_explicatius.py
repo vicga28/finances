@@ -112,6 +112,9 @@ def adaptar_unitats_mas09_per_model(components_df: pd.DataFrame | None) -> pd.Da
                 continue
             denominator = "dia" if source in {"dia", "día", "dias", "días", "day", "days"} else source
             target = f"EUR/{denominator}"
+        elif (currency in {"eur", "€", "euro", "euros"} and quantity == "kw"
+              and source.replace(" ", "") in {"kw/dia", "kw/día", "kw/dias", "kw/días", "kw/day"}):
+            target = "EUR/kW/dia"
         elif source in {"eur/(kw*any)", "eur/(kw*ano)", "eur/(kw*year)"}:
             divisor = _finite(row.get("divisor_temporal"))
             divisor_unit = norm(row.get("unitat_divisor")).replace(" ", "")
@@ -243,8 +246,11 @@ def seleccionar_regim_i_contracte_asof(
         else "contracte_absent" if not contract
         else "contracte_ambiguu_a_data_maxima"
     )
-    conditionals = _name_set(latest[0]["rows"].iloc[0].get("components_condicionals_contracte")) if latest else ()
-    if (not conditionals and legacy_profile_reconstructable
+    conditional_sets = [
+        _name_set(item["rows"].iloc[0].get("components_condicionals_contracte"))
+        for item in latest
+    ]
+    if (not any(conditional_sets) and legacy_profile_reconstructable
             and "components_condicionals_contracte" not in latest_rows):
         # El mateix perfil contractual existent és l'única font de condicionals
         # admissible en esquemes legacy; cap condicional s'activa sense estat.
@@ -253,28 +259,35 @@ def seleccionar_regim_i_contracte_asof(
             legacy["estat_valor"] = pd.NA
         from components_economics import reconstruir_total_des_de_components
         profiles = reconstruir_total_des_de_components(legacy)
-        conditional_sets = [_name_set(value) for value in profiles.get(
-            "components_condicionals_contracte", pd.Series(dtype="object")
-        )]
-        conditionals = conditional_sets[0] if conditional_sets and all(
-            values == conditional_sets[0] for values in conditional_sets
-        ) else ()
+        by_document = {
+            str(profile["document_id"]): _name_set(profile.get("components_condicionals_contracte"))
+            for profile in profiles.to_dict("records")
+        }
+        conditional_sets = [by_document.get(str(item["document_id"]), ()) for item in latest]
     active_conditionals: list[str] = []
     conditional_unknown: list[str] = []
-    for component in conditionals:
-        component_rows = latest_rows.loc[latest_rows.get(
-            "component", pd.Series(index=latest_rows.index, dtype="object")
-        ).astype("string").eq(component)]
-        states = set(component_rows.get(
-            "estat_condicional", pd.Series(index=component_rows.index, dtype="object")
-        ).dropna().astype(str).str.strip().str.casefold())
+    for component in sorted({name for names in conditional_sets for name in names}):
+        states = set()
+        for item, names in zip(latest, conditional_sets):
+            rows = item["rows"]
+            component_rows = rows.loc[rows.get(
+                "component", pd.Series(index=rows.index, dtype="object")
+            ).astype("string").eq(component)]
+            values = component_rows.get(
+                "estat_condicional", pd.Series(pd.NA, index=component_rows.index, dtype="string")
+            )
+            if component not in names or values.empty:
+                states.add("indeterminat")
+            else:
+                states.update(values.astype("string").fillna("indeterminat").str.strip().str.casefold())
         if states == {"activat"}:
             active_conditionals.append(component)
         elif states == {"no_aplicable_acreditat"}:
             continue
         else:
             conditional_unknown.append(component)
-    required = tuple(dict.fromkeys((*contract, *active_conditionals)))
+    required = (tuple(dict.fromkeys((*contract, *active_conditionals)))
+                if contract_state == "contracte_univoc_asof" else ())
     if conditional_unknown:
         contract_state = "components_condicionals_ambigus:" + ",".join(sorted(conditional_unknown))
     return {
@@ -1099,6 +1112,13 @@ def construir_driver_provider_diagnostic(
                 politica_disponibilitat=politica_disponibilitat,
             )
             component_sample = component_audit.get("mostra", pd.DataFrame())
+            contract_sample = component_audit.get("detall", pd.DataFrame())
+            if "motiu_no_apte_asof" in contract_sample:
+                # L'estat contractual pot estar documentat sense import ni tarifa.
+                # Conserva tots els altres motius d'exclusió de la mostra as-of.
+                contract_sample = contract_sample.loc[contract_sample["motiu_no_apte_asof"].isin(
+                    ("", "valor_component_absent_o_invalid")
+                )]
             availability_field = (
                 "data_disponibilitat" if politica_disponibilitat == "acreditada"
                 else "data_emissio"
@@ -1164,6 +1184,7 @@ def construir_driver_provider_diagnostic(
                 "calendar": calendar_result,
                 "component_audit": component_audit,
                 "components_asof": component_sample.reset_index(drop=True),
+                "contracte_asof": contract_sample.reset_index(drop=True),
                 "data_maxima_factura_asof": invoice_max_date,
                 "data_maxima_component_asof": component_max_date,
                 "data_maxima_moviment_complet": max_movement_date,
@@ -1198,7 +1219,7 @@ def construir_driver_provider_diagnostic(
         max_predictor_date = max(source_dates) if source_dates else pd.NaT
 
         regime_info = seleccionar_regim_i_contracte_asof(
-            cached.get("components_asof"), servei=servei,
+            cached.get("contracte_asof"), servei=servei,
             data_origen=origin, politica_disponibilitat=politica_disponibilitat,
         )
         regime = regime_info.get("regim_tarifari")

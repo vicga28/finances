@@ -426,3 +426,9 @@ Aquest registre inclou només decisions visibles al codi, als tests, als commits
 - Es conserva horitzó a la clau de caché: calendari, períodes i prediccions en depenen. No s'ha incorporat optimització residual ni paral·lelisme sense benefici segur.
 - El propietari confirma 17 proves locals passades (7 execució/checkpoint i 10 components) i un warning AnyIO. Les proves cobreixen integritat/checksums, rebuig incompatible, cancel·lació cooperativa entre orígens, represa i exportació final.
 - Limitacions vigents: cap cancel·lació interactiva durant Streamlit síncron; pressupost només comprovat entre orígens; rendiment real complet no acreditat; comparació entre ordinadors opcional pendent. Següent pas controlat: regenerar MAS-09 amb esquema actual i després executar experimentació real reduïda.
+
+## DEC-046 — Evidència dels condicionals a MAS-09 (FIN-B06-T14.1)
+
+- El lot exporta per component o tram els estats de valor i de condicional, l'evidència estructurada i la localització de l'extracció. Les absències conserven el valor buit i el condicional indeterminat quan falta evidència explícita de no-aplicació. Els trams PVPC presents que tenen etiqueta inequívoca es marquen activats. L'ambigüitat del tram manté la indeterminació.
+- La selecció contractual usa les files de l'auditoria as-of elegibles documentalment i temporalment encara que el valor numèric sigui buit. Quan hi ha diversos documents a la data màxima, cal coincidència d'estat per a cada condicional entre tots els documents. L'import es calcula amb la mostra econòmica del provider.
+- Els denominadors de MAS-10 continuen basats en l'aplicabilitat per ús. MAS-11 conserva el vincle fiscal per document, tram i impost. La compatibilitat legacy continua regida per DEC-041.

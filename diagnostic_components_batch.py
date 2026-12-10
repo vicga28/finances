@@ -596,12 +596,12 @@ def processar_lot_documents(
                 "causa_documental", "data_emissio", "origen_data_emissio", "mostra_temporal",
                 "origen_familia_parser", "evidencia_familia_parser", "categoria_companyia_entrada",
                 "plantilla_id", "component", "grup_agregacio", "nivell_agregacio", "rol_valor",
-                "valor_original", "valor_numeric", "unitat", "estat_extraccio", "estat_valor",
+                "valor_original", "valor_numeric", "unitat", "estat_extraccio", "estat_valor", "motiu_absencia",
                 "ambiguitat_efectiva", "observacions", "estat_condicional", "evidencia_condicional",
                 "quantitat", "unitat_quantitat", "preu_unitari", "unitat_preu", "dies",
                 "divisor_temporal", "unitat_divisor", "factor_multiplicatiu",
                 "import_calculat_eur", "diferencia_calculada_eur", "estat_validacio_aritmetica",
-                "procedencia_extraccio", "origen_seccio", "linia_origen", "tram_id",
+                "procedencia_extraccio", "pagina", "origen_seccio", "linia_origen", "tram_id",
                 "base_imposable", "percentatge_iva", "percentatge_impost_electric",
                 "incloure_en_reconstruccio", "duplicat_exclos", "data_disponibilitat",
                 "origen_data_disponibilitat", "periode_valid_des_de", "periode_valid_fins_a",
@@ -812,6 +812,7 @@ def _build_mas09_mas10(inventory, documents, components):
         "preu_unitari", "unitat_preu", "dies", "divisor_temporal", "unitat_divisor",
         "base_imposable", "percentatge_iva", "percentatge_impost_electric", "import_calculat_eur",
         "procedencia_extraccio", "estat_extraccio", "ambiguitat_efectiva", "estat_validacio_aritmetica",
+        "estat_valor", "motiu_absencia", "estat_condicional", "evidencia_condicional", "origen_seccio",
         "components_repetits_ambigus", "components_energia_superposats_ambigus", "estat_superposicio_energia",
         "estat_total_documental", "completesa_monetaria", "motiu_aptitud_documental",
         "aptitud_fisica", *[f"aptitud_{use}" for use in MAS09_USES],
@@ -835,17 +836,19 @@ def _build_mas09_mas10(inventory, documents, components):
         } if isinstance(raw_conditional_states, (tuple, list)) else {}
         existing_names = set(doc_components.get("component", pd.Series(dtype="object")).dropna().astype(str))
         active_or_unknown = {name for name in conditional if conditional_states.get(name, "indeterminat") in {"activat", "indeterminat"}}
-        expected = required | pending | active_or_unknown
+        # L'exportació de files informatives no amplia els denominadors d'aptitud.
+        expected_for_aptitude = required | pending | active_or_unknown
+        expected = required | pending | conditional
         for name in sorted(expected - existing_names):
-            placeholder = {"document_id": doc_id, "component": name, "estat_extraccio": "absent"}
+            placeholder = {"document_id": doc_id, "component": name, "estat_extraccio": "absent", "estat_valor": "absent"}
             doc_components = pd.concat([doc_components, pd.DataFrame([placeholder])], ignore_index=True)
         if doc_components.empty:
             doc_components = pd.DataFrame([{"document_id": doc_id, "component": "__document__", "estat_extraccio": "absent"}])
         for _, component_row in doc_components.iterrows():
             record = component_row.to_dict()
             name = str(record.get("component") or "no_identificat")
-            state = conditional_states.get(name, "activat" if record.get("estat_extraccio") == "extret" else "indeterminat")
-            applicable = name in required or name in pending or (name in conditional and state in {"activat", "indeterminat"}) or (name not in conditional and name not in required and record.get("estat_extraccio") == "extret")
+            applicable = (name in expected_for_aptitude
+                          or (name not in conditional and record.get("estat_extraccio") == "extret"))
             excluded = bool(record.get("duplicat_exclos")) if pd.notna(record.get("duplicat_exclos")) else False
             data_available = record.get("data_disponibilitat")
             availability_origin = record.get("origen_data_disponibilitat")
@@ -875,6 +878,20 @@ def _build_mas09_mas10(inventory, documents, components):
                 value_origin = "numeric_extret_origen_no_etiquetat"
             else:
                 value_origin = "no_identificat"
+            extraction = record.get("estat_extraccio")
+            ambiguous = (pd.notna(record.get("ambiguitat_efectiva")) and bool(record["ambiguitat_efectiva"])
+                         or extraction == "ambiguu" or str(record.get("estat_valor")) == "ambiguu")
+            conditional_state = record.get("estat_condicional")
+            conditional_evidence = record.get("evidencia_condicional")
+            if name in conditional:
+                if ambiguous:
+                    conditional_state = "indeterminat"
+                elif extraction == "extret" and pd.isna(conditional_state):
+                    conditional_state = "activat"
+                    conditional_evidence = "component_extret"
+                elif conditional_state not in {"activat", "no_aplicable_acreditat", "indeterminat"}:
+                    conditional_state = "indeterminat"
+            record["ambiguitat_efectiva"] = ambiguous
             diagnostic_row = {
                 **{field: doc.get(field) for field in (
                     "document_id", "hash_pdf", "servei", "companyia", "comercialitzadora_emissora",
@@ -900,13 +917,15 @@ def _build_mas09_mas10(inventory, documents, components):
                 "base_imposable": record.get("base_imposable"), "percentatge_iva": record.get("percentatge_iva"),
                 "percentatge_impost_electric": record.get("percentatge_impost_electric"), "import_calculat_eur": derived_value,
                 "procedencia_extraccio": record.get("procedencia_extraccio"), "estat_extraccio": record.get("estat_extraccio"),
-                "ambiguitat_efectiva": record.get("ambiguitat_efectiva"), "estat_validacio_aritmetica": record.get("estat_validacio_aritmetica"),
+                "ambiguitat_efectiva": ambiguous, "estat_validacio_aritmetica": record.get("estat_validacio_aritmetica"),
+                "estat_valor": "ambiguu" if ambiguous else record.get("estat_valor"),
+                "motiu_absencia": record.get("motiu_absencia"), "origen_seccio": record.get("origen_seccio"),
+                "estat_condicional": conditional_state, "evidencia_condicional": conditional_evidence,
                 "components_repetits_ambigus": doc.get("components_repetits_ambigus"),
                 "components_energia_superposats_ambigus": doc.get("components_energia_superposats_ambigus"),
                 "estat_superposicio_energia": "revisio_solapament" if doc.get("components_energia_superposats_ambigus") else "sense_solapament_detectat",
             }
             basic_numeric = any(_finite_value(record.get(field)) for field in ("valor_numeric", "quantitat", "preu_unitari", "base_imposable", "import_calculat_eur"))
-            ambiguous = bool(record.get("ambiguitat_efectiva")) if pd.notna(record.get("ambiguitat_efectiva")) else False
             documentary_ok = record.get("estat_extraccio") == "extret" and basic_numeric and not ambiguous and not excluded
             overlap = _safe_positive_count(doc.get("components_energia_superposats_ambigus")) and _component_use_family(name)[2]
             diagnostic_row["motiu_aptitud_documental"] = (

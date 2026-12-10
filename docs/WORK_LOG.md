@@ -516,3 +516,16 @@ Una sola finestra per horitzó és massa petita per interpretar-la com a taxa ro
 
 - Python 3.11.15/pytest 9.2.0; proves focals: 7 + 10 = 17 passed, 1 warning AnyIO, cap teardown error, 112.52 s. Inclou integritat, rebuig d'incompatibilitat, cancel·lació entre orígens, represa i exportació final. Resultat aportat pel propietari, separat de l'execució Codex que va topar amb permisos temporals.
 - T15/T15.6 tancades dins l'abast sintètic. No acrediten rendiment real complet. Proper pas: regeneració controlada MAS-09 actual i experimentació real reduïda.
+
+## 2026-12-10 — FIN-B06-T14.1: contracte d'exportació MAS-09
+
+- Punt de partida `a243295` a `feature/forecasting`. El productor exporta els estats i la procedència estructurada de valor i condicional. El provider recupera l'evidència sense import de l'auditoria as-of i comprova els estats per document dins la cohort més recent.
+- Tres regressions focals amb factures sintètiques generades en memòria han passat. Tempo Happy i gas bimestral arriben a l'import explicatiu. PVPC amb trams ambigus i els ZIP legacy sense evidència d'estat continuen bloquejats. Les proves comproven que la factura posterior a l'origen queda exclosa i que l'emissió no acredita històricament la disponibilitat.
+- Execució amb l'entorn `ferms` i un `--basetemp` exclusiu fora del checkout, amb els avisos coneguts d'AnyIO/pytest i PyMuPDF. La regeneració local amb el tall 2026-02-28 està documentada a `BLOCK_06_STATUS.md`. L'avaluació real queda pendent del propietari.
+- Suite analítica de 18 mòduls amb les regressions integrades: 333 passades, 2 avisos, 228,90 s, codi 0. Windows ha denegat l'accés durant la neteja automàtica d'un temporal després de pytest. El cas de gas s'ha tornat a executar després d'alinear les dates del tram del PDF sintètic amb les factures d'entrada i ha passat.
+
+```powershell
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$base = Join-Path $env:TEMP ('fin-b06-t14-1-analitica-' + [guid]::NewGuid().ToString('N'))
+& $py -B -m pytest -p no:cacheprovider --basetemp $base -q --tb=short test_prediccio_pagaments.py test_prediccio_economia.py test_normalitzacio_moviments.py test_normalitzacio_historic_consum.py test_invoice_classification.py test_prediccio_consum.py test_incertesa_pagaments.py test_historic_pagaments.py test_conciliacio_economica.py test_components_economics.py test_calendari_explicatiu.py test_backtesting_pagaments.py test_backtesting_explicatiu.py test_models_explicatius.py test_diagnostic_components_batch.py test_models_components_energia_gas.py test_backtesting_components_explicatius.py test_integracio_models_explicatius.py
+```
