@@ -1,4 +1,4 @@
-"""Execució local de FIN-B06-T16 sobre fitxers seleccionats explícitament."""
+"""Avaluació operativa local sobre fitxers seleccionats explícitament (T16/T17)."""
 
 import argparse
 import json
@@ -31,6 +31,7 @@ from backtesting_explicatiu import (
     generar_origens_desenvolupament,
 )
 from backtesting_fisic import TALL, construir_avaluador_fisic, resumir_errors_fisics
+from candidats_economics_operatius import CANDIDATS, avaluar_candidats_origen
 from models_components_energia_gas import carregar_components_mas09_zip
 from models_explicatius import (
     POLITIQUES_DISPONIBILITAT,
@@ -54,12 +55,25 @@ DETAIL_BASELINE = (
     "prediccio_baseline_eur", "model_ocurrencia_baseline", "model_import_baseline",
     "politica_completesa_moviments",
 )
+DETAIL_ECONOMIC = (*DETAIL_BASELINE, "politica_disponibilitat")
+DETAIL_CANDIDATES = (
+    *DETAIL_ECONOMIC, "candidat", "regim_asof", "fase_bimestral", "grup_estacional", "estat_candidat_pur",
+    "observacions_import_candidat", "ultim_mes_import_candidat", "prediccio_pura_eur",
+    "prediccio_amb_fallback_eur", "estat_amb_fallback",
+)
+STARTUP_FIELDS = (
+    "servei", "ultim_mes_complet", "estat_model_ocurrencia", "estat_suficiencia_import",
+    "n_observacions_entrenament_ocurrencia", "n_observacions_entrenament_import",
+)
+CLAU_MENSUAL = ["servei", "data_origen", "mes_objectiu", "horitzo_meses"]
+VARIANTS = {"pur": "prediccio_pura_eur", "amb_fallback": "prediccio_amb_fallback_eur"}
 
 
 def _baseline_tables(rows, horizon):
     detail = pd.DataFrame(rows)
     if detail.empty:
         return detail, pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+    detail = detail[list(DETAIL_ECONOMIC)]
     detail["error_baseline_eur"] = detail["prediccio_baseline_eur"] - detail["actual_eur"]
     # Els resumidors compartits esperen el camp del candidat, absent en aquesta via.
     metrics_input = detail.assign(prediccio_candidat_eur=float("nan"))
@@ -96,6 +110,79 @@ def _compare_delays(detail):
     return pd.DataFrame(rows)
 
 
+def _common_service_totals(frame):
+    """Agrega únicament mesos amb els quatre serveis al mateix suport."""
+    keys = [field for field in CLAU_MENSUAL if field != "servei"]
+    grouped = frame.groupby(keys)
+    amounts = ["actual_eur", "prediccio_baseline_eur", "prediccio_candidat_eur"]
+    totals = grouped[amounts].sum(min_count=4)
+    potential = grouped["servei"].nunique().eq(4) & grouped["cas_potencial"].all()
+    return totals.where(potential, axis=0).assign(
+        cas_potencial=potential, servei="Conjunt quatre serveis", politica_disponibilitat="no_aplica",
+    ).reset_index()
+
+
+def _candidate_tables(rows, baseline, startup, horizon):
+    detail = pd.DataFrame(rows, columns=DETAIL_CANDIDATES)
+    startup_fields = (*STARTUP_FIELDS, "casos_potencials", "objectius_amb_sortida", "prediccions_baseline",
+                      "data_origen", "politica_completesa_moviments")
+    tables = {
+        "EXP-31_detall_candidats": detail, "EXP-31_metriques": pd.DataFrame(),
+        "EXP-32_acumulats": pd.DataFrame(), "EXP-32_resum": pd.DataFrame(),
+        "EXP-33_conjunt": pd.DataFrame(), "EXP-33_resum": pd.DataFrame(),
+        "EXP-34_arrencada_2023": pd.DataFrame(startup, columns=startup_fields),
+    }
+    if detail.empty:
+        return tables
+    detail["any_origen"] = detail["data_origen"].dt.year
+    for column in VARIANTS.values():
+        detail[column] = pd.to_numeric(detail[column], errors="coerce")
+        detail[column.replace("prediccio_", "error_")] = detail[column] - detail["actual_eur"]
+    detail["error_baseline_eur"] = detail["prediccio_baseline_eur"] - detail["actual_eur"]
+
+    reports = defaultdict(list)
+    for (model, delay), selection in detail.groupby(["candidat", "politica_completesa_moviments"]):
+        reference = baseline.loc[baseline["politica_completesa_moviments"].eq(delay)]
+        other_services = reference.loc[reference["servei"].ne(CANDIDATS[model])]
+        for variant, column in VARIANTS.items():
+            paired_input = selection.assign(prediccio_candidat_eur=selection[column])
+            labels = {"candidat_comparat": model, "variant": variant, "politica_completesa_moviments": delay}
+            breakdowns = [("global", "tots", paired_input)]
+            breakdowns.extend(("any_origen", str(year), group) for year, group in paired_input.groupby("any_origen"))
+            if CANDIDATS[model] == "Electricitat":
+                breakdowns.extend(("regim_asof", regime, group) for regime, group in paired_input.groupby("regim_asof"))
+            for dimension, value, group in breakdowns:
+                metrics = pd.concat([_metric_rows(group), _metric_rows(group.assign(horitzo_meses=pd.NA))])
+                reports["EXP-31_metriques"].append(metrics.drop(columns=[
+                    "casos_import_documental_estimats", "import_documental_candidat_estimat_eur",
+                ]).assign(desglossament=dimension, valor_desglossament=value, **labels))
+
+            portfolio = _common_service_totals(pd.concat([
+                paired_input, other_services.assign(prediccio_candidat_eur=other_services["prediccio_baseline_eur"]),
+            ], ignore_index=True))
+            for prefix, frame in (("EXP-32", paired_input), ("EXP-33", portfolio)):
+                accumulated = _accumulated_rows(frame, development_end=TALL)
+                accumulated = accumulated.loc[accumulated["horitzo_acumulat_meses"].le(horizon)]
+                name = "EXP-32_acumulats" if prefix == "EXP-32" else "EXP-33_conjunt"
+                reports[name].append(accumulated.assign(**labels))
+                reports[f"{prefix}_resum"].append(_accumulated_summary(accumulated).assign(**labels))
+    tables.update({name: pd.concat(frames, ignore_index=True) for name, frames in reports.items()})
+    return tables
+
+
+def _startup_baseline(baseline, rows, origin, delay):
+    if origin.year != 2023 or baseline.empty:
+        return []
+    observed = pd.DataFrame(rows).groupby("servei").agg(
+        casos_potencials=("cas_potencial", "sum"),
+        objectius_amb_sortida=("actual_eur", lambda values: values.gt(0).sum()),
+        prediccions_baseline=("prediccio_baseline_eur", "count"),
+    )
+    return baseline[list(STARTUP_FIELDS)].drop_duplicates("servei").join(observed, on="servei").assign(
+        data_origen=origin, politica_completesa_moviments=delay,
+    ).to_dict("records")
+
+
 def _calendar_summary(rows):
     frame = pd.DataFrame(rows)
     if frame.empty:
@@ -121,6 +208,7 @@ def _calendar_summary(rows):
 def executar_avaluacio_operativa(
     *, factures=None, moviments=None, components=None, origins, horizon=12, mode="complete",
     budget_seconds=None, checkpoint_root=None, resume_id=None, progress_callback=None,
+    candidats_economics=False,
 ):
     """Calcula només els escenaris demanats i conserva una unitat T15 per origen."""
     trace = ExecutionTrace()
@@ -132,6 +220,8 @@ def executar_avaluacio_operativa(
         raise ValueError("Cal un horitzó d'1 a 12 mesos")
     if resume_id and checkpoint_root is None:
         raise ValueError("Cal indicar el directori de checkpoints també en reprendre")
+    if candidats_economics and moviments is None:
+        raise ValueError("Els candidats econòmics necessiten moviments")
     sources = {
         key: frame for key, frame in (("factures", factures), ("moviments", moviments), ("mas09", components))
         if frame is not None
@@ -144,9 +234,13 @@ def executar_avaluacio_operativa(
     origin_keys = [o.isoformat() for o in origins]
     experiment_id = resume_id or new_experiment_id()
     store = None
+    code = (*CODI, "candidats_economics_operatius.py") if candidats_economics else CODI
     identity = build_execution_identity(
-        sources, parameters={"origenes": origin_keys, "horitzo_meses": horizon, "escenaris": scenarios},
-        code_files={name: ROOT / name for name in CODI},
+        sources, parameters={
+            "origenes": origin_keys, "horitzo_meses": horizon, "escenaris": scenarios,
+            **({"candidats_economics": list(CANDIDATS)} if candidats_economics else {}),
+        },
+        code_files={name: ROOT / name for name in code},
     )
     if checkpoint_root is not None:
         store = CheckpointStore(checkpoint_root, experiment_id)
@@ -200,19 +294,30 @@ def executar_avaluacio_operativa(
                 if event["event"] == "origin_started":
                     control.emit({**event, "scenario": scenario})
                     return
+                start = time.perf_counter()
+                origin = pd.Timestamp(event["origin"])
                 rows = [
                     {**{field: row[field] for field in DETAIL_BASELINE}, "politica_disponibilitat": "no_aplica"}
                     for row in event["tables"]["detall"] if row["mes_objectiu"] <= TALL
                 ]
-                save_origin(scenario, event["origin"], {"baseline": rows}, event["duration_seconds"])
+                origin_tables = {"baseline": rows}
+                if candidats_economics:
+                    reference, occurrence, monthly, movements = event["context_economic"]
+                    origin_tables["candidats"] = avaluar_candidats_origen(
+                        occurrence, monthly, movements, factures, rows, origin,
+                    )
+                    origin_tables["arrencada"] = _startup_baseline(reference, rows, origin, delay)
+                save_origin(scenario, event["origin"], origin_tables,
+                            event["duration_seconds"] + time.perf_counter() - start)
 
-            # Sense factures, provider ni callback de candidats, el motor T15
-            # només calcula les referències de registre consolidades.
+            # El motor T15 calcula les referències de registre consolidades.
+            # T17 consumeix el seu context as-of en el mateix checkpoint d'origen.
             executar_backtesting_rolling_origin_explicatiu(
                 pd.DataFrame(), moviments, dates_origen=origins, data_avaluacio=TALL + pd.offsets.MonthBegin(2),
                 predictor_candidat=None, retard_mesos_complets=delay, horitzo_maxim=horizon,
                 completed_origin_keys=complete[scenario], progress_callback=on_progress,
                 stop_requested=control.should_stop,
+                incloure_context_economic=candidats_economics,
             )
             trace.scenario(None)
     except KeyboardInterrupt:
@@ -248,6 +353,8 @@ def executar_avaluacio_operativa(
             "EXP-28_aparellades_R0_R1": _compare_delays(detail),
             "EXP-29_acumulats": accumulated, "EXP-29_resum": summary,
         })
+        if candidats_economics:
+            tables.update(_candidate_tables(all_rows["candidats"], detail, all_rows["arrencada"], horizon))
     status = "complete" if all(len(keys) == len(origins) for keys in complete.values()) else "partial"
     execution = execution_metadata(
         identity=identity, experiment_id=experiment_id, trace=trace, store=store,
@@ -257,10 +364,14 @@ def executar_avaluacio_operativa(
             "status": status, "stop_reason": control.stop_reason, "development_cutoff": TALL.date().isoformat(),
             "models": (["nivell_recent", "estacional_mateix_mes", "estacional_si_disponible",
                         "nivell_recent_regim_vigent"] if factures is not None else [])
-            + (["baseline"] if moviments is not None else []),
+            + (["baseline"] if moviments is not None else [])
+            + (list(CANDIDATS) if candidats_economics else []),
             "scenario_configuration": {
                 name: {"policy": name.removeprefix("fisic_"), "delay_months": None}
-                if name.startswith("fisic_") else {"policy": None, "delay_months": int(name[-1])}
+                if name.startswith("fisic_") else {
+                    "policy": None, "delay_months": int(name[-1]),
+                    **({"electricitat_disponibilitat_contractual": "acreditada"} if candidats_economics else {}),
+                }
                 for name in scenarios
             },
         },
@@ -268,7 +379,8 @@ def executar_avaluacio_operativa(
     if store:
         store.set_state(status, execution_session=execution["current_session"])
     metadata = {
-        "tasca": "FIN-B06-T16", "estat": status, "motiu_aturada": control.stop_reason,
+        "tasca": "FIN-B06-T17" if candidats_economics else "FIN-B06-T16",
+        "estat": status, "motiu_aturada": control.stop_reason,
         "experiment_id": experiment_id, "tall_desenvolupament": TALL.date().isoformat(),
         "horitzo_maxim": horizon, "origenes_configurats": origin_keys,
         "origenes_completats": {scenario: sorted(keys) for scenario, keys in complete.items()},
@@ -340,6 +452,7 @@ def main(argv=None):
     run.add_argument("--segons", type=float)
     run.add_argument("--checkpoints", type=Path)
     run.add_argument("--repren")
+    run.add_argument("--candidats-economics", action="store_true", help="avalua els candidats de desenvolupament T17")
     run.add_argument("--sortida", required=True, type=Path)
     gas = commands.add_parser("diagnosticar-gas")
     gas.add_argument("--pdf", type=Path, action="append", required=True)
@@ -362,6 +475,8 @@ def main(argv=None):
         tables = _diagnose_gas(opts.pdf, known)
         metadata = {"tasca": "FIN-B06-T16", "diagnostic": "gas", "tall_desenvolupament": TALL.date().isoformat()}
     else:
+        if opts.candidats_economics and not opts.moviments:
+            parser.error("Els candidats econòmics necessiten --moviments")
         if opts.mas09 and not opts.factures:
             parser.error("MAS-09 necessita les factures per enllaçar plantilles")
         invoices = None
@@ -396,6 +511,7 @@ def main(argv=None):
             factures=invoices, moviments=movements, components=components, origins=origins,
             horizon=opts.horitzo, mode=opts.mode, budget_seconds=opts.segons,
             checkpoint_root=opts.checkpoints, resume_id=opts.repren, progress_callback=display,
+            candidats_economics=opts.candidats_economics,
         )
     _write_zip(opts.sortida, tables, metadata)
     print(json.dumps(metadata, ensure_ascii=False), flush=True)

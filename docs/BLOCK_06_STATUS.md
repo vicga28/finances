@@ -1,10 +1,50 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-10 (FIN-B06-T16.1) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T17) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T17 — Candidats per a sortides mensuals registrades
+
+**T16.3, resultats de desenvolupament comunicats pel propietari.** El lot va completar 128/128 unitats, amb 32 orígens, H1–H12, quatre escenaris i tall el 28/02/2026. Va consumir 380,39 s de rellotge i 249,64 s de CPU. Segons l'auditoria comunicada, cap mes objectiu supera el tall i no hi ha claus duplicades. En la política d'emissió aproximada, electricitat té cobertura de 159/248, MAE de 23,88 kWh i biaix de +9,14 kWh. Gas té cobertura de 28/144, MAE de 29,44 kWh i biaix de −13,57 kWh. Cap estacional pur va obtenir predicció. El màxim d'observacions del mateix mes va ser de dues per a electricitat i una per a gas. Les 117 parelles elèctriques comunes amb històric físic compatible complet i restringit al règim obtenen les mateixes prediccions. Gas té set intervals físics aptes de 27. Les lectures absents o no aptes limiten la reconstrucció, i el model físic conserva els filtres, les unitats originals i l'històric compatible de Tempo Happy.
+
+Els MAE econòmics globals R1 són 1,992 EUR en 192 casos d'aigua, 10,579 EUR en 198 d'electricitat, 7,281 EUR en 222 de gas i 5,618 EUR en 198 de WiFi. L'error absolut anual conjunt comunicat és de 213,38 EUR en nou orígens comuns per a R0 i de 246,09 EUR en vuit per a R1. Totes aquestes finestres mostren sobreestimació. Els orígens de R0 i R1 es mantenen com a mostres de cada política. Codex ha treballat amb dades sintètiques. L'avaluació real de T17 i la selecció de model són pendents.
+
+### Regles fixades per a l'experiment
+
+| Servei | Candidat i mostra disponible a l'origen |
+|---|---|
+| Electricitat | Manté la regla d'ocurrència mensual consolidada. Reutilitza la mediana dels tres últims mesos amb sortida vàlida si tots els moviments de sortida de cada mes estan vinculats unívocament per `hash_pdf` a factures ordinàries del règim vigent. El període facturat ha de quedar dins la vigència i haver acabat a l'origen. La vigència exigeix `vigencia_contracte_des_de` explícita i `data_disponibilitat` acreditada, amb emissió coneguda a l'origen. `vigencia_contracte_fins_a`, quan hi és, és exclusiva. Una nova vigència documentada talla la projecció de l'anterior. Un conflicte o una vinculació insuficient deixa el candidat pur absent i activa el fallback quan el baseline és disponible. |
+| Gas | Dues medianes d'imports positius mensuals registrats en la fase de cobrament inferida amb la regla consolidada, amb els darrers 24 mesos complets de la sèrie prioritària com a màxim. Una agrupa octubre–març i abril–setembre per contrastar la temporada freda i temperada sobre els mesos de registre. L'altra usa trimestres naturals per detectar un patró més local amb una agrupació més ampla que el mes exacte. Cada grup exigeix dos mesos amb sortida positiva vàlida. Els mesos fora de fase valen zero estructural quan la fase està inferida. Una fase desconeguda o un grup insuficient en un mes de cobrament deixa el candidat pur absent. |
+| Aigua | Es manté la referència de registre i es conserva congelat el candidat explicatiu. |
+| WiFi | La referència continua sent l'últim pagament vàlid sota el patró mensual consolidat. En una prova futura, es podria aplicar una quota explícita només als mesos coberts per la vigència contractual acreditada i coneguda a l'origen, documentant data efectiva, import, condicions i si el primer càrrec té prorrateig. Quan aquests camps manquin, el darrer pagament vàlid continua sent la referència. |
+
+L'emissió serveix per limitar l'evidència disponible i per a l'escenari físic amb proxy de T16. La data d'inici contractual prové exclusivament del camp explícit. Una etiqueta de règim, una data de factura o una coincidència d'import/data no acrediten la vinculació de moviments. S'ha descartat el tall elèctric heurístic a partir de l'emissió o del primer mes del nou règim. Els exports habituals poden mancar dels camps contractuals acreditats i del hash al CSV de moviments. En aquest cas l'experiment mostra la causa d'absència i el fallback. MAS-09 conserva l'ús físic de T16. Els grups de gas són mesos **de registre** i poden sumar més d'una sortida vàlida al mateix mes, d'acord amb l'objectiu mensual existent.
+
+Els candidats purs apliquen les regles d'ocurrència i d'import al registre original visible a R0/R1. Les correccions manuals no tenen data de coneixement acreditada i una reassignació retrospectiva podria fer entrar un moviment posterior en un mes d'entrenament. El baseline de comparació, el fallback i els observats conserven la reconstrucció consolidada amb correccions. La fase o la presència d'una predicció pura poden diferir si una correcció afecta els mesos d'entrenament. El registre original continua sent una aproximació as-of en absència de snapshots.
+
+### Lectura de la comparació
+
+| Taula | Ús |
+|---|---|
+| EXP-31 | Detall pur, fallback i baseline sobre els mateixos objectius. Mètriques individuals i aparellades, globals i H1–H12, amb desglossaments per any de l'origen i règim elèctric acreditat a l'origen. Un horitzó buit agrega tots els leads. El detall distingeix import positiu, zero estructural i absència. |
+| EXP-32 | Acumulats individuals a 3, 6 i 12 mesos per variant i baseline, amb mètriques pròpies i aparellades. Calen tots els mesos i observacions de la finestra. |
+| EXP-33 | Suma de les sortides dels quatre serveis abans de calcular l'error, substituint el baseline d'un sol servei pel candidat indicat i mantenint els altres tres. Els errors aparellats de cada comparació usen només les finestres completes compartides amb el baseline. |
+| EXP-34 | Disponibilitat el 2023 per origen, servei i R0/R1, amb les observacions d'entrenament, l'estat d'ocurrència, la suficiència d'import i el recompte d'objectius amb sortides. |
+
+L'absència de prediccions dels baselines el 2023 és prevista. L'històric prioritari arrenca el juliol i l'origen de desembre té, com a màxim, cinc mesos complets R0 i quatre R1. Electricitat i WiFi requereixen vuit mesos aptes per inferir periodicitat mensual i una freqüència del 80%. Aigua i gas necessiten tres mesos observats de cada paritat i superar els llindars de freqüència bimestral. Els moviments reals dels mesos objectiu són posteriors a l'origen i poden servir per avaluar, sense participar en l'entrenament.
+
+Cada comparació manté la mateixa definició física i econòmica d'horitzó de T16 i separa R0 de R1. El biaix és predicció menys observat. Un MAE menor sobre cobertura pròpia reduïda no justifica la selecció. Cal llegir conjuntament la cobertura, les mètriques de la intersecció i el resultat amb fallback, i tenir present que les finestres solapades comparteixen observacions.
+
+### Execució local amb les fonts de T16.3
+
+Des de l'arrel del repositori, `$py` és el Python de `ferms`, `$privat` és el directori privat i `$fontsT163` conté els mateixos arguments de font de T16.3 (`--factures`, `--moviments` i `--mas09` si es va usar). Usa un directori de checkpoints T17 separat, de manera que els checkpoints T16.3 conservin el seu codi i configuració. Per reprendre, afegeix `--repren 'ID_mostrat'` a la mateixa invocació.
+
+```powershell
+& $py -B diagnostic_previsio_operativa.py avaluar @fontsT163 --candidats-economics --origen-inici 2023-07-01 --origen-fi 2026-02-01 --horitzo 12 --mode complete --segons 1800 --checkpoints (Join-Path $privat 'checkpoints-t17') --sortida (Join-Path $privat 'T17-complet.zip')
+```
 
 ## FIN-B06-T16 — Avaluació de la via predictiva operativa
 

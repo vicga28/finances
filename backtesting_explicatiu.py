@@ -115,7 +115,9 @@ def _filter_raw_as_of(raw: pd.DataFrame, origin: pd.Timestamp, policy: str) -> t
     return selected, counts
 
 
-def _selected_baseline_predictions(historic: dict, origin: pd.Timestamp, horizon: int) -> pd.DataFrame:
+def _selected_baseline_predictions(
+    historic: dict, origin: pd.Timestamp, horizon: int, *, include_diagnostics=False,
+) -> pd.DataFrame:
     result = predecir_pagaments(
         historic, data_referencia=origin, horitzo_meses=horizon,
         incloure_transicio=False, finestra_ocurrencia_meses=12,
@@ -139,6 +141,11 @@ def _selected_baseline_predictions(historic: dict, origin: pd.Timestamp, horizon
                 "prediccio_baseline_eur": _finite(row.get("import_calendari_mes_probable_eur")),
                 "model_ocurrencia_baseline": occurrence,
                 "model_import_baseline": amount,
+                **({field: row[field] for field in (
+                    "ultim_mes_complet", "probabilitat_ocurrencia_sortida", "fase_bimestral_inferida",
+                    "estat_model_ocurrencia", "estat_suficiencia_import",
+                    "n_observacions_entrenament_ocurrencia", "n_observacions_entrenament_import",
+                )} if include_diagnostics else {}),
             })
     return pd.DataFrame(rows)
 
@@ -416,6 +423,7 @@ def executar_backtesting_rolling_origin_explicatiu(
     completed_origin_keys: Iterable[str] = (),
     progress_callback: Callable[[dict], None] | None = None,
     stop_requested: Callable[[], bool] | None = None,
+    incloure_context_economic: bool = False,
 ) -> dict[str, pd.DataFrame]:
     """Avalua un callback candidat contra el baseline sobre origins/mesos iguals.
 
@@ -428,6 +436,9 @@ def executar_backtesting_rolling_origin_explicatiu(
     ``consum_previst``, ``import_factura_estimat_eur``,
     ``import_pagament_previst_eur`` i ``mes_pagament_previst``. El callback ha
     de ser pur i no ha d'accedir a fora de ``mostra``.
+
+    Si es demana, el callback de progrés també rep el context econòmic de
+    l'origen completat amb els diagnòstics del baseline i moviments as-of.
     """
     if politica_disponibilitat not in {"acreditada", "emissio_aproximada"}:
         raise ValueError("política temporal desconeguda")
@@ -471,6 +482,10 @@ def executar_backtesting_rolling_origin_explicatiu(
         movements_for_development, data_referencia=evaluation,
         retard_mesos_complets=retard_mesos_complets,
     )
+    candidate_historic = construir_historic_pagaments(
+        movements_for_development, data_referencia=evaluation,
+        retard_mesos_complets=retard_mesos_complets, aplicar_correccions=False,
+    ) if incloure_context_economic else None
     monthly_actual = historic.get("historic_mensual", pd.DataFrame()).copy(deep=True)
     monthly_actual["_month"] = pd.to_datetime(monthly_actual.get("mes_clau"), errors="coerce").dt.to_period("M").dt.to_timestamp()
     actual_map = {
@@ -614,7 +629,9 @@ def executar_backtesting_rolling_origin_explicatiu(
         )
         baseline_horizon = min(horitzo_maxim, months_to_development_end)
         baseline = (
-            _selected_baseline_predictions(historic, origin, baseline_horizon)
+            _selected_baseline_predictions(
+                historic, origin, baseline_horizon, include_diagnostics=incloure_context_economic,
+            )
             if baseline_horizon > 0 else pd.DataFrame()
         )
         baseline_by_key = {
@@ -801,7 +818,6 @@ def executar_backtesting_rolling_origin_explicatiu(
                 })
         duration = time.perf_counter() - origin_started_at
         completed.add(origin_key)
-        origin_durations.append(duration)
         if progress_callback is not None:
             delta_rows = {
                 name: rows[row_offsets[name]:]
@@ -815,13 +831,33 @@ def executar_backtesting_rolling_origin_explicatiu(
             }
             if incloure_candidat_ordinari or ordinary_trace_rows:
                 delta_rows["traçabilitat_cost_ordinari"] = ordinary_trace_rows[row_offsets["traçabilitat_cost_ordinari"]:]
-            progress_callback({
+            event = {
                 "event": "origin_completed", "origin": origin_key,
                 "origin_index": origin_index, "origin_count": len(origins),
-                "duration_seconds": duration,
-                "elapsed_seconds": time.perf_counter() - started_at,
                 "tables": delta_rows,
+            }
+            if incloure_context_economic:
+                monthly = candidate_historic["historic_mensual"]
+                visible_months = monthly.loc[
+                    monthly["mes_clau"].le(last_complete_movement_month.strftime("%Y-%m"))
+                    & monthly["estat_completesa"].eq("complet")
+                    & monthly["periode_historic"].isin(movement_periods)
+                ]
+                individual = candidate_historic["moviments_individuals"]
+                visible_movements = individual.loc[
+                    individual["servei"].eq("Electricitat")
+                    & individual["mes_clau_efectiu"].isin(visible_months["mes_clau"])
+                ]
+                occurrence = _selected_baseline_predictions(
+                    {"historic_mensual": visible_months, "retard_mesos_complets": retard_mesos_complets},
+                    origin, 1, include_diagnostics=True,
+                ) if baseline_horizon > 0 else pd.DataFrame()
+                event["context_economic"] = (baseline, occurrence, visible_months, visible_movements)
+                duration = time.perf_counter() - origin_started_at
+            progress_callback({
+                **event, "duration_seconds": duration, "elapsed_seconds": time.perf_counter() - started_at,
             })
+        origin_durations.append(duration)
     details = pd.DataFrame(detail_rows)
     paired_mask = details[["actual_eur", "prediccio_candidat_eur", "prediccio_baseline_eur"]].notna().all(axis=1) if not details.empty else pd.Series(dtype=bool)
     if not details.empty:

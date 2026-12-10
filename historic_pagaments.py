@@ -101,6 +101,7 @@ def construir_historic_pagaments(
     retard_mesos_complets: int = 1,
     mesos_exclosos: Iterable = (),
     serveis_exclosos: Iterable[str] = (),
+    aplicar_correccions: bool = True,
 ) -> dict[str, object]:
     """Construeix les files individuals i una graella mensual per servei.
 
@@ -108,13 +109,17 @@ def construir_historic_pagaments(
     determinista. Els mesos complets absents equivalen a zero registres; els
     provisionals/parcials sense files mantenen els totals nuls. Els moviments
     originals i les correccions aplicades queden traçables.
+    Els experiments as-of poden usar el registre original quan la data de
+    coneixement de les correccions no està acreditada.
     """
     reference = _data_referencia(data_referencia)
     if isinstance(retard_mesos_complets, bool) or not isinstance(retard_mesos_complets, int) or retard_mesos_complets < 0:
         raise ValueError("retard_mesos_complets ha de ser un enter no negatiu")
 
     originals = moviments_df.copy(deep=True) if isinstance(moviments_df, pd.DataFrame) else pd.DataFrame()
-    corrected, correction_audit = aplicar_correccions_manuals_moviments(originals)
+    corrected, correction_audit = (
+        aplicar_correccions_manuals_moviments(originals) if aplicar_correccions else (originals, pd.DataFrame())
+    )
     prepared = preparar_moviments_economics(corrected)
     fields = prepared.attrs["columnes_diagnostiques"]
     n = len(prepared)
