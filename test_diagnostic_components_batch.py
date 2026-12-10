@@ -869,7 +869,7 @@ def test_mas09_pvpc_section_heading_does_not_resolve_unlabelled_tranches():
 def test_documentary_absence_requires_bounded_complete_detail(adjustment, expected_state, expected_class):
     source = NATURGY_ORDINARY_SYNTHETIC.replace(
         "Término fijo", "Detalle de la factura\nTérmino fijo"
-    ).replace("Total gas\n16,32 EUR", adjustment)
+    ).replace("Base imponible", f"{adjustment}\nBase imponible")
     report = processar_lot_documents([{"pdf_bytes": _pdf_multiline(source), "companyia": "Naturgy"}])
     assert report["errors"] == 0
     mas09 = carregar_components_mas09_zip(exportar_informe_zip(report, nomes_desenvolupament=True))
@@ -884,7 +884,8 @@ def test_documentary_absence_requires_bounded_complete_detail(adjustment, expect
     if expected_state == "absencia_observada":
         assert discount["estat_condicional"] == "indeterminat"
         assert discount["abast_detall_economic"].startswith("1:")
-        assert discount["subtotals_detall_conciliats"] == "base_imposable_abans_iva"
+        assert discount["subtotals_detall_conciliats"] == "base_imposable_abans_iva|subtotal_gas"
+        assert discount["import_ordinari_documentat_eur"] == pytest.approx(19.75)
         counts = report["tables"]["MAS-10"].loc[lambda t: t["component"].eq("descompte")]
         assert counts["documents_absencia_observada_mostra"].eq(1).all()
         assert counts["documents_denominador_component_aplicable"].eq(1).all()

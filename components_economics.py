@@ -301,7 +301,7 @@ def _definitions(companyia: str) -> list[tuple[str, str, str, str, str]]:
     total_pattern = r"total\s+a\s+pagar|total\s+importe\s+factura|importe\s+factura|total\s+factura|importe\s+total(?!\s+iva)|^total\s+[-+]?\d"
     common = [
         ("total_factura", "total_factura", "total", "total", total_pattern),
-        ("subtotal_gas", "energia", "subtotal", "agregat", r"^gas(?:\s+[-+]?\d|$)"),
+        ("subtotal_gas", "energia", "subtotal", "agregat", r"^(?:total\s+)?gas(?:\s*[:：]?\s+[-+]?\d|\s*[:：]?$)"),
         ("subtotal_energia", "energia", "subtotal", "agregat", r"^energ[ií]a(?:\s+[-+]?\d|$)"),
         ("subtotal_potencia", "potencia", "subtotal", "agregat", r"^potencia(?:\s+[-+]?\d|$)"),
         ("subtotal_altres", "altres", "subtotal", "agregat", r"^(?:varios|otros(?:\s+conceptos)?)(?:\s+[-+]?\d|$)"),
@@ -349,7 +349,7 @@ _STANDALONE_MONEY_LABEL = re.compile(
     r"(?i)^(?:importe\s+total|total\s+a\s+pagar|total(?:\s+(?:importe\s+)?factura)?|importe\s+factura|"
     r"facturaci[oó]n\s+por\s+(?:potencia\s+contratada|energ[ií]a\s+consumida)(?:\s*\([^)]*\))?|"
     r"por\s+(?:potencia\s+contratada|energ[ií]a\s+consumida)|"
-    r"gas|energ[ií]a|potencia|varios|otros(?:\s+conceptos)?|impuestos|iva(?:\s+normal)?|"
+    r"(?:total\s+)?gas|energ[ií]a|potencia|varios|otros(?:\s+conceptos)?|impuestos|iva(?:\s+normal)?|"
     r"costes?\s+de\s+la\s+energ[ií]a|"
     r"base\s+imponible|base\s+imposable|t[eé]rmino\s+fijo|t[eé]rmino\s+variable|"
     r"otros\s+conceptos\s+gas|pot\.?\s*(?:punta|valle)|energ[ií]a\s+happy|"
@@ -596,7 +596,10 @@ def _pvpc_tariff_rows(text: str, *, companyia: str, nature: str, cause: str,
     pending_period = None
     period_label = re.compile(r"(?i)^P([123])\s*(?:\([^)]*\))?$")
     detail_head = re.compile(r"(?i)^facturaci[oó]n\s+por\s+(potencia\s+contratada|energ[ií]a\s+consumida)")
-    end_head = re.compile(r"(?i)^(?:financiaci[oó]n|impuesto\s+electricidad|alquiler\s+(?:del\s+)?contador|iva\s+normal|total\b|importe\s+factura)")
+    end_head = re.compile(
+        r"(?i)^(?:costes?\s+de\s+la\s+energ[ií]a|financiaci[oó]n|impuesto\s+electricidad|"
+        r"alquiler\s+(?:del\s+)?contador|iva\s+normal|total\b|importe\s+factura)"
+    )
 
     def parse_candidate(value, active_section, label_hint, line_number, source_count):
         quantities = [item for item in _QUANTITY_RE.finditer(value) if item.group(2).casefold() in {"kw", "kwh"}]
@@ -1350,10 +1353,10 @@ def extreure_components_economics(
                              estat_valor=value_state,
                              unitat_original="sense símbol EUR; etiqueta monetària explícita" if contextual_token else None))
         detail = _detail_fields(line)
-        if auditar_abast and any(
-            row["estat_extraccio"] in {"extret", "no_aplicable_acreditat"}
-            and row["rol_valor"] in {"component", "subtotal", "total"}
-            for row in rows[row_start:]
+        if auditar_abast and (
+            any(row["estat_extraccio"] in {"extret", "no_aplicable_acreditat"}
+                and row["rol_valor"] in {"component", "subtotal", "total"} for row in rows[row_start:])
+            or any(expression.fullmatch(line.strip(" .:")) for expression in _CONDITIONAL_NOT_APPLICABLE.values())
         ):
             explained_lines.update(range(line_record["linia_origen"] - 1, line_record["linia_fi_origen"]))
         for row in rows[row_start:]:

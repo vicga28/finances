@@ -330,9 +330,10 @@ def test_batch_mas09_zip_contract_reaches_provider(service, template, cadence, c
          "Tipus": "Fixe", "Categoria": "Serveis", "Concepte": service, "Import": row.import_total}
         for row in invoices.itertuples()
     ])
-    def forecast(source, policy="emissio_aproximada"):
+    def forecast(source, policy="emissio_aproximada", *, ordinary=False):
         provider = construir_driver_provider_diagnostic(
             movements, source, retard_mesos_complets=0, factures_raw_df=invoices,
+            incloure_candidat_ordinari=ordinary,
         )
         return provider(
             training, servei=service, data_origen=origin, mes_objectiu=target, horitzo_meses=cadence,
@@ -341,6 +342,21 @@ def test_batch_mas09_zip_contract_reaches_provider(service, template, cadence, c
 
     observed = forecast(components)
     trace = observed["traçabilitat_periodes"]
+    if service == "Gas":
+        additive = forecast(components, ordinary=True)
+        additive_trace = additive["traçabilitat_periodes"]
+        pd.testing.assert_frame_equal(
+            additive_trace.drop(columns="component_model_result"),
+            trace.drop(columns="component_model_result"),
+        )
+        pd.testing.assert_frame_equal(
+            additive_trace.iloc[0]["component_model_result"]["components"],
+            trace.iloc[0]["component_model_result"]["components"],
+        )
+        assert additive["import_pagament_previst_eur"] == observed["import_pagament_previst_eur"]
+        ordinary_trace = additive["traçabilitat_cost_ordinari"]
+        assert len(ordinary_trace) == len(trace)
+        assert ordinary_trace["import_total_estimat_eur"].isna().all()
     assert len(trace) == 1, observed
     period = trace.iloc[0] if isinstance(trace, pd.DataFrame) else trace[0]
     past = components.drop(index=future_rows.index)

@@ -36,11 +36,15 @@ _SECTION_LABEL = re.compile(
 )
 _INVOICE_CLOSING = re.compile(r"(?i)^(?:total a pagar|total (?:importe )?factura|import total)\b")
 _AMOUNT_MARKER = re.compile(r"(?i)€|\bEUR\b")
+_UNLABELLED_MONETARY_DETAIL = re.compile(
+    r"(?i)^(?:cargos?|ajuste|compensaci[oó]n|bonificaci[oó]n|descuento|penalizaci[oó]n)\b"
+    r".*\d+[,.]\d{2}(?!\d)"
+)
 _EVIDENCE_PATTERNS = {
     "regularitzacio": (
         EXTRAORDINARY, "ajust_retrospectiu_documentat",
         re.compile(r"(?i)^(?:regularizaci[oó]n|regularitzaci[oó]|ajuste|ajust)\s+(?:de|por|d[e']|per)\s+"
-                   r"(?:per[ií]odos? anteriores?|period[e]s? anteriors?|lectura anterior|factura anterior)\b"),
+                   r"(?:per[ií]odos? anterior(?:es)?|period[e]s? anteriors?|lectura anterior|factura anterior)\b"),
     ),
     "abonament": (
         EXTRAORDINARY, "abonament_rectificatiu_documentat",
@@ -113,7 +117,7 @@ def documentar_evidencia_economica(components, pages, assigned_by_page, reconstr
                    for cls, _, pattern in _EVIDENCE_PATTERNS.values()):
                 unresolved_extraordinary = True
                 continue
-            if _AMOUNT_MARKER.search(line) or inside:
+            if _AMOUNT_MARKER.search(line) or _UNLABELLED_MONETARY_DETAIL.search(line) or inside:
                 unassigned += 1
 
     reasons = []
@@ -150,10 +154,16 @@ def documentar_evidencia_economica(components, pages, assigned_by_page, reconstr
     if template == "plantilla-naturgy-gas-ordinaria-v1":
         values = detail.loc[detail["component"].eq("base_imposable"), "valor_numeric"].dropna().unique()
         pretax = additive.loc[~additive["component"].isin(["iva", "terme_variable"])]
-        if len(values) == 1 and _matches(float(values[0]), _sum_rows(pretax)):
+        pretax_amount = _sum_rows(pretax)
+        if len(values) == 1 and _matches(float(values[0]), pretax_amount):
             subtotals.append("base_imposable_abans_iva")
         else:
             reasons.append("subtotal_fiscal_no_conciliat")
+        gas_subtotal = detail.loc[detail["component"].eq("subtotal_gas"), "valor_numeric"].dropna().unique()
+        if len(gas_subtotal) == 1 and _matches(float(gas_subtotal[0]), pretax_amount):
+            subtotals.append("subtotal_gas")
+        elif len(gas_subtotal):
+            reasons.append("subtotal_gas_no_conciliat")
     elif template == "plantilla-energia-xxi-pvpc":
         for aggregate, (prefix, other_names) in PVPC_AGGREGATE.items():
             parts = additive.loc[additive["component"].str.startswith(prefix) | additive["component"].isin(other_names)]
@@ -164,12 +174,17 @@ def documentar_evidencia_economica(components, pages, assigned_by_page, reconstr
                 reasons.append(f"subtotal_no_conciliat:{aggregate}")
     else:
         reasons.append("perfil_abast_no_validat")
+    ordinary_documented = (
+        reconstruction.get("total_documental_eur")
+        if not reasons and additive["classe_economica"].isin({STRUCTURAL, RECURRING}).all() else None
+    )
     return {
         "estat_abast_detall_economic": "detall_ordinari_acreditat" if not reasons else "abast_insuficient",
         "motius_abast_detall_economic": "|".join(reasons),
         "abast_detall_economic": ":".join(map(str, bounds)) if bounds else None,
         "subtotals_detall_conciliats": "|".join(subtotals),
         "linies_economiques_no_assignades": unassigned,
+        "import_ordinari_documentat_eur": ordinary_documented,
     }
 
 

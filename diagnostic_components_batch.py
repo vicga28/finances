@@ -722,7 +722,7 @@ MAS09_USES = (
 )
 DOCUMENTARY_SCOPE_FIELDS = (
     "estat_abast_detall_economic", "motius_abast_detall_economic", "abast_detall_economic",
-    "subtotals_detall_conciliats", "linies_economiques_no_assignades",
+    "subtotals_detall_conciliats", "linies_economiques_no_assignades", "import_ordinari_documentat_eur",
 )
 
 

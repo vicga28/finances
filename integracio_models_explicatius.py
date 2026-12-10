@@ -436,6 +436,7 @@ def estimar_import_documental_asof(
     unitat_consum: str | None, dies_prevists: int,
     fallback_baseline_eur: float | None = None, minim_documents: int = 3,
     contracte_condicionals_pendents: tuple[str, ...] = (),
+    quantitats_consum_acreditades: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Projecta import documental usant només drivers/tarifes fiscals as-of.
 
@@ -532,7 +533,12 @@ def estimar_import_documental_asof(
         trace["motiu_import_no_disponible"] = "parametres_tarifaris_absents_o_ambigus:" + ";".join(missing)
         return trace
 
-    if variable_components:
+    if variable_components and quantitats_consum_acreditades is not None:
+        for component in variable_components:
+            value = _finite(quantitats_consum_acreditades.get(component))
+            if value is not None and value >= 0:
+                quantities[component] = value
+    elif variable_components:
         linked_regime = linked.loc[
             linked.get("servei", pd.Series(index=linked.index, dtype="object")).astype("string").str.casefold().eq(servei.casefold())
             & linked.get("regim_tarifari", pd.Series(index=linked.index, dtype="object")).astype("string").str.casefold().eq(str(regim_tarifari).casefold())
@@ -994,6 +1000,7 @@ def construir_driver_provider_diagnostic(
     *,
     retard_mesos_complets: int,
     factures_raw_df: pd.DataFrame | None = None,
+    incloure_candidat_ordinari: bool = False,
 ):
     """Deriva calendari i consum físic per origen, sense forçar cap import.
 
@@ -1010,6 +1017,8 @@ def construir_driver_provider_diagnostic(
     corrected_movements, _ = aplicar_correccions_manuals_moviments(movements)
     prepared_movements = preparar_moviments_economics(corrected_movements)
     from backtesting_execution import dataframe_fingerprint
+    if incloure_candidat_ordinari:
+        from models_cost_ordinari import estimar_cost_ordinari_asof, preparar_context_cost_ordinari
 
     def max_date(frame: pd.DataFrame, fields: tuple[str, ...]) -> pd.Timestamp | pd.NaT:
         for field in fields:
@@ -1193,6 +1202,11 @@ def construir_driver_provider_diagnostic(
                 "components_exclosos_asof": components_excluded_asof,
                 "moviments_exclosos_asof": movements_excluded_asof,
             }
+            if incloure_candidat_ordinari and servei in {"Electricitat", "Gas"}:
+                cache[cache_key]["context_cost_ordinari"] = preparar_context_cost_ordinari(
+                    components, servei=servei, data_origen=origin,
+                    politica_disponibilitat=politica_disponibilitat,
+                )
 
         cached = cache[cache_key]
         calendar = cached["calendar"]["calendari"].copy(deep=True)
@@ -1246,6 +1260,8 @@ def construir_driver_provider_diagnostic(
             )["components"]
 
         physical_rows = []
+        ordinary_rows = []
+        ordinary_context = cached.get("context_cost_ordinari")
         for _, period in scheduled.iterrows():
             estimate = estimar_consum_fisic_per_periode(
                 training,
@@ -1258,6 +1274,17 @@ def construir_driver_provider_diagnostic(
             period_start = pd.to_datetime(period.get("periode_facturacio_inici_previst"), errors="coerce")
             period_end = pd.to_datetime(period.get("periode_facturacio_fi_previst"), errors="coerce")
             days = int((period_end.normalize() - period_start.normalize()).days + 1) if pd.notna(period_start) and pd.notna(period_end) else 0
+            if ordinary_context is not None:
+                ordinary_rows.append({
+                    "servei": servei, "data_origen": origin, "mes_objectiu": target,
+                    "periode_facturacio_inici_previst": period_start, "periode_facturacio_fi_previst": period_end,
+                    "mes_registre_economic_probable": period.get("mes_registre_economic_probable"),
+                    "consum_previst": estimate.get("consum_previst"), "unitat_consum": estimate.get("unitat"),
+                    "retard_mesos_complets": retard_mesos_complets,
+                    **estimar_cost_ordinari_asof(
+                        ordinary_context, training, servei=servei, consum_fisic=estimate, dies_prevists=days,
+                    ),
+                })
             economics = estimar_import_documental_asof(
                 selected_components, linked_components,
                 servei=servei, data_origen=origin,
@@ -1417,7 +1444,7 @@ def construir_driver_provider_diagnostic(
         trace["import_mensual_previst_eur"] = monthly_prediction
         trace["import_factura_mensual_complet_eur"] = monthly_document_amount
         trace["motiu_prediccio_mensual_no_disponible"] = "" if monthly_prediction is not None else no_availability_reason
-        return {
+        result = {
             "servei": servei,
             "regim_tarifari": regime,
             "mes_pagament_previst": target if monthly_prediction is not None else None,
@@ -1457,5 +1484,8 @@ def construir_driver_provider_diagnostic(
             "informacio_futura_exclosa": True,
             "zero_estructural_acreditat": False,
         }
+        if ordinary_context is not None:
+            result["traçabilitat_cost_ordinari"] = pd.DataFrame(ordinary_rows)
+        return result
 
     return provider
