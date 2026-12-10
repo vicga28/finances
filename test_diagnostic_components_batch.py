@@ -1,9 +1,13 @@
 from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import fitz
 import pandas as pd
 import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
 
 from diagnostic_components_batch import (
     PARSER_FAMILY_OPTIONS,
@@ -24,7 +28,12 @@ from diagnostic_components_batch import (
     seleccionar_mostres_representatives_mas08,
     sha256_document,
 )
-from test_components_economics import NATURGY_ORDINARY_SYNTHETIC, NATURGY_RECTIFICATIVE_SYNTHETIC
+from test_components_economics import (
+    ENDESA_TEMPO_HAPPY_SYNTHETIC,
+    ENERGIA_XXI_PVPC_SYNTHETIC,
+    NATURGY_ORDINARY_SYNTHETIC,
+    NATURGY_RECTIFICATIVE_SYNTHETIC,
+)
 
 
 def _pdf(text: str) -> bytes:
@@ -740,6 +749,140 @@ def test_mass_individual_diagnostic_uses_selected_loaded_pdf_and_exposes_only_st
     assert not result["components"].empty
     assert "tokens_numerics" in result["context_cmp03"]
     assert "text_original_complet" in result  # només per render local; no s'incorpora a les exportacions MAS/SIG
+
+
+def test_mass_screen_opens_cmp04_and_requires_review_before_download(monkeypatch):
+    private_marker = "cmp04-synthetic@example.invalid"
+    payload = _pdf_multiline(
+        "Factura de gas\nNaturgy\nFecha de emisión: 15/02/2026\n"
+        f"Contacto de factura: {private_marker}\nTotal a pagar: 19,75 EUR"
+    )
+    fingerprint = sha256_document(payload)
+    review_key = f"mass_cmp04_review_{fingerprint}"
+    confirm_key = f"mass_cmp04_confirm_{fingerprint}"
+    download_key = f"mass_cmp04_download_{fingerprint}"
+    downloads = {}
+
+    def upload(label, **_kwargs):
+        if label == "Selecciona PDFs de companyies energètiques":
+            return [SimpleNamespace(getvalue=lambda: payload)]
+        return None
+
+    original_download = st.download_button
+
+    def observe_download(*args, **kwargs):
+        if kwargs.get("key") == download_key:
+            downloads[download_key] = (kwargs["disabled"], kwargs["data"])
+        return original_download(*args, **kwargs)
+
+    monkeypatch.setattr(st, "file_uploader", upload)
+    monkeypatch.setattr(st, "download_button", observe_download)
+    screen = AppTest.from_file(str(Path(__file__).with_name("diagnostic_components_economics_batch.py")),
+                               default_timeout=20).run()
+    next(button for button in screen.button if button.label == "Processar lot localment").click().run()
+    documents = screen.multiselect(key="mass_mas08_selected_documents")
+    documents.select(f"DOC-{fingerprint[:24].upper()}").run()
+
+    assert not screen.exception
+    assert any(private_marker in item.value for item in screen.text)
+    review = screen.text_area(key=review_key).value
+    assert "Total a pagar" in review
+    assert "[DADA PERSONAL ELIMINADA]" in review
+    assert private_marker not in review
+    assert not screen.checkbox(key=confirm_key).value
+    assert downloads[download_key][0] is True
+
+    edited = "Versió sintètica revisada: 19,75 EUR"
+    screen.text_area(key=review_key).set_value(edited).run()
+    assert downloads[download_key][0] is True
+    screen.checkbox(key=confirm_key).check().run()
+    assert not screen.exception
+    disabled, exported = downloads[download_key]
+    assert disabled is False
+    assert exported.endswith(edited)
+    assert private_marker not in exported
+    assert "Total a pagar" not in exported
+
+
+def test_mas09_tempo_happy_ignores_explicit_information_already_in_detail():
+    text = ENDESA_TEMPO_HAPPY_SYNTHETIC + (
+        "\nDesglose informativo de otros cargos incluidos en Varios: "
+        "Bono Social 0,18 EUR; Alquiler del contador 0,74 EUR"
+        "\nInformación sobre la regularización:"
+    )
+    report = processar_lot_documents([{"pdf_bytes": _pdf_multiline(text), "companyia": "Endesa"}])
+    assert report["errors"] == 0
+    rows = report["tables"]["MAS-09"].set_index("component")
+    for component in ("altres_carregs", "regularitzacio"):
+        assert rows.at[component, "estat_valor"] == "absent"
+        assert rows.at[component, "estat_condicional"] == "indeterminat"
+        assert rows.at[component, "evidencia_condicional"] == "sense_indici_condicional"
+        assert pd.isna(rows.at[component, "valor_numeric"])
+    assert rows.at["subtotal_altres", "valor_numeric"] == pytest.approx(0.92)
+    assert rows.at["bo_social", "valor_numeric"] == pytest.approx(0.18)
+    assert rows.loc["lloguer_comptador", "valor_numeric"].tolist() == pytest.approx([0.21, 0.53])
+    assert report["documents"].iloc[0]["residual_documental_menys_components_eur"] == pytest.approx(0)
+
+
+@pytest.mark.parametrize("heading", ["Otros conceptos gas", "Otros conceptos de gas:"])
+def test_mas09_gas_section_heading_does_not_count_as_a_separate_charge(heading):
+    text = NATURGY_ORDINARY_SYNTHETIC.replace("Otros conceptos gas", heading)
+    report = processar_lot_documents([{"pdf_bytes": _pdf_multiline(text), "companyia": "Naturgy"}])
+    assert report["errors"] == 0
+    rows = report["tables"]["MAS-09"].set_index("component")
+    assert rows.at["altres_carregs", "estat_condicional"] == "indeterminat"
+    assert rows.at["altres_carregs", "evidencia_condicional"] == "sense_indici_condicional"
+    assert rows.at["altres_carregs", "estat_valor"] == "absent"
+    assert pd.isna(rows.at["altres_carregs", "valor_numeric"])
+    assert rows.at["lloguer_comptador", "valor_numeric"] == pytest.approx(1.22)
+    document = report["documents"].iloc[0]
+    assert document["residual_documental_menys_components_eur"] == pytest.approx(0)
+    assert document["completesa_monetaria"] == "completa_per_contracte"
+
+
+def test_mas09_pvpc_section_heading_does_not_resolve_unlabelled_tranches():
+    text = ENERGIA_XXI_PVPC_SYNTHETIC + "\nFecha emisión factura: 31/01/2026"
+    report = processar_lot_documents([{"pdf_bytes": _pdf_multiline(text), "companyia": "Endesa"}])
+    assert report["errors"] == 0
+    rows = report["tables"]["MAS-09"]
+    other = rows.loc[rows["component"].eq("altres_carregs")].iloc[0]
+    assert other["evidencia_condicional"] == "sense_indici_condicional"
+    assert pd.isna(other["valor_numeric"])
+    for component in ("potencia_pvpc_tram_sense_etiqueta", "energia_pvpc_tram_sense_etiqueta"):
+        unlabelled = rows.loc[rows["component"].eq(component)]
+        assert len(unlabelled) == 2
+        assert unlabelled["estat_condicional"].eq("indeterminat").all()
+        assert unlabelled["estat_valor"].eq("ambiguu").all()
+    document = report["documents"].iloc[0]
+    assert document["residual_documental_menys_components_eur"] == pytest.approx(0)
+    assert document["completesa_monetaria"] == "parcial_no_concloent"
+
+
+@pytest.mark.parametrize("line,value_state,conditional,evidence,value", [
+    ("Regularización", "absent", "indeterminat", "indici_textual_sense_import_inequivoc", None),
+    ("Otros cargos 0,00 EUR", "zero_explictit", "activat", "component_extret", 0.0),
+    ("Otros cargos no aplica", "no_aplicable_acreditat", "no_aplicable_acreditat", "no_aplicabilitat_explicita", None),
+    ("Otros cargos 0,10 EUR 0,20 EUR", "ambiguu", "indeterminat", "component_present_ambiguu", None),
+])
+def test_mas09_reconciled_tempo_happy_distinguishes_conditional_evidence(line, value_state, conditional, evidence, value):
+    text = ENDESA_TEMPO_HAPPY_SYNTHETIC + "\n" + line
+    report = processar_lot_documents([{"pdf_bytes": _pdf_multiline(text), "companyia": "Endesa"}])
+    assert report["errors"] == 0
+    components = report["tables"]["MAS-09"].set_index("component")
+    component = "regularitzacio" if line.startswith("Regularización") else "altres_carregs"
+    row = components.loc[component]
+    assert row["estat_valor"] == value_state
+    assert row["estat_condicional"] == conditional
+    assert row["evidencia_condicional"] == evidence
+    if value is None:
+        assert pd.isna(row["valor_numeric"])
+    else:
+        assert row["valor_numeric"] == value
+    document = report["documents"].iloc[0]
+    assert document["residual_documental_menys_components_eur"] == pytest.approx(0)
+    if conditional == "indeterminat":
+        assert component in document["components_condicionals_pendents"]
+        assert document["completesa_monetaria"] == "parcial_no_concloent"
 
 
 def test_focused_sign_audit_keeps_historical_normalized_and_reconciled_amounts_separate():

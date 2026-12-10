@@ -379,20 +379,24 @@ _CONDITIONAL_NOT_APPLICABLE = {
 }
 
 
+def _is_conditional_context_only(record: dict[str, Any]) -> bool:
+    """Reconeix capçaleres i referències explícites a imports ja desglossats."""
+    line = re.sub(r"\s+", " ", record["text"]).strip(" :：")
+    if re.fullmatch(
+        r"(?i)otros(?:\s+conceptos(?:\s+(?:de\s+)?gas)?)?|altres(?:\s+conceptes)?|"
+        r"informaci[oó]n\s+sobre\s+la\s+regularizaci[oó]n", line,
+    ):
+        return True
+    if re.match(r"(?i)^desglose\s+informativo\s+de\s+otros\s+cargos\s+incluidos\s+en\s+varios\s*[:：]", line):
+        return True
+    return record["origen_seccio"] in {"detall_potencia", "detall_energia"} and bool(re.fullmatch(
+        r"(?i)importe\s+por\s+peajes\s+de\s+transporte\s+y\s+distribuci[oó]n\s+y\s+cargos", line,
+    ))
+
+
 def _conditional_cue_present(component: str, text: str) -> bool:
     cue = _CONDITIONAL_CUES.get(component)
-    if cue is None:
-        return False
-    lines = str(text or "").splitlines()
-    for line in lines:
-        stripped = re.sub(r"\s+", " ", line).strip(" :：\t")
-        if component == "altres_carregs" and re.fullmatch(
-            r"(?i)(?:otros(?:\s+conceptos(?:\s+gas)?)?|altres(?:\s+conceptes)?)", stripped
-        ):
-            continue
-        if cue.search(line):
-            return True
-    return False
+    return cue is not None and any(cue.search(line) for line in text.splitlines())
 
 
 def _economic_line_records(text: str) -> list[dict[str, Any]]:
@@ -1081,7 +1085,9 @@ def extreure_components_economics(
     ) if companyia.casefold() == "endesa" else ([], set(), set())
     rows.extend(pvpc_daily_rows)
     found.update(pvpc_daily_found)
-    records = _economic_line_records(raw_text)
+    records = [record for record in _economic_line_records(raw_text)
+               if not _is_conditional_context_only(record)]
+    conditional_text = "\n".join(record["text"] for record in records)
     for line_record in records:
         if line_record["linia_origen"] - 1 in vat_consumed | gas_consumed | daily_consumed | pvpc_consumed | pvpc_daily_consumed:
             continue
@@ -1251,11 +1257,6 @@ def extreure_components_economics(
             if (component == "energia_happy" and line_record["origen_seccio"] == "resum"
                     and not _MONEY_RE.search(line) and not _QUANTITY_RE.search(line)):
                 continue
-            if (component == "altres_carregs"
-                    and re.fullmatch(r"(?i)otros\s+conceptos(?:\s+gas)?|altres\s+conceptes", line.strip(" :："))
-                    and not _MONEY_RE.search(line)):
-                # Capçaleres de secció no acrediten que s'hagi aplicat un càrrec.
-                continue
             found.add(component)
             if (component == "altres_carregs" and line_record["origen_seccio"] == "resum"
                     and re.match(r"(?i)^otros\s+conceptos\b", line)):
@@ -1385,9 +1386,9 @@ def extreure_components_economics(
             state, evidence = "activat", "component_extret"
         elif row_status == "ambiguu" or ambiguity_effective:
             state, evidence = "indeterminat", "component_present_ambiguu"
-        elif _CONDITIONAL_NOT_APPLICABLE.get(component) and _CONDITIONAL_NOT_APPLICABLE[component].search(raw_text):
+        elif _CONDITIONAL_NOT_APPLICABLE.get(component) and _CONDITIONAL_NOT_APPLICABLE[component].search(conditional_text):
             state, evidence = "no_aplicable_acreditat", "frase_explicita_no_aplicable"
-        elif _conditional_cue_present(component, raw_text):
+        elif _conditional_cue_present(component, conditional_text):
             state, evidence = "indeterminat", "indici_textual_sense_import_inequivoc"
         else:
             state, evidence = "no_activat", "sense_indici_condicional"

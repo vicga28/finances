@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-10
 **Branch:** `feature/forecasting`
-**Latest Block 6 code work:** FIN-B06-T14.1 (MAS-09 export contract). Previous execution checkpoint `e94cbbb`. Previous documentation checkpoint `a243295`.
+**Latest Block 6 code work:** FIN-B06-T14.4 (CMP-04 and documentary conditional cues). Prior MAS-09 contract checkpoint `0a8739e`.
 
 ## Current state
 
@@ -23,6 +23,8 @@ FIN-B06-T15 code and regressions are checkpointed at `e94cbbb`. The checkpoint c
 The legacy MAS-09 work is now synthetically validated, but conditional components in the legacy export can remain indeterminate; no full explanatory totals were produced in the reduced real run. Synthetic benchmark fixtures are not evidence of real component completeness, payment matching, or model performance. Historical real-data reports are owner-reported, not independently revalidated here. Do not access personal data, PDFs, DATA, Drive, Sheets, or secrets unless a later task explicitly authorizes it. Do not infer bank-payment confirmation from invoice dates or model forecasts.
 
 ## Next action
+
+FIN-B06-T14.4 corregeix l'obertura de CMP-04 al diagnòstic massiu i exclou de l'extracció additiva les capçaleres i referències informatives reproduïdes sintèticament. El criteri as-of continua conservador. Les decisions sobre absència observada i trams PVPC s'han de consensuar abans de canviar el criteri predictiu. Vegeu `docs/BLOCK_06_STATUS.md`.
 
 FIN-B06-T14.1 incorpora els estats i l'evidència documental al ZIP MAS-09. El provider consulta els estats del lot elegible a l'origen, incloses les files sense valor numèric. Per regenerar l'exportació amb el tall de desenvolupament, segueix la secció FIN-B06-T14.1 de `docs/BLOCK_06_STATUS.md`. La cobertura i l'aptitud de la mostra real queden pendents de comprovació local pel propietari.
 

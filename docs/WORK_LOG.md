@@ -529,3 +529,16 @@ $py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
 $base = Join-Path $env:TEMP ('fin-b06-t14-1-analitica-' + [guid]::NewGuid().ToString('N'))
 & $py -B -m pytest -p no:cacheprovider --basetemp $base -q --tb=short test_prediccio_pagaments.py test_prediccio_economia.py test_normalitzacio_moviments.py test_normalitzacio_historic_consum.py test_invoice_classification.py test_prediccio_consum.py test_incertesa_pagaments.py test_historic_pagaments.py test_conciliacio_economica.py test_components_economics.py test_calendari_explicatiu.py test_backtesting_pagaments.py test_backtesting_explicatiu.py test_models_explicatius.py test_diagnostic_components_batch.py test_models_components_energia_gas.py test_backtesting_components_explicatius.py test_integracio_models_explicatius.py
 ```
+
+## 2026-12-10 — FIN-B06-T14.4: CMP-04 i falsos indicis documentals
+
+- Punt de partida `0a8739e` a `feature/forecasting`. La regressió AppTest reprodueix el `NameError` obrint CMP-04 des de MAS-08. La importació corregida preserva el text econòmic preanonimitzat i l'habilitació manual de la versió editada.
+- Reproducció sintètica dels falsos indicis en Tempo Happy, gas bimestral i PVPC. La classificació de capçaleres i desglossaments explícitament informatius s'aplica en l'extracció i en la detecció d'indicis. Els controls preserven una etiqueta substantiva sense import, un zero explícit, una exclusió documentada i imports genuïnament ambigus amb residual zero. El criteri contractual as-of queda vigent.
+- Els casos reals resumits pel propietari només motiven les regressions. La validació local i les decisions metodològiques pendents es recullen a `BLOCK_06_STATUS.md`.
+- Tanda focal amb `ferms`: **103 passades, 2 avisos** (AnyIO/pytest i PyMuPDF) en 108,87 s, codi 0. Windows ha denegat la neteja automàtica d'un temporal després del resultat.
+
+```powershell
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$base = Join-Path $env:TEMP ('fin-b06-t14-4-focal-' + [guid]::NewGuid().ToString('N'))
+& $py -B -m pytest -p no:cacheprovider --basetemp $base -q --tb=short test_components_economics.py test_diagnostic_components_batch.py test_integracio_models_explicatius.py
+```

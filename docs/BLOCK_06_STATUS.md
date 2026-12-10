@@ -1,10 +1,25 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat:** 2026-12-10 (FIN-B06-T14.1). **Branca de referència:** `feature/forecasting`.
+**Actualitzat:** 2026-12-10 (FIN-B06-T14.4). **Branca de referència:** `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T14.4 — CMP-04 i indicis condicionals documentals
+
+- CMP-04 al lot importa la selecció de text econòmic i manté la preanonimització i el consentiment sobre la versió editada. La regressió AppTest obre el document des de MAS-08, verifica la redacció d'un identificador sintètic i comprova el contingut del text descarregable.
+- En Tempo Happy el subtotal «Varios» conserva el rol de resum. Un desglossament explícitament informatiu d'altres càrrecs inclosos en «Varios» i una capçalera informativa sobre la regularització queden fora de l'extracció de càrrecs. El detall del bo social i el comptador es conserva. Un concepte de regularització present sense import continua sent un indici.
+- En gas, la capçalera nua «Otros conceptos gas» ja s'ignorava; la variant «Otros conceptos de gas» queda reconeguda amb el mateix criteri. En PVPC, la capçalera de peatges es reconeix com a context dins del detall tarifari. Els trams sense etiqueta suficient mantenen la seva ambigüitat, també quan la suma monetària quadra.
+- L'absència queda sense valor numèric. En la fixture de gas el document supera la completesa monetària de CMP-01, però a MAS-09 el condicional continua indeterminat amb evidència `sense_indici_condicional`. Amb una etiqueta substantiva sense import, el motiu és `indici_textual_sense_import_inequivoc`. Un zero explícit conserva el 0 i l'activació. La no-aplicació acreditada requereix una declaració documental i no porta import. Diversos imports sense assignació inequívoca mantenen l'ambigüitat.
+
+### Decisions metodològiques pendents
+
+- Acordar quan es pot acreditar **absència observada en aquella factura**. Cal definir evidència de cobertura del detall, requisits del perfil, traçabilitat i absència de solapaments o ambigüitats. El residual zero només acredita la coincidència de sumes.
+- Acordar com es podria utilitzar aquesta absència documental as-of i com tractar la possible recurrència de càrrecs extraordinaris. Les regles predictives vigents continuen exigint evidència admissible per tancar el condicional.
+- Acordar quina identificació documental és suficient per assignar els trams PVPC. Cal poder vincular cada tram a un període o rol tarifari inequívoc.
+
+Les reproduccions són sintètiques. Les tres reconstruccions reals són observacions aportades pel propietari i la seva correspondència literal amb les variants assajades queda pendent de validació local.
 
 ## FIN-B06-T14.1 — contracte d'exportació MAS-09
 

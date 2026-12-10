@@ -28,6 +28,7 @@ from components_economics import (
     aplicar_data_emissio_confirmada,
     carregar_acreditacions_data_emissio,
     construir_payload_text_revisat_cmp04,
+    seleccionar_text_economic,
     serialitzar_acreditacions_data_emissio,
 )
 
