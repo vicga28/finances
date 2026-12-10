@@ -4,7 +4,7 @@
 
 El treball actiu es divideix en dues línies independents al mateix repositori: **bloc 6**, infraestructura analítica i models explicatius/predictius (`BLOCK_06_STATUS.md`), i **bloc 7**, arquitectura, migració i interfície (`BLOCK_07_STATUS.md`). Abans de reprendre una línia, llegiu el seu document d'estat; després de cada tasca completada, actualitzeu-lo. Les sessions no comparteixen automàticament `session_state` i no han de modificar en paral·lel fitxers compartits. Els documents específics són la guia de continuïtat d'aquests blocs; el registre històric d'aquest fitxer es conserva.
 
-**Bloc 6:** el candidat d'aigua continua experimental i el baseline és operatiu. FIN-B06-T06/T07/T08 ha afegit compatibilitat conservadora amb l'esquema MAS-09 legacy; la suite analítica explícita ha passat 328 proves. La reproducció real reduïda no va generar imports explicatius complets per condicionals contractuals indeterminats. La passada real completa es va interrompre per cost computacional, sense fallada funcional demostrada i sense resultats exportats. La següent tasca prioritària és FIN-B06-T15 — optimització, progrés observable i recuperabilitat del backtesting. Vegeu `docs/BLOCK_06_STATUS.md` i `docs/HANDOFF.md`.
+**Bloc 6:** el candidat d'aigua continua experimental i el baseline és operatiu. FIN-B06-T15 ha afegit benchmark sintètic, optimització seqüencial, progressos/checkpoints per origen i represa validada; la suite analítica explícita actual ha passat 330 proves i quatre mòduls focals 50. Un benchmark sintètic R1 ha baixat de 19,86 s a 7,97 s per un origen/horitzó, sense prediccions pures en les fixtures MAS-09. La validació real completa anterior continua interrompuda i encara no s'ha repetit; no s'ha triat cap model. El següent pas és una execució real local controlada pel propietari, primer amb abast limitat i checkpoints. Vegeu `docs/BLOCK_06_STATUS.md` i `docs/HANDOFF.md`.
 
 **Bloc 7:** la segona iteració de paritat amb `visavis_v8.py` encara no s'ha executat. La valoració favorable de l'estructura, colors i majoria de gràfics conviu amb mancances funcionals, numèriques i visuals documentades a `BLOCK_07_STATUS.md`; la migració definitiva no està aprovada.
 
@@ -27,9 +27,9 @@ Els blocs 6 (models explicatius) i 7 (migració de l'aplicació) continuen com a
 
 Validació Codex: proves focals i una suite transversal explícita registrades al WORK_LOG; AppTest només amb dades sintètiques. No s'han consultat Sheets/Drive, secrets ni dades reals, ni executat l'aplicació original.
 
-**Actualitzat:** 2026-12-08
+**Actualitzat:** 2026-12-10
 **Branca de referència:** `feature/forecasting`
-**HEAD de referència:** `ee50ff3` — `Document payment forecasting and validation results` (branca sincronitzada amb origin abans dels canvis locals de fase 5.3)
+**Base anterior de continuïtat:** `8685f30` — referència de FIN-B06-T15. **Checkpoint de codi T15:** `e94cbbb` (local; sense push).
 
 ## Objectiu
 

@@ -1,6 +1,6 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat:** 2026-12-09 (FIN-B06-T06/T07/T08/T14). **Branca de referència:** `feature/forecasting`.
+**Actualitzat:** 2026-12-10 (FIN-B06-T15). **Branca de referència:** `feature/forecasting`.
 
 ## Objectiu
 
@@ -263,4 +263,43 @@ No executar `visavis_v8.py`, Streamlit o ingesta sense autorització explícita.
 - **Prova real completa:** l'orquestració dels 32 orígens × quatre escenaris va continuar més de 16 hores sense progrés observable, stdout ni persistència per configuració/origen. PID 22504 (intèrpret Conda `ferms`, inici 2026-12-10 00:28:33) es va aturar expressament el 2026-12-10 a les 16:42:01, després de 16:13:27 de rellotge, 03:38:28 de CPU i amb 91,6 MB de memòria. No es va observar cap resultat o ZIP nou. La validació completa queda **interrompuda per cost computacional**, no superada ni fallida funcionalment; no se'n poden inferir cobertura ni resultats finals.
 - **Condicionals:** l'export legacy no porta `estat_condicional`; l'absència no prova que descompte, regularització, abonament o altres components no s'apliquessin. El bloqueig conservador de totals complets és una limitació d'evidència, no un defecte que s'hagi de corregir amb zeros o paràmetres inventats.
 - Cap identificador, text PDF, observació personal o fila individual no s'ha incorporat a aquest estat. No s'han triat models, usat reserva, modificat fonts, executat Streamlit ni accedit a serveis externs. El ZIP conjunt no s'ha creat.
-- **Següent tasca prioritària:** FIN-B06-T15 — optimització computacional, instrumentació de progrés i recuperabilitat per configuració/origen abans de repetir una validació real completa.
+- **Següent pas:** validació real local controlada amb fonts que el propietari seleccioni explícitament; començar amb una passada limitada, revisar durada/checkpoint i provar la represa abans de considerar una execució llarga.
+
+## FIN-B06-T15 — optimització i control d'execució del backtesting (2026-12-10)
+
+### T15.1 — benchmark reproduïble
+
+- Afegit `benchmarks/benchmark_fin_b06_t15.py`, que fabrica fixtures només sintètiques de 94 factures, 5.137 moviments i 3.243 files MAS-09. Permet l'esquema actual i el legacy, modes ràpid/intermedi/complet, horitzó/orígens explícits, sortida de progrés sense buffer i perfilat opcional. No llegeix dades locals ni escriu perfils.
+- Referència del checkpoint `8685f30028e9a6efda2464fce61514a03c275073`, esquema actual, `emissio_aproximada_R1`, un origen i horitzó 1: **19,861 s wall, 11,375 s CPU, 224,5 MB RSS pic**. El perfilat va durar 60,134 s i va introduir aproximadament 3,03× de sobrecost. Els principals acumulats eren `preparar_moviments_economics` (24,57 s), `construir_historic_pagaments` (14,87 s), `aplicar_correccions_manuals_moviments` (10,70 s) i `generar_candidats_conciliacio` (9,25 s); són acumulats del perfil, no temps exclusius.
+- Després de l'optimització, el mateix escenari corrent ha trigat **7,970 s wall i 2,328 s CPU**, amb 229,05 MB RSS pic: aproximadament **2,49× més ràpid** i un **59,9% menys de temps wall**. El perfil separat ha trigat 20,168 s (2,53× sobrecost); la suma ordinari+perfilat, 28,138 s. El perfil actual destaca 7,324 s a `preparar_moviments_economics` (6 crides), 7,204 s a `construir_historic_pagaments` (1) i 3,823 s a `generar_candidats_conciliacio` (3). Les mètriques del perfil no es comparen com a ratios directes quan varia el nombre de crides.
+- Esquema actual: les passades d'un origen/horitzó van donar `acreditada_R0` 7,684 s, `acreditada_R1` 8,028 s, `emissio_aproximada_R0` 7,657 s i `emissio_aproximada_R1` 7,870 s. L'última repetició R1 va donar 7,970 s. Electricitat/Gas en aquesta darrera execució van ocupar 0,919/1,206 s de provider; RSS mesurat 229,05 MB. Esquema legacy, mateix volum i R1: 7,731 s, 2,359 s CPU i 223,51 MB. El benchmark actual no va crear processos fills. La RSS és màxima mostrejada amb `psutil`, no un límit de memòria.
+- El fixture actual conté 47 perfils de contracte, 6 documents amb components requerits absents i 10 amb condicionals indeterminats; el legacy no porta cap perfil contractual. Cap dels dos benchmarks va generar una predicció econòmica pura. Això és configuració sintètica i no evidencia d'aptitud real.
+
+### T15.2 — optimització seqüencial
+
+- `executar_backtesting_rolling_origin_explicatiu()` talla primer els moviments a desenvolupament; després aplica una sola vegada les correccions manuals i prepara les dates/moviments una sola vegada per passada, en comptes de repetir-ho a cada origen. La conversió del mes de l'històric també es prepara fora del bucle. Les regles d'as-of, retard R0/R1, període prioritari/transició i tall temporal no s'han canviat.
+- `construir_driver_provider_diagnostic()` prepara moviments corregits una vegada per provider i limita la caché a 64 entrades. La clau inclou servei, origen, política, horitzó i fingerprint de contingut/esquema del calendari d'entrenament; les altres fonts són còpies tancades de la instància del provider.
+- Una comparació sintètica de la funció optimitzada amb l'original llegida del checkpoint 8685f30, sobre dues dates d'origen, ha donat coincidència exacta de les nou taules DataFrame compartides (8 files de detall i 8 de mètriques; aparellades/calendari buides en aquesta fixture). La prova de reprocessament també compara execució completa amb cancel·lació i represa.
+
+### T15.3 — seguiment, límit temporal i checkpoints
+
+- `backtesting_execution.py` implementa modes ràpid (120 s), intermedi (900 s) i complet (1.800 s per defecte, configurable), progrés per escenari/origen, durades i ETA només després de tres observacions, cancel·lació mitjançant `threading.Event` o `KeyboardInterrupt`, i persistència JSON tipada.
+- El directori de checkpoint s'ha de passar explícitament i és rebutjat si queda dins del repositori. La pantalla demana consentiment local abans d'escriure. El manifest conté fingerprints SHA-256 de fonts, codi i configuració, versions d'esquema/Python/pandas/NumPy, índexs d'origen complets, durades i integritat de cada fitxer. Cada origen complet s'escriu amb fitxer temporal/fsync/substitució atòmica abans d'emetre el progrés. La represa valida identificador, esquema, fonts, codi, paràmetres, orígens i hash dels resultats.
+- El límit de pressupost i l'event de cancel·lació s'avaluen **entre orígens**. Un origen ja iniciat no s'interromp a mitja operació: el temps real pot superar el pressupost fins a acabar l'origen en curs. La UI Streamlit mostra progrés i estats, però no disposa d'un botó interactiu de cancel·lació durant la crida síncrona; l'API permet cancel·lació programàtica i el pressupost continua operatiu. L'execució és seqüencial i no crea processos fills.
+- Els ZIPs rebutgen parcials per defecte; l'opt-in de la UI els marca explícitament i diferencia `complete`, `partial`, `not_started` i errors. Els errors d'un escenari no es mostren com a complets ni n'esborren les sortides guardades dels altres; taules buides d'un escenari fallit no s'exporten.
+
+### T15.4 — paral·lelització
+
+- No s'ha implementat ni comparat execució amb 1/2/4 processos. El benchmark és seqüencial i la millora mesurada redueix l'escenari curt de 19,86 s a aproximadament 7,97 s; l'experiment anterior també va observar més del 85% d'ocupació global de RAM. No hi ha evidència que justifiqui multiplicar els DataFrames o afegir processos a Windows/Streamlit. La paral·lelització queda pendent de mesures controlades de recursos si l'execució seqüencial encara és massa llarga.
+
+### T15.5 — regressions i validació
+
+- **Focals Codex:** quatre mòduls `test_backtesting_execution.py`, `test_backtesting_explicatiu.py`, `test_backtesting_components_explicatius.py` i `test_integracio_models_explicatius.py`: **50 passed, 2 warnings en 76,01 s**. Després de l'últim ajust del guard de disc, `test_backtesting_execution.py`: **7 passed, 1 warning en 6,61 s**. Les dues regressions d'exportació/UI i la regressió d'invalidació de caché també han passat en execucions focals.
+- **Suite analítica explícita Codex:** els 18 mòduls establerts, sense `app_next` ni scripts de pantalla: **330 passed, 2 warnings en 195,21 s**. Warnings de l'alias AnyIO/pytest i API antiga PyMuPDF/`fitz`. La suite no inclou `test_backtesting_execution.py`; les seves 7 proves van passar separadament a la tanda focal.
+- AST correcte en 10 fitxers Python; scanner de whitespace dels tres fitxers nous i `git diff --check` correctes. Es van observar warnings de permisos de lectura en directoris temporals/caches preexistents durant Git; no s'han netejat ni modificat.
+- No s'ha executat backtesting real, Streamlit server, ingesta, ni accedit a PDFs, DATA, Drive, Sheets, secrets o la reserva. La passada real completa anterior continua **interrompuda**, no superada ni fallida funcionalment, i no s'ha repetit.
+
+### Estat i següent pas
+
+- Codi i regressions protegits pel checkpoint local `e94cbbb` (`Optimize explainable backtest execution`), sense push. Les modificacions preexistents del bloc 7 romanen locals i fora del checkpoint.
+- Proper pas: executar primer una passada local controlada i limitada amb fonts seleccionades explícitament pel propietari, observar el progrés/checkpoints i validar la represa. Considerar la passada completa només després de comprovar durada per origen i disponibilitat real dels components; no seleccionar models ni calibrar incertesa amb els modes reduïts.
