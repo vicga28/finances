@@ -28,6 +28,7 @@ from diagnostic_components_batch import (
     seleccionar_mostres_representatives_mas08,
     sha256_document,
 )
+from models_components_energia_gas import carregar_components_mas09_zip
 from test_components_economics import (
     ENDESA_TEMPO_HAPPY_SYNTHETIC,
     ENERGIA_XXI_PVPC_SYNTHETIC,
@@ -856,6 +857,60 @@ def test_mas09_pvpc_section_heading_does_not_resolve_unlabelled_tranches():
     document = report["documents"].iloc[0]
     assert document["residual_documental_menys_components_eur"] == pytest.approx(0)
     assert document["completesa_monetaria"] == "parcial_no_concloent"
+
+
+@pytest.mark.parametrize("adjustment,expected_state,expected_class", [
+    ("", "absencia_observada", "naturalesa_no_determinada"),
+    ("Otros conceptos de gas\nCargo sin etiqueta 0,00 EUR", "absencia_indeterminada", "naturalesa_no_determinada"),
+    ("Descuento no aplica", "no_aplicable_acreditat", "naturalesa_no_determinada"),
+    ("Descuento contractual recurrente 0,00 EUR", "zero_explictit", "condicional_recurrent_acreditat"),
+    ("Descuento 0,00 EUR 0,00 EUR", "ambigu_documental", "naturalesa_no_determinada"),
+])
+def test_documentary_absence_requires_bounded_complete_detail(adjustment, expected_state, expected_class):
+    source = NATURGY_ORDINARY_SYNTHETIC.replace(
+        "Término fijo", "Detalle de la factura\nTérmino fijo"
+    ).replace("Total gas\n16,32 EUR", adjustment)
+    report = processar_lot_documents([{"pdf_bytes": _pdf_multiline(source), "companyia": "Naturgy"}])
+    assert report["errors"] == 0
+    mas09 = carregar_components_mas09_zip(exportar_informe_zip(report, nomes_desenvolupament=True))
+    discount = mas09.loc[mas09["component"].eq("descompte")].iloc[0]
+    assert discount["estat_documental_component"] == expected_state
+    assert discount["classe_economica"] == expected_class
+    if expected_state == "zero_explictit":
+        assert discount["valor_numeric"] == 0
+    else:
+        assert pd.isna(discount["valor_numeric"])
+    assert report["documents"].iloc[0]["residual_documental_menys_components_eur"] == pytest.approx(0)
+    if expected_state == "absencia_observada":
+        assert discount["estat_condicional"] == "indeterminat"
+        assert discount["abast_detall_economic"].startswith("1:")
+        assert discount["subtotals_detall_conciliats"] == "base_imposable_abans_iva"
+        counts = report["tables"]["MAS-10"].loc[lambda t: t["component"].eq("descompte")]
+        assert counts["documents_absencia_observada_mostra"].eq(1).all()
+        assert counts["documents_denominador_component_aplicable"].eq(1).all()
+    assert "iva" in set(report["tables"]["MAS-11"]["component_fiscal"])
+
+
+def test_development_report_recalculates_aggregates_before_export():
+    development = _pdf_multiline(NATURGY_ORDINARY_SYNTHETIC)
+    reserved = _pdf_multiline(NATURGY_ORDINARY_SYNTHETIC.replace("15/02/2026", "15/05/2026"))
+    post = _pdf_multiline(NATURGY_ORDINARY_SYNTHETIC.replace("15/02/2026", "15/03/2026"))
+    unknown = _pdf_multiline(NATURGY_ORDINARY_SYNTHETIC.replace("Fecha emisión factura: 15/02/2026\n", ""))
+    docs = [{"pdf_bytes": pdf, "companyia": "Naturgy"} for pdf in (development, reserved, post, unknown, development)]
+    report = processar_lot_documents(docs)
+    expected = processar_lot_documents([docs[0], docs[-1]])
+    assert report["errors"] == 0
+    assert len(report["documents"]) == 4
+    assert report["tables"]["SIG-01"].iloc[0]["documents_auditats_denominador"] == 4
+    for key in ("MAS-03", "MAS-04", "MAS-05", "MAS-06", "MAS-09", "MAS-10", "MAS-11", "SIG-01"):
+        pd.testing.assert_frame_equal(
+            report["tables_desenvolupament"][key].reset_index(drop=True),
+            expected["tables_desenvolupament"][key].reset_index(drop=True),
+        )
+    scoped = carregar_components_mas09_zip(exportar_informe_zip(report, nomes_desenvolupament=True))
+    assert set(scoped["hash_pdf"]) == {sha256_document(development)}
+    assert scoped["mostra_temporal"].eq(SAMPLE_DEVELOPMENT).all()
+    assert scoped["scope_fila"].eq("fitxer_duplicat_conservat").sum() == 1
 
 
 @pytest.mark.parametrize("line,value_state,conditional,evidence,value", [

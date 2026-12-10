@@ -495,6 +495,7 @@ def _economic_line_records(text: str) -> list[dict[str, Any]]:
                     record["text"] = f"{line} {continuation}"
                     record["procedencia_extraccio"] = "component_i_import_en_linies_adjacent"
                     index = next_index
+        record["linia_fi_origen"] = index + 1
         records.append(record)
         if section == "consum_tarifari_acces" and re.match(r"(?i)^P3\s+", line):
             section = "detall"
@@ -647,8 +648,10 @@ def _pvpc_tariff_rows(text: str, *, companyia: str, nature: str, cause: str,
             return None
         arithmetic_status = "coherent_a_centim" if round(expected, 2) == round(amount, 2) else "diferencia_revisable"
         prefix = value[:quantity.start()]
-        explicit = re.search(r"(?i)\bP([123])\b", prefix)
-        label = f"P{explicit.group(1)}" if explicit else label_hint
+        explicit = {f"P{period}" for period in re.findall(r"(?i)\bP([123])\b", prefix)}
+        labels = explicit | ({label_hint} if label_hint else set())
+        expected_unit = "kw" if active_section == "potencia" else "kwh"
+        label = next(iter(labels)) if len(labels) == 1 and q_unit == expected_unit else None
         if active_section == "potencia":
             component = f"potencia_pvpc_p{label[1]}" if label else "potencia_pvpc_tram_sense_etiqueta"
             group, role = "potencia", "subcomponent"
@@ -685,12 +688,17 @@ def _pvpc_tariff_rows(text: str, *, companyia: str, nature: str, cause: str,
             continue
         if section and end_head.match(line):
             section = None
+            pending_period = None
         period = period_label.fullmatch(line)
         if period:
-            pending_period = f"P{period.group(1)}"
+            pending_period = f"P{period.group(1)}" if section else None
             index += 1
             continue
-        if not section or not line or not (_QUANTITY_RE.search(line) or _PVPC_RATE_RE.search(line)):
+        if not line:
+            index += 1
+            continue
+        if not section or not (_QUANTITY_RE.search(line) or _PVPC_RATE_RE.search(line)):
+            pending_period = None
             index += 1
             continue
         parts = [line]
@@ -728,6 +736,7 @@ def _pvpc_tariff_rows(text: str, *, companyia: str, nature: str, cause: str,
             pending_period = None
             index = max(positions) + 1
         else:
+            pending_period = None
             index += 1
     return rows, consumed, found
 
@@ -1039,6 +1048,7 @@ def extreure_components_economics(
     text: str, *, companyia: str, document_id: Any = None, pagina: int | None = None,
     data_emissio: Any = None, data_disponibilitat: Any = None,
     duplicat_exclos: bool = False, origen_data_emissio: str | None = None,
+    auditar_abast: bool = False,
 ) -> pd.DataFrame:
     """Extreu etiquetes econòmiques explícites d'un text local de factura.
 
@@ -1088,8 +1098,10 @@ def extreure_components_economics(
     records = [record for record in _economic_line_records(raw_text)
                if not _is_conditional_context_only(record)]
     conditional_text = "\n".join(record["text"] for record in records)
+    consumed = vat_consumed | gas_consumed | daily_consumed | pvpc_consumed | pvpc_daily_consumed
+    explained_lines = set(consumed)
     for line_record in records:
-        if line_record["linia_origen"] - 1 in vat_consumed | gas_consumed | daily_consumed | pvpc_consumed | pvpc_daily_consumed:
+        if line_record["linia_origen"] - 1 in consumed:
             continue
         line = line_record["text"].strip()
         if not line:
@@ -1338,6 +1350,12 @@ def extreure_components_economics(
                              estat_valor=value_state,
                              unitat_original="sense símbol EUR; etiqueta monetària explícita" if contextual_token else None))
         detail = _detail_fields(line)
+        if auditar_abast and any(
+            row["estat_extraccio"] in {"extret", "no_aplicable_acreditat"}
+            and row["rol_valor"] in {"component", "subtotal", "total"}
+            for row in rows[row_start:]
+        ):
+            explained_lines.update(range(line_record["linia_origen"] - 1, line_record["linia_fi_origen"]))
         for row in rows[row_start:]:
             if row.get("origen_seccio") is None:
                 row["origen_seccio"] = line_record["origen_seccio"]
@@ -1397,6 +1415,8 @@ def extreure_components_economics(
     result = pd.DataFrame(rows, columns=COMPONENT_COLUMNS)
     if origen_data_emissio is not None:
         result["origen_data_emissio"] = origen_data_emissio
+    if auditar_abast:
+        result.attrs["linies_economiques_assignades"] = tuple(sorted(explained_lines))
     return result
 
 

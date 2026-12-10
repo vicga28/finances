@@ -218,12 +218,19 @@ if documents:
 
 report = st.session_state.get("mass_diagnostic_report")
 if report:
+    has_development = "tables_desenvolupament" in report
+    development_view = has_development and st.radio(
+        "Abast de l'informe",
+        ("Mostra de desenvolupament", "Inventari del lot complet"),
+        horizontal=True,
+    ) == "Mostra de desenvolupament"
+    tables = report["tables_desenvolupament"] if development_view else report["tables"]
     st.markdown("### Resum")
-    st.markdown(report["summary_markdown"])
+    st.markdown(report["summary_desenvolupament"] if development_view else report["summary_markdown"])
     for table_id in ("MAS-01", "MAS-02", "MAS-03", "MAS-04", "MAS-05", "MAS-06", "MAS-07", "MAS-08", "MAS-09", "MAS-10", "MAS-11", "SIG-01", "SIG-02", "SIG-03", "SIG-04"):
         st.markdown(f"### {table_id} — {TABLE_TITLES[table_id]}")
         if table_id != "MAS-08":
-            table = report["tables"][table_id]
+            table = tables[table_id]
             st.write(table)
             if table_id == "MAS-07" and not table.empty and "traça_segura" in table.columns:
                 errors = table.loc[table.get("tipus_registre", pd.Series(index=table.index, dtype="object")).eq("detall")
@@ -239,7 +246,7 @@ if report:
                             if col in errors.columns
                         ]])
             continue
-        issues = report["tables"]["MAS-08"]
+        issues = tables["MAS-08"]
         if issues.empty:
             st.write(issues)
             continue
@@ -318,6 +325,12 @@ if report:
                 file_name=f"{document_id}_text_revisat.txt", mime="text/plain",
                 disabled=not confirmed_export, key=f"mass_cmp04_download_{fingerprint}",
             )
+    if has_development:
+        st.download_button(
+            "Descarregar informe de desenvolupament (ZIP)",
+            data=exportar_informe_zip(report, nomes_desenvolupament=True),
+            file_name="mas09_desenvolupament_fins_2026-02-28.zip", mime="application/zip",
+        )
     st.download_button(
         "Descarregar informe global (ZIP)",
         data=exportar_informe_zip(report),

@@ -29,6 +29,10 @@ from components_economics import (
     seleccionar_text_economic,
 )
 from invoice_reader import normalize_text
+from evidencia_components_economics import (
+    documentar_evidencia_economica,
+    estat_documental_component,
+)
 
 
 SAMPLE_DEVELOPMENT = "desenvolupament_fins_2026_02"
@@ -488,11 +492,13 @@ def processar_lot_documents(
             issue_origin = metadata.get("origen_data_emissio")
             full_text = "\n".join(value for _, value in pages)
             component_parts = []
+            assigned_by_page = {}
             for page_number, text in pages:
                 page_components = extreure_components_economics(
                     text, companyia=company, document_id=document_id, pagina=page_number,
-                    data_emissio=issue, origen_data_emissio=issue_origin,
+                    data_emissio=issue, origen_data_emissio=issue_origin, auditar_abast=True,
                 )
+                assigned_by_page[page_number] = page_components.attrs.pop("linies_economiques_assignades")
                 component_parts.append(page_components.loc[
                     page_components["estat_extraccio"].ne("absent")
                 ].copy())
@@ -525,6 +531,7 @@ def processar_lot_documents(
             phase = "reconstruccio_documental"
             reconstruction = reconstruir_total_des_de_components(components)
             rec = reconstruction.iloc[0].to_dict() if not reconstruction.empty else {}
+            documentary_scope = documentar_evidencia_economica(components, pages, assigned_by_page, rec)
             total, total_state = _safe_total(components)
             physical_component_names = {
                 "consum_fisic_kwh", "consum_fisic_m3", "terme_variable_tram", "energia_happy",
@@ -545,6 +552,7 @@ def processar_lot_documents(
                 else "fora_tall_de_desenvolupament"
             )
             doc = {
+                **documentary_scope,
                 "document_id": document_id, "hash_pdf": fingerprint,
                 "companyia": company, "servei": metadata.get("servei"),
                 "comercialitzadora_emissora": metadata.get("comercialitzadora_emissora"),
@@ -598,6 +606,7 @@ def processar_lot_documents(
                 "plantilla_id", "component", "grup_agregacio", "nivell_agregacio", "rol_valor",
                 "valor_original", "valor_numeric", "unitat", "estat_extraccio", "estat_valor", "motiu_absencia",
                 "ambiguitat_efectiva", "observacions", "estat_condicional", "evidencia_condicional",
+                "classe_economica", "evidencia_classe_economica",
                 "quantitat", "unitat_quantitat", "preu_unitari", "unitat_preu", "dies",
                 "divisor_temporal", "unitat_divisor", "factor_multiplicatiu",
                 "import_calculat_eur", "diferencia_calculada_eur", "estat_validacio_aritmetica",
@@ -671,6 +680,22 @@ def processar_lot_documents(
     errors_df = pd.DataFrame(errors, columns=error_columns)
     tables = _build_tables(inventory_df, documents_df, components_df, errors_df, sign_df)
     summary = _summary_markdown(tables, len(inventory_df), len(documents_df), len(errors_df))
+    development_inventory = inventory_df.loc[inventory_df.get(
+        "mostra_temporal", pd.Series(index=inventory_df.index, dtype="object")
+    ).eq(SAMPLE_DEVELOPMENT)]
+    development_ids = set(development_inventory.get("document_id", pd.Series(dtype="object")).dropna())
+
+    def development_only(frame):
+        return frame.loc[frame["document_id"].isin(development_ids)] if not frame.empty else frame
+
+    if len(development_inventory) == len(inventory_df):
+        development_tables = tables.copy()
+    else:
+        development_tables = _build_tables(
+            development_inventory, development_only(documents_df), development_only(components_df),
+            development_only(errors_df), development_only(sign_df),
+        )
+    development_tables["SIG-04"] = development_only(development_tables["SIG-04"])
     return {
         "files_processats": len(inventory_df),
         "documents_unics": len(seen),
@@ -682,13 +707,22 @@ def processar_lot_documents(
         "auditoria_signe": sign_df,
         "errors_df": errors_df,
         "tables": tables,
-        "summary_markdown": summary,
+        "summary_markdown": summary + "- Abast: lot complet, amb agregats d'inventari per a totes les mostres.\n",
+        "tables_desenvolupament": development_tables,
+        "summary_desenvolupament": _summary_markdown(
+            development_tables, len(development_inventory), len(development_ids),
+            len(development_only(errors_df)),
+        ) + "- Abast: només emissió acreditada fins al 28/02/2026, inclòs.\n",
     }
 
 
 MAS09_USES = (
     "estimacio_tarifa", "estimacio_consum_fisic", "cost_fix", "cost_variable",
     "reconstruccio_factura", "validacio_import_final",
+)
+DOCUMENTARY_SCOPE_FIELDS = (
+    "estat_abast_detall_economic", "motius_abast_detall_economic", "abast_detall_economic",
+    "subtotals_detall_conciliats", "linies_economiques_no_assignades",
 )
 
 
@@ -813,6 +847,8 @@ def _build_mas09_mas10(inventory, documents, components):
         "base_imposable", "percentatge_iva", "percentatge_impost_electric", "import_calculat_eur",
         "procedencia_extraccio", "estat_extraccio", "ambiguitat_efectiva", "estat_validacio_aritmetica",
         "estat_valor", "motiu_absencia", "estat_condicional", "evidencia_condicional", "origen_seccio",
+        "estat_documental_component", "classe_economica", "evidencia_classe_economica",
+        *DOCUMENTARY_SCOPE_FIELDS,
         "components_repetits_ambigus", "components_energia_superposats_ambigus", "estat_superposicio_energia",
         "estat_total_documental", "completesa_monetaria", "motiu_aptitud_documental",
         "aptitud_fisica", *[f"aptitud_{use}" for use in MAS09_USES],
@@ -893,6 +929,7 @@ def _build_mas09_mas10(inventory, documents, components):
                     conditional_state = "indeterminat"
             record["ambiguitat_efectiva"] = ambiguous
             diagnostic_row = {
+                **{field: doc.get(field) for field in DOCUMENTARY_SCOPE_FIELDS},
                 **{field: doc.get(field) for field in (
                     "document_id", "hash_pdf", "servei", "companyia", "comercialitzadora_emissora",
                     "plantilla_id", "naturalesa_documental", "causa_documental", "mostra_temporal",
@@ -921,6 +958,12 @@ def _build_mas09_mas10(inventory, documents, components):
                 "estat_valor": "ambiguu" if ambiguous else record.get("estat_valor"),
                 "motiu_absencia": record.get("motiu_absencia"), "origen_seccio": record.get("origen_seccio"),
                 "estat_condicional": conditional_state, "evidencia_condicional": conditional_evidence,
+                "estat_documental_component": estat_documental_component(
+                    {**record, "estat_condicional": conditional_state, "evidencia_condicional": conditional_evidence},
+                    doc, name, ambiguous=ambiguous,
+                ),
+                "classe_economica": record.get("classe_economica"),
+                "evidencia_classe_economica": record.get("evidencia_classe_economica"),
                 "components_repetits_ambigus": doc.get("components_repetits_ambigus"),
                 "components_energia_superposats_ambigus": doc.get("components_energia_superposats_ambigus"),
                 "estat_superposicio_energia": "revisio_solapament" if doc.get("components_energia_superposats_ambigus") else "sense_solapament_detectat",
@@ -991,6 +1034,7 @@ def _build_mas09_mas10(inventory, documents, components):
         else {}
     )
     for keys, group in mas09.groupby(group_fields, dropna=False, sort=True):
+        state_counts = group.groupby("estat_documental_component")["document_id"].nunique().to_dict()
         for use in MAS09_USES:
             applicable = group.loc[~group[f"aptitud_{use}"].eq("no_aplicable") & ~group[f"aptitud_{use}"].eq("exclos_duplicat")]
             if applicable.empty:
@@ -1082,6 +1126,8 @@ def _build_mas09_mas10(inventory, documents, components):
             strict_use_count = int(unique_doc.loc[unique_doc["aptitud_us"] & unique_doc["aptitud_temporal"], "document_id"].nunique())
             aggregate_rows.append({
                 **dict(zip(group_fields, keys)), "us_predictiu": use,
+                "documents_absencia_observada_mostra": state_counts.get("absencia_observada", 0),
+                "documents_absencia_indeterminada_mostra": state_counts.get("absencia_indeterminada", 0),
                 "documents_totals_mostra_servei_regim": total_docs_in_stratum,
                 "documents_denominador_naturalesa_ordinaria": len(ordinary_docs),
                 "documents_denominador_component_aplicable": document_count,
@@ -1543,12 +1589,17 @@ def _summary_markdown(tables: dict[str, pd.DataFrame], files: int, unique: int, 
     )
 
 
-def exportar_informe_zip(result: dict[str, Any]) -> bytes:
+def exportar_informe_zip(result: dict[str, Any], *, nomes_desenvolupament: bool = False) -> bytes:
     """Genera CSVs i resum Markdown sense text lliure ni tokens CMP-03."""
     memory = BytesIO()
-    tables = result.get("tables", {})
+    if nomes_desenvolupament:
+        tables = result["tables_desenvolupament"]
+        summary = result["summary_desenvolupament"]
+    else:
+        tables = result.get("tables", {})
+        summary = result.get("summary_markdown", "")
     with ZipFile(memory, "w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("RESUM.md", str(result.get("summary_markdown", "")))
+        archive.writestr("RESUM.md", str(summary))
         for key in (*MAS_KEYS, *SIG_KEYS):
             frame = tables.get(key)
             if not isinstance(frame, pd.DataFrame):
