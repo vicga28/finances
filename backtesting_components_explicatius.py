@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 import json
 import inspect
-import time
 import traceback
 from datetime import date, datetime
 from io import BytesIO
@@ -24,6 +23,9 @@ from models_components_energia_gas import construir_predictor_rolling_origin_com
 from backtesting_execution import (
     CheckpointStore,
     ExecutionControl,
+    ExecutionTrace,
+    execution_metadata,
+    new_experiment_id,
     build_execution_identity,
     execution_budget,
     select_mode_origins,
@@ -586,7 +588,7 @@ def executar_quatre_configuracions_components(
                 factures_raw_df=factures_raw_df, incloure_candidat_ordinari=incloure_candidat_ordinari,
             )
 
-    execution_started_at = time.monotonic() if mode is not None else None
+    trace = ExecutionTrace()
     all_scenarios = [
         f"{policy}_R{delay}"
         for policy in ("acreditada", "emissio_aproximada")
@@ -612,51 +614,50 @@ def executar_quatre_configuracions_components(
 
     store = None
     control = None
-    effective_experiment_id = experiment_id
+    effective_experiment_id = experiment_id or new_experiment_id()
     origin_keys = [origin.isoformat() for origin in origins]
+    try:
+        factory_source = inspect.getsource(driver_provider_factory)
+    except (OSError, TypeError):
+        factory_source = f"{getattr(driver_provider_factory, '__module__', '')}.{getattr(driver_provider_factory, '__qualname__', type(driver_provider_factory).__name__)}"
+    factory_source_hash = __import__("hashlib").sha256(factory_source.encode("utf-8")).hexdigest()
+    code_paths = {
+        "backtesting_components_explicatius.py": Path(__file__),
+        "backtesting_explicatiu.py": _PROJECT_ROOT / "backtesting_explicatiu.py",
+        "backtesting_execution.py": _PROJECT_ROOT / "backtesting_execution.py",
+        "integracio_models_explicatius.py": _PROJECT_ROOT / "integracio_models_explicatius.py",
+        "models_components_energia_gas.py": _PROJECT_ROOT / "models_components_energia_gas.py",
+        "normalitzacio_moviments.py": _PROJECT_ROOT / "normalitzacio_moviments.py",
+        "conciliacio_economica.py": _PROJECT_ROOT / "conciliacio_economica.py",
+        "historic_pagaments.py": _PROJECT_ROOT / "historic_pagaments.py",
+        "normalitzacio.py": _PROJECT_ROOT / "normalitzacio.py",
+        "models_explicatius.py": _PROJECT_ROOT / "models_explicatius.py",
+        "prediccio_pagaments.py": _PROJECT_ROOT / "prediccio_pagaments.py",
+        "prediccio_consum.py": _PROJECT_ROOT / "prediccio_consum.py",
+        "calendari_explicatiu.py": _PROJECT_ROOT / "calendari_explicatiu.py",
+    }
+    if incloure_candidat_ordinari:
+        for name in ("models_cost_ordinari.py", "evidencia_components_economics.py"):
+            code_paths[name] = _PROJECT_ROOT / name
+    identity = build_execution_identity(
+        {
+            "factures": factures_raw_df,
+            "moviments": moviments_df,
+            "components": components_df,
+        },
+        parameters={
+            "mode": mode,
+            "escenaris": scenarios,
+            "origenes": origin_keys,
+            "data_avaluacio": pd.Timestamp(data_avaluacio).isoformat(),
+            "horitzo_maxim": int(horitzo_maxim),
+            "incloure_candidat_ordinari": bool(incloure_candidat_ordinari),
+            "fi_mostra_desenvolupament": pd.Timestamp(fi_mostra_desenvolupament).isoformat(),
+            "factory_source_sha256": factory_source_hash,
+        },
+        code_files=code_paths,
+    )
     if mode is not None:
-        from backtesting_execution import new_experiment_id
-        effective_experiment_id = effective_experiment_id or new_experiment_id()
-        try:
-            factory_source = inspect.getsource(driver_provider_factory)
-        except (OSError, TypeError):
-            factory_source = f"{getattr(driver_provider_factory, '__module__', '')}.{getattr(driver_provider_factory, '__qualname__', type(driver_provider_factory).__name__)}"
-        factory_source_hash = __import__("hashlib").sha256(factory_source.encode("utf-8")).hexdigest()
-        code_paths = {
-            "backtesting_components_explicatius.py": Path(__file__),
-            "backtesting_explicatiu.py": _PROJECT_ROOT / "backtesting_explicatiu.py",
-            "backtesting_execution.py": _PROJECT_ROOT / "backtesting_execution.py",
-            "integracio_models_explicatius.py": _PROJECT_ROOT / "integracio_models_explicatius.py",
-            "models_components_energia_gas.py": _PROJECT_ROOT / "models_components_energia_gas.py",
-            "normalitzacio_moviments.py": _PROJECT_ROOT / "normalitzacio_moviments.py",
-            "conciliacio_economica.py": _PROJECT_ROOT / "conciliacio_economica.py",
-            "historic_pagaments.py": _PROJECT_ROOT / "historic_pagaments.py",
-            "normalitzacio.py": _PROJECT_ROOT / "normalitzacio.py",
-            "models_explicatius.py": _PROJECT_ROOT / "models_explicatius.py",
-            "prediccio_pagaments.py": _PROJECT_ROOT / "prediccio_pagaments.py",
-            "calendari_explicatiu.py": _PROJECT_ROOT / "calendari_explicatiu.py",
-        }
-        if incloure_candidat_ordinari:
-            for name in ("models_cost_ordinari.py", "evidencia_components_economics.py"):
-                code_paths[name] = _PROJECT_ROOT / name
-        identity = build_execution_identity(
-            {
-                "factures": factures_raw_df,
-                "moviments": moviments_df,
-                "components": components_df,
-            },
-            parameters={
-                "mode": mode,
-                "escenaris": scenarios,
-                "origenes": origin_keys,
-                "data_avaluacio": pd.Timestamp(data_avaluacio).isoformat(),
-                "horitzo_maxim": int(horitzo_maxim),
-                "incloure_candidat_ordinari": bool(incloure_candidat_ordinari),
-                "fi_mostra_desenvolupament": pd.Timestamp(fi_mostra_desenvolupament).isoformat(),
-                "factory_source_sha256": factory_source_hash,
-            },
-            code_files=code_paths,
-        )
         store = CheckpointStore(checkpoint_root, effective_experiment_id, repository_root=_PROJECT_ROOT)
         store.initialize(
             identity=identity, scenarios=scenarios, origins=origin_keys, resume=resume,
@@ -667,7 +668,7 @@ def executar_quatre_configuracions_components(
             total_units=len(scenarios) * len(origins),
             prior_durations=store.prior_durations(),
         )
-        control.started = execution_started_at
+        control.started = trace.wall
 
     results: dict[str, dict[str, Any]] = {}
     for scenario in scenarios:
@@ -690,6 +691,7 @@ def executar_quatre_configuracions_components(
                 "origenes_totals": len(origin_keys),
             })
         else:
+            trace.scenario(scenario)
             try:
                 provider = driver_provider_factory(delay)
 
@@ -756,6 +758,8 @@ def executar_quatre_configuracions_components(
                     control.emit({"event": "scenario_error", "scenario": scenario,
                                   "error": result["error_execucio"]})
                 continue
+            finally:
+                trace.scenario(None)
         result["execution_status"] = result.get("execution_status", "complete")
         result["execution_stop_reason"] = (
             control.stop_reason if control is not None else result.get("execution_stop_reason")
@@ -804,11 +808,29 @@ def executar_quatre_configuracions_components(
                     "checkpoint_directory": str(store.directory),
                 })
             break
+    complete = {scenario: result.get("origenes_completados", []) for scenario, result in results.items()}
+    final_status = "complete" if all(result["execution_status"] == "complete" for result in results.values()) else "partial"
+    metadata = execution_metadata(
+        identity=identity, experiment_id=effective_experiment_id, trace=trace, store=store,
+        resume=resume, origins=origin_keys, complete=complete,
+        configuration={
+            "mode": mode, "budget_seconds": control.budget_seconds if control else None,
+            "horizon_months": horitzo_maxim, "status": final_status,
+            "stop_reason": control.stop_reason if control else None,
+            "development_cutoff": (pd.Timestamp(fi_mostra_desenvolupament) + pd.offsets.MonthEnd(0)).date().isoformat(),
+            "models": ["baseline", "explicatiu_estricte"] + (["ordinari"] if incloure_candidat_ordinari else []),
+            "scenario_configuration": {
+                name: {"policy": name.rsplit("_R", 1)[0], "delay_months": int(name[-1]),
+                       "status": result["execution_status"]}
+                for name, result in results.items()
+            },
+        },
+    )
     if store is not None:
-        state = "complete" if all(
-            store.completed_origins(scenario) == set(origin_keys) for scenario in scenarios
-        ) else (control.stop_reason or "partial")
-        store.set_state(state)
+        state = "complete" if final_status == "complete" else (control.stop_reason or "partial")
+        store.set_state(state, execution_session=metadata["current_session"])
+    for result in results.values():
+        result["execution_metadata"] = metadata
     return results
 
 
@@ -887,7 +909,11 @@ def exportar_quatre_configuracions_zip(
         "EXP23_detall": "detall",
     }
     metadata = {
-        **(manifest or {}),
+        **{key: manifest[key] for key in ("tall_desenvolupament", "mostra_reservada",
+                                          "fonts_reutilitzades", "horitzo_maxim")
+           if manifest and key in manifest},
+        "execution": next((result["execution_metadata"] for result in results.values()
+                           if "execution_metadata" in result), None),
         "escenaris": [],
         "estat_execucio": "partial" if incomplete else "complete",
         "escenaris_incomplets": incomplete,

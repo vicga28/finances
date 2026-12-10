@@ -2,9 +2,11 @@
 
 **Updated:** 2026-12-10
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T16. Referència de partida `c1cef38`. El checkpoint de T16 queda identificat pel missatge Git de la tasca.
+**Darrer treball del bloc 6** — FIN-B06-T16.1, a partir de `de883f4`.
 
 ## Current state
+
+- **T16.1.** Els manifests de T15 i T16 conserven l'identificador, l'empremta del codi, la configuració efectiva, els temps de rellotge i de CPU de la sessió i els temps anteriors mesurats. Streamlit conserva el resum T15 després de baixar el ZIP. Les comandes de validació real i el procediment EXP-30 són a `docs/BLOCK_06_STATUS.md`. La validació de Codex és sintètica.
 
 - **Bloc 6, T16.** L'avaluació local ofereix consum mensual, consum per interval projectat, error de calendari i cobertura as-of, amb gas en m³/kWh i contrast de règim elèctric. L'execució econòmica usa només els baselines de registre R0/R1 fins a H12. El ZIP conjunt inclou EXP-24–EXP-29 i la persistència opcional reutilitza T15. El diagnòstic focal de gas genera EXP-30 en una actuació local separada.
 - **Resultats reals aportats pel propietari, T14.8.** Quatre escenaris completats, amb deu períodes físics per configuració d'emissió aproximada, cap projecció acreditada i cap estimació econòmica explicativa. Els fallbacks van igualar el baseline. MAS-09 tenia 71 documents i 3.247 files fins al tall. Les 14 línies recurrents de cadascuna de les cinc factures de gas requereixen comprovació documental.

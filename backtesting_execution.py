@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from statistics import median
@@ -254,6 +254,89 @@ class ExecutionControl:
             self.progress_callback(payload)
 
 
+def _process_seconds():
+    try:
+        return time.process_time()
+    except (AttributeError, OSError, NotImplementedError):
+        return None
+
+
+class ExecutionTrace:
+    """Mesura una sessió i els escenaris seqüencials, incloses les aturades."""
+
+    def __init__(self):
+        self.started_utc = datetime.now(timezone.utc).isoformat()
+        self.wall = time.monotonic()
+        self.cpu = _process_seconds()
+        self.active = None
+        self.scenarios = {}
+
+    @staticmethod
+    def _elapsed(wall, cpu):
+        end_cpu = _process_seconds()
+        return {
+            "wall_seconds": time.monotonic() - wall,
+            "process_cpu_seconds": end_cpu - cpu if cpu is not None and end_cpu is not None else None,
+        }
+
+    def scenario(self, name):
+        if self.active is not None:
+            previous, wall, cpu = self.active
+            self.scenarios[previous] = self._elapsed(wall, cpu)
+        self.active = (name, time.monotonic(), _process_seconds()) if name is not None else None
+
+    def finish(self):
+        self.scenario(None)
+        return {
+            "started_utc": self.started_utc,
+            "finished_utc": datetime.now(timezone.utc).isoformat(),
+            **self._elapsed(self.wall, self.cpu),
+            "scenarios": self.scenarios,
+        }
+
+
+def execution_metadata(
+    *, identity, experiment_id, trace, store, resume, origins, complete, configuration,
+):
+    """Extreu només metadades públiques del registre de checkpoint."""
+    snapshot = store.snapshot() if store else {}
+    previous = snapshot.get("execution_sessions", [])
+    session = trace.finish()
+
+    def observed_total(field):
+        values = [item.get(field) for item in previous]
+        if resume and not values:
+            return None
+        return sum(values) if all(value is not None for value in values) else None
+
+    return {
+        "experiment_id": experiment_id,
+        "code_sha256": hashlib.sha256(_canonical_json({
+            "files": identity["code_fingerprints"],
+            "provider": identity["parameters"].get("factory_source_sha256"),
+        })).hexdigest(),
+        "sources": sorted(identity["source_fingerprints"]),
+        "origin_interval": {"from": min(origins, default=None), "to": max(origins, default=None)},
+        "origins_planned": len(origins),
+        "origins_completed_all_scenarios": sum(
+            all(origin in completed for completed in complete.values()) for origin in origins
+        ),
+        "scenario_origins_planned": len(origins) * len(complete),
+        "scenario_origins_completed": sum(map(len, complete.values())),
+        "origins_completed_by_scenario": {key: len(value) for key, value in complete.items()},
+        **configuration,
+        "checkpoint": {"enabled": store is not None, "resumed": bool(resume)},
+        "current_session": session,
+        "prior_sessions": {
+            "measured_count": len(previous),
+            "wall_seconds_measured": observed_total("wall_seconds"),
+            "process_cpu_seconds_measured": observed_total("process_cpu_seconds"),
+            "may_omit_unfinished_sessions": bool(resume),
+            "sessions": previous,
+        },
+    }
+
+
 class CheckpointStore:
     """Checkpoint atòmic, validat i acotat; requereix un directori explícit."""
 
@@ -425,7 +508,7 @@ class CheckpointStore:
         }
         self._write_manifest()
 
-    def set_state(self, state: str) -> None:
+    def set_state(self, state: str, *, execution_session=None) -> None:
         if state not in {"partial", "complete", "cancelled", "time_budget_reached"}:
             raise ValueError("estat de checkpoint invàlid")
         assert self._manifest is not None
@@ -435,6 +518,8 @@ class CheckpointStore:
             for scenario in expected["scenarios"]
         )
         self._manifest["state"] = "complete" if all_done and state == "complete" else state
+        if execution_session is not None:
+            self._manifest.setdefault("execution_sessions", []).append(execution_session)
         self._manifest["updated_utc"] = datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
         self._write_manifest()
 

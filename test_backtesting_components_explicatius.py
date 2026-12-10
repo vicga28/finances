@@ -307,6 +307,10 @@ def test_streamlit_renders_partial_four_scenario_exp22_and_download_without_reru
         }
 
     app = AppTest.from_file("diagnostic_models_explicatius.py", default_timeout=30)
+    result_by_scenario["acreditada_R0"]["execution_metadata"] = {
+        "experiment_id": "synthetic-run",
+        "current_session": {"wall_seconds": 5.2},
+    }
     app.session_state["invoice_test_df"] = source
     app.session_state["t15_include_ordinary"] = True
     app.session_state["_t06_t07_backtest_quatre_cache"] = {
@@ -317,7 +321,10 @@ def test_streamlit_renders_partial_four_scenario_exp22_and_download_without_reru
     assert any("EXP-23-4X-ERRORS" in item.value for item in app.markdown)
     assert any("EXP-22-ORD" in item.value for item in app.markdown)
     download_buttons = app.get("download_button")
-    assert any("Descarrega resultats parcials identificats" in item.label for item in download_buttons)
+    download = next(item for item in download_buttons if "Descarrega resultats parcials identificats" in item.label)
+    assert download.proto.ignore_rerun
+    app.run()
+    assert any("synthetic-run" in item.value and "5.2" in item.value for item in app.caption)
     assert any("Descarregar informe de validació" in item.label for item in download_buttons)
     app.checkbox(key="t15_include_ordinary").uncheck().run()
     assert len(app.exception) == 0

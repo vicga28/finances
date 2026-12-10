@@ -129,11 +129,12 @@ def test_unknown_availability_leaves_forecasts_empty_but_keeps_common_targets():
 def test_baseline_matches_shared_rolling_forecast_and_compares_r0_r1():
     movements = _movements()
     tables, manifest = diagnostic.executar_avaluacio_operativa(
-        moviments=movements, origins=[ORIGIN], horizon=12,
+        moviments=movements, origins=[ORIGIN, pd.Timestamp("2026-02-01")], horizon=12,
     )
     assert manifest["estat"] == "complete"
     assert list(manifest["origenes_completats"]) == ["baseline_R0", "baseline_R1"]
     detail = tables["EXP-28_detall_baseline"]
+    assert detail["mes_objectiu"].max() <= pd.Timestamp("2026-02-28")
     reference = executar_backtesting_rolling_origin_explicatiu(
         pd.DataFrame(), movements, dates_origen=[ORIGIN], data_avaluacio="2026-04-01",
         predictor_candidat=None, retard_mesos_complets=1, horitzo_maxim=12,
@@ -165,26 +166,41 @@ def test_joint_zip_and_t15_checkpoint_resume(tmp_path, monkeypatch):
         if event["event"] == "origin_completed":
             raise KeyboardInterrupt
 
-    _, partial = diagnostic.executar_avaluacio_operativa(**args, progress_callback=cancel)
+    partial_tables, partial = diagnostic.executar_avaluacio_operativa(**args, progress_callback=cancel)
     assert partial["estat"] == "partial"
     assert partial["motiu_aturada"] == "cancelled"
+    diagnostic._write_zip(tmp_path / "partial.zip", partial_tables, partial)
+    with ZipFile(tmp_path / "partial.zip") as output:
+        first = json.loads(output.read("manifest.json"))["execution"]
+    assert first["status"] == "partial"
+    assert first["mode"] == "complete"
+    assert first["models"][-1] == "baseline"
     tables, manifest = diagnostic.executar_avaluacio_operativa(**args, resume_id=partial["experiment_id"])
     assert manifest["estat"] == "complete"
     assert all(len(completed) == 1 for completed in manifest["origenes_completats"].values())
     path = tmp_path / "joint.zip"
     diagnostic._write_zip(path, tables, manifest)
     with ZipFile(path) as output:
-        assert json.loads(output.read("manifest.json"))["estat"] == "complete"
+        archive_manifest = output.read("manifest.json")
+        final = json.loads(archive_manifest)["execution"]
+        assert final["status"] == "complete"
+        assert final["experiment_id"] == first["experiment_id"]
+        assert final["checkpoint"]["resumed"]
+        assert final["prior_sessions"]["sessions"] == [first["current_session"]]
+        assert final["origins_completed_all_scenarios"] == 1
+        assert final["scenario_configuration"]["baseline_R1"]["delay_months"] == 1
+        assert tmp_path.name.encode() not in archive_manifest
         assert {"EXP-24_mensual.csv", "EXP-28_detall_baseline.csv"}.issubset(output.namelist())
         assert all(b"sintetic-Electricitat" not in output.read(name) for name in output.namelist())
 
 
-def test_gas_line_audit_matches_documentary_veto_without_exposing_text():
+def test_gas_line_audit_matches_documentary_veto_without_exposing_text(tmp_path):
     original = NATURGY_TUR_DETAIL_SYNTHETIC.replace(
         "Total gas", "Rótulo de ejemplo\nCargo sin clasificar 0,00€\nTotal gas",
     )
+    pdf_bytes = _pdf_multiline(original)
     report = processar_lot_documents(
-        [{"pdf_bytes": _pdf_multiline(original), "companyia": "Naturgy"}], auditar_linies_gas=True,
+        [{"pdf_bytes": pdf_bytes, "companyia": "Naturgy"}], auditar_linies_gas=True,
     )
     doc = report["documents"].iloc[0]
     lines = report["auditoria_linies_gas"]
@@ -195,3 +211,13 @@ def test_gas_line_audit_matches_documentary_veto_without_exposing_text():
     assert lines["dins_detall"].all()
     assert "Rótulo" not in lines.to_csv() and "Cargo sin clasificar" not in lines.to_csv()
     assert pd.isna(doc["import_ordinari_documentat_eur"])
+    pdf = tmp_path / "synthetic-private-name.pdf"
+    pdf.write_bytes(pdf_bytes)
+    archive_path = tmp_path / "gas.zip"
+    diagnostic._write_zip(archive_path, diagnostic._diagnose_gas([pdf], None), {"diagnostic": "gas"})
+    with ZipFile(archive_path) as output:
+        assert {"EXP-30_linies_gas.csv", "EXP-30_estat_seleccio.csv"} <= set(output.namelist())
+        for name in output.namelist():
+            contents = output.read(name).decode("utf-8-sig")
+            for private in (pdf.name, doc["hash_pdf"], "Cargo sin clasificar", "document_id"):
+                assert private not in contents

@@ -956,6 +956,16 @@ if st.button(
 
 if cached_combined and cached_combined.get("key") == combined_cache_key:
     combined_results = cached_combined["result"]
+    execution_info = next((result["execution_metadata"] for result in combined_results.values()
+                           if "execution_metadata" in result), None)
+    if execution_info:
+        current = execution_info["current_session"]
+        st.caption(
+            f"Experiment {execution_info['experiment_id']} · "
+            f"Temps de rellotge de la sessió {current['wall_seconds']:.1f} s"
+        )
+        with st.expander("Traçabilitat de l'execució T15"):
+            st.json(execution_info)
     combined_metrics = resum_comparatiu_quatre_configuracions(combined_results)
     execution_status = pd.DataFrame([
         {
@@ -1018,6 +1028,7 @@ if cached_combined and cached_combined.get("key") == combined_cache_key:
         file_name="T06_T08_quatre_configuracions.zip" if is_complete
         else "T06_T08_quatre_configuracions_parcial.zip",
         mime="application/zip",
+        on_click="ignore",
         key="download_t06_t08_four_configurations" if is_complete
         else "download_t06_t08_partial_configurations",
     )

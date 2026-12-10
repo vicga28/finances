@@ -236,6 +236,18 @@ def test_four_scenario_checkpoint_cancel_resume_and_explicit_partial_export(task
     with ZipFile(BytesIO(components.exportar_quatre_configuracions_zip(first, include_partial=True))) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         assert manifest["estat_execucio"] == "partial"
+        assert str(task_tmpdir.name) not in json.dumps(manifest)
+        assert "not persisted in plaintext" not in json.dumps(manifest)
+    execution = manifest["execution"]
+    assert execution["experiment_id"] == "resume-test"
+    assert len(execution["code_sha256"]) == 64
+    assert execution["sources"] == ["components", "factures", "moviments"]
+    assert execution["origins_planned"] == 1
+    assert execution["scenario_origins_completed"] == 1
+    assert execution["budget_seconds"] == 120
+    assert execution["origin_interval"] == {"from": "2025-01-01T00:00:00", "to": "2025-01-01T00:00:00"}
+    assert execution["development_cutoff"] == "2026-02-28"
+    assert set(execution["current_session"]["scenarios"]) == {"acreditada_R0"}
 
     cancel.clear()
     resumed = components.executar_quatre_configuracions_components(
@@ -243,6 +255,13 @@ def test_four_scenario_checkpoint_cancel_resume_and_explicit_partial_export(task
     )
     assert all(result["execution_status"] == "complete" for result in resumed.values())
     assert len(run_calls) == 4
+    with ZipFile(BytesIO(components.exportar_quatre_configuracions_zip(resumed))) as archive:
+        final = json.loads(archive.read("manifest.json"))["execution"]
+    assert final["checkpoint"] == {"enabled": True, "resumed": True}
+    assert final["prior_sessions"]["wall_seconds_measured"] == execution["current_session"]["wall_seconds"]
+    assert final["prior_sessions"]["process_cpu_seconds_measured"] == execution["current_session"]["process_cpu_seconds"]
+    assert "acreditada_R0" not in final["current_session"]["scenarios"]
+    assert final["origins_completed_all_scenarios"] == 1
     store = CheckpointStore(
         task_tmpdir / "outside-repo", "resume-test", minimum_free_bytes=0,
         repository_root=task_tmpdir / "fake-repo",
@@ -258,6 +277,22 @@ def test_four_scenario_checkpoint_cancel_resume_and_explicit_partial_export(task
         origins=["2025-01-01T00:00:00"], resume=True,
     )
     assert store.snapshot()["state"] == "complete"
+
+
+def test_missing_cpu_measurement_remains_null(monkeypatch):
+    import backtesting_execution as execution
+
+    def unavailable():
+        raise NotImplementedError
+
+    monkeypatch.setattr(execution.time, "process_time", unavailable)
+    trace = execution.ExecutionTrace()
+    trace.scenario("synthetic")
+    session = trace.finish()
+    assert session["started_utc"] <= session["finished_utc"]
+    assert session["wall_seconds"] >= 0
+    assert session["process_cpu_seconds"] is None
+    assert session["scenarios"]["synthetic"]["process_cpu_seconds"] is None
 
 
 def test_legacy_orchestration_rejects_uncontrolled_progress_callback():

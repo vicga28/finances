@@ -1,6 +1,6 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-10 (FIN-B06-T16) a `feature/forecasting`.
+**Actualitzat** el 2026-12-10 (FIN-B06-T16.1) a `feature/forecasting`.
 
 ## Objectiu
 
@@ -34,33 +34,43 @@ Fes servir els exports privats de desenvolupament del diagnòstic de factures i 
 Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
 $py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
 $privat = 'C:\Privat\finances'
-$parametres = @(
-    'avaluar',
-    '--factures', (Join-Path $privat 'factures_desenvolupament.json'),
-    '--moviments', (Join-Path $privat 'moviments_desenvolupament.csv'),
-    '--mas09', (Join-Path $privat 'mas09_desenvolupament_t148.zip'),
-    '--origen-inici', '2023-07-01',
-    '--origen-fi', '2026-02-01',
-    '--horitzo', '12',
-    '--mode', 'complete',
-    '--checkpoints', (Join-Path $privat 'checkpoints-t16'),
-    '--sortida', (Join-Path $privat 'FIN-B06-T16.zip')
+$fonts = @(
+  '--factures', (Join-Path $privat 'factures_desenvolupament.json'),
+  '--moviments', (Join-Path $privat 'moviments_desenvolupament.csv'),
+  '--checkpoints', (Join-Path $privat 'checkpoints-t161')
 )
-& $py -B diagnostic_previsio_operativa.py @parametres
+# Opcional per etiquetar règims elèctrics
+# $fonts += @('--mas09', (Join-Path $privat 'mas09_desenvolupament_t148.zip'))
 ```
 
-Per fer només l'avaluació física, treu `--moviments` i el seu valor. Per fer només l'econòmica, treu `--factures` i `--mas09` amb els seus valors. Per repetir l'abast reduït de T14.8, canvia el rang a `2025-11-01`–`2026-01-01`, `--horitzo 3` i `--mode intermediate`, i afegeix `--segons 300`. Aquest rang dona fins a tres leads econòmics observables. L'avaluació d'H12 necessita orígens anteriors.
+#### A. Experiment inicial reduït
+
+```powershell
+& $py -B diagnostic_previsio_operativa.py avaluar @fonts --origen-inici 2025-11-01 --origen-fi 2026-01-01 --horitzo 3 --mode intermediate --segons 300 --sortida (Join-Path $privat 'T161-reduit.zip')
+```
+
+Al ZIP, comprova el recompte i l'estat dels quatre escenaris al manifest. Revisa prediccions, reals i cobertura a EXP-24 i EXP-27, suport comparable i aparellament de calendari a EXP-25 i EXP-26, i baselines R0/R1 a EXP-28. Al detall, comprova que els mesos objectiu siguin com a màxim febrer de 2026. La manca d'acreditació pot reduir la cobertura física d'aquesta política.
+
+#### B. Experiment complet de desenvolupament
+
+```powershell
+& $py -B diagnostic_previsio_operativa.py avaluar @fonts --origen-inici 2023-07-01 --origen-fi 2026-02-01 --horitzo 12 --mode complete --segons 1800 --sortida (Join-Path $privat 'T161-complet.zip')
+```
+
+La passada completa configura els 32 orígens i avalua H1–H12 quan l'objectiu cau dins del tall. El ZIP inclou les comparacions físiques, l'aparellament R0/R1 i els acumulats de 3, 6 i 12 mesos en finestres completes. Totes dues passades fan servir el mateix JSON de factures i CSV de moviments. MAS-09 de T14.8 és prescindible i aporta etiquetes de règim per al contrast elèctric.
 
 El CLI mostra l'identificador i el progrés per escenari i origen. El pressupost es comprova entre orígens. Si s'atura, el ZIP normal inclou `estat: partial` i el procés retorna 2. Repeteix la comanda amb les mateixes fonts, orígens efectius i horitzó, afegint `--repren 'ID_mostrat'`. Pots augmentar el pressupost amb `--segons`. Desa el ZIP i els checkpoints en privat fora del repositori. L'opció `--checkpoints` activa explícitament la persistència. El manifest enumera els CSV i els recomptes, incloses les taules sense files.
 
+El camp `execution` del manifest T15 i T16 incorpora identificador, empremta SHA-256 del codi, rols de les fonts, configuració efectiva, estats i recomptes. `current_session` dona hores UTC i segons de rellotge i CPU del procés, també per escenari executat. `prior_sessions` conserva les sessions finalitzades que es van desar al checkpoint. Una interrupció abrupta pot deixar treball checkpointat sense mesura completa de sessió. Les mesures no disponibles queden a `null` i un escenari saltat en reprendre no rep cap durada nova. Els checkpoints de versions anteriors poden ser incompatibles perquè es comprova l'empremta del codi. La pantalla T15 conserva el resum i el manifest visibles després de la descàrrega.
+
 ### Diagnòstic focal de les línies de gas
 
-Un patró de 14 línies pot correspondre a rètols o cel·les repetits de la plantilla. La regla vigent també compta qualsevol línia no buida i sense assignar dins el detall verificat, encara que no tingui marca monetària. Cal contrastar la hipòtesi amb els cinc PDFs locals. Tria només les cinc factures incidentals, en un ordre que puguis reconèixer després.
+Un patró de 14 línies pot correspondre a rètols o cel·les repetits de la plantilla. La regla vigent també compta qualsevol línia no buida i sense assignar dins el detall verificat, encara que no tingui marca monetària. Localitza les cinc factures identificades per data d'emissió a T14.8 amb l'inventari privat existent o a l'arxiu local. Selecciona els cinc PDFs directament. Pots copiar-los amb els noms de l'exemple i conservar l'ordre cronològic per relacionar l'ordinal amb la factura.
 
 ```powershell
 $pdfs = @('gas-1.pdf', 'gas-2.pdf', 'gas-3.pdf', 'gas-4.pdf', 'gas-5.pdf')
 $seleccio = foreach ($nom in $pdfs) { '--pdf'; Join-Path $privat $nom }
-& $py -B diagnostic_previsio_operativa.py diagnosticar-gas @seleccio --sortida (Join-Path $privat 'FIN-B06-T16-gas.zip')
+& $py -B diagnostic_previsio_operativa.py diagnosticar-gas @seleccio --sortida (Join-Path $privat 'T161-EXP30.zip')
 ```
 
 Si es va acreditar manualment l'emissió d'algun document, afegeix `--emissions-manuals` amb la ruta d'un JSON privat que mapi el hash SHA-256 al dia ISO `AAAA-MM-DD` emprat a T14.8. Comprova l'estat i el recompte a EXP-30. Compara la posició relativa a l'obertura, la marca de moneda, el patró de càrrec i les línies veïnes assignades. La pàgina i la línia comencen a 1 i corresponen al text extret i netejat. Per revisar localment una coordenada, substitueix el nom, la pàgina i la línia de l'exemple següent amb els valors de la fila corresponent.

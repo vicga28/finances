@@ -17,7 +17,9 @@ from backtesting_execution import (
     MIN_FREE_BYTES_FOR_CHECKPOINT,
     CheckpointStore,
     ExecutionControl,
+    ExecutionTrace,
     build_execution_identity,
+    execution_metadata,
     new_experiment_id,
     select_mode_origins,
 )
@@ -121,6 +123,7 @@ def executar_avaluacio_operativa(
     budget_seconds=None, checkpoint_root=None, resume_id=None, progress_callback=None,
 ):
     """Calcula només els escenaris demanats i conserva una unitat T15 per origen."""
+    trace = ExecutionTrace()
     origins = tuple(sorted(pd.Timestamp(value) for value in origins))
     if (not origins or len(set(origins)) != len(origins)
             or any(o != o.to_period("M").start_time or not INICI <= o <= TALL for o in origins)):
@@ -139,13 +142,13 @@ def executar_avaluacio_operativa(
     if not scenarios:
         raise ValueError("Cal indicar factures, moviments o tots dos")
     origin_keys = [o.isoformat() for o in origins]
-    experiment_id = resume_id or (new_experiment_id() if checkpoint_root is not None else None)
+    experiment_id = resume_id or new_experiment_id()
     store = None
+    identity = build_execution_identity(
+        sources, parameters={"origenes": origin_keys, "horitzo_meses": horizon, "escenaris": scenarios},
+        code_files={name: ROOT / name for name in CODI},
+    )
     if checkpoint_root is not None:
-        identity = build_execution_identity(
-            sources, parameters={"origenes": origin_keys, "horitzo_meses": horizon, "escenaris": scenarios},
-            code_files={name: ROOT / name for name in CODI},
-        )
         store = CheckpointStore(checkpoint_root, experiment_id)
         store.initialize(identity=identity, scenarios=scenarios, origins=origin_keys, resume=bool(resume_id))
 
@@ -174,6 +177,9 @@ def executar_avaluacio_operativa(
             evaluate, invoice_rows = construir_avaluador_fisic(factures, components)
             for policy in POLITIQUES_DISPONIBILITAT:
                 scenario = f"fisic_{policy}"
+                if control.should_stop() or len(complete[scenario]) == len(origins):
+                    continue
+                trace.scenario(scenario)
                 for origin in origins:
                     if control.should_stop():
                         break
@@ -183,10 +189,12 @@ def executar_avaluacio_operativa(
                     control.emit({"event": "origin_started", "scenario": scenario, "origin": origin.isoformat()})
                     tables = evaluate(origin, policy, horizon)
                     save_origin(scenario, origin.isoformat(), tables, time.perf_counter() - start)
+                trace.scenario(None)
         for delay in (0, 1):
             scenario = f"baseline_R{delay}"
             if scenario not in complete or control.should_stop() or len(complete[scenario]) == len(origins):
                 continue
+            trace.scenario(scenario)
 
             def on_progress(event):
                 if event["event"] == "origin_started":
@@ -206,7 +214,9 @@ def executar_avaluacio_operativa(
                 completed_origin_keys=complete[scenario], progress_callback=on_progress,
                 stop_requested=control.should_stop,
             )
+            trace.scenario(None)
     except KeyboardInterrupt:
+        trace.scenario(None)
         control.cancellation_event.set()
         control.should_stop()
         if store:
@@ -239,14 +249,31 @@ def executar_avaluacio_operativa(
             "EXP-29_acumulats": accumulated, "EXP-29_resum": summary,
         })
     status = "complete" if all(len(keys) == len(origins) for keys in complete.values()) else "partial"
+    execution = execution_metadata(
+        identity=identity, experiment_id=experiment_id, trace=trace, store=store,
+        resume=bool(resume_id), origins=origin_keys, complete=complete,
+        configuration={
+            "mode": mode, "budget_seconds": control.budget_seconds, "horizon_months": horizon,
+            "status": status, "stop_reason": control.stop_reason, "development_cutoff": TALL.date().isoformat(),
+            "models": (["nivell_recent", "estacional_mateix_mes", "estacional_si_disponible",
+                        "nivell_recent_regim_vigent"] if factures is not None else [])
+            + (["baseline"] if moviments is not None else []),
+            "scenario_configuration": {
+                name: {"policy": name.removeprefix("fisic_"), "delay_months": None}
+                if name.startswith("fisic_") else {"policy": None, "delay_months": int(name[-1])}
+                for name in scenarios
+            },
+        },
+    )
     if store:
-        store.set_state(status)
+        store.set_state(status, execution_session=execution["current_session"])
     metadata = {
         "tasca": "FIN-B06-T16", "estat": status, "motiu_aturada": control.stop_reason,
         "experiment_id": experiment_id, "tall_desenvolupament": TALL.date().isoformat(),
         "horitzo_maxim": horizon, "origenes_configurats": origin_keys,
         "origenes_completats": {scenario: sorted(keys) for scenario, keys in complete.items()},
         "lead_fisic": "1 = mes de l'origen", "lead_economic": "1 = mes següent a l'origen",
+        "execution": execution,
     }
     return tables, metadata
 
