@@ -241,6 +241,47 @@ def test_completeness_delays_zero_and_one_keep_distinct_training_cutoffs():
     assert max_months[0] > max_months[1]
 
 
+def test_origin_checkpoint_resume_matches_uninterrupted_result():
+    kwargs = dict(
+        factures_raw_df=_invoices(),
+        moviments_df=_movements(),
+        dates_origen=["2025-01-15", "2025-02-15"],
+        data_avaluacio="2026-02-28",
+        predictor_candidat=None,
+        politica_disponibilitat="emissio_aproximada",
+        retard_mesos_complets=1,
+        horitzo_maxim=1,
+        fi_mostra_desenvolupament="2025-12-01",
+    )
+    complete = executar_backtesting_rolling_origin_explicatiu(**kwargs)
+    persisted_events = []
+
+    def persist_one_origin(event):
+        if event["event"] == "origin_completed":
+            persisted_events.append(event)
+
+    partial = executar_backtesting_rolling_origin_explicatiu(
+        **kwargs,
+        progress_callback=persist_one_origin,
+        stop_requested=lambda: bool(persisted_events),
+    )
+    assert partial["execution_status"] == "partial"
+    assert len(persisted_events) == 1
+    saved = persisted_events[0]
+    resumed = executar_backtesting_rolling_origin_explicatiu(
+        **kwargs,
+        initial_partial_rows=saved["tables"],
+        completed_origin_keys=[saved["origin"]],
+    )
+    assert resumed["execution_status"] == "complete"
+    for key in (
+        "detall", "aparellades", "metriques", "acumulades",
+        "resum_acumulades", "auditoria_entrenament", "auditoria_calendari",
+        "calendari_projectat", "traçabilitat_candidat",
+    ):
+        pd.testing.assert_frame_equal(complete[key], resumed[key])
+
+
 def test_approximate_policy_is_explicit_and_never_uses_missing_availability_as_fallback():
     invoices = _invoices().drop(columns="data_disponibilitat")
     seen = []

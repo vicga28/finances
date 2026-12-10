@@ -33,6 +33,7 @@ from backtesting_components_explicatius import (
     resum_comparatiu_quatre_configuracions,
     exportar_quatre_configuracions_zip,
 )
+from backtesting_execution import default_checkpoint_root, new_experiment_id
 from integracio_models_explicatius import (
     comprovar_preparacio_experiment_models_explicatius,
     construir_driver_provider_diagnostic,
@@ -833,47 +834,133 @@ else:
     )
 
 st.markdown("#### Comparació conjunta de les quatre configuracions")
-st.caption("Executa una sola passada per a cada combinació de disponibilitat i retard, reutilitzant aquestes mateixes fonts locals ja carregades. Els resultats s'emmagatzemen a session_state fins que canviïn els fitxers o la configuració.")
+st.caption("Executa les fonts locals ja carregades. Els modes ràpid i intermedi serveixen per diagnosticar, no per seleccionar models. Cada origen complet es checkpointa abans de continuar.")
+mode_labels = {
+    "rapid": "Ràpid (màxim 2 minuts; un origen representatiu)",
+    "intermediate": "Intermedi (màxim 15 minuts; nombre d'orígens configurable)",
+    "complete": "Complet (30 minuts per defecte; es pot ampliar)",
+}
+execution_mode = st.selectbox(
+    "Mode d'execució", options=list(mode_labels),
+    format_func=lambda value: mode_labels[value], key="t15_execution_mode",
+)
+budget_default = {"rapid": 120, "intermediate": 900, "complete": 1800}[execution_mode]
+budget_maximum = {"rapid": 120, "intermediate": 900, "complete": 7200}[execution_mode]
+if "t15_budget_seconds" in st.session_state:
+    st.session_state["t15_budget_seconds"] = min(
+        int(st.session_state["t15_budget_seconds"]), budget_maximum
+    )
+if "t15_max_origins" in st.session_state:
+    st.session_state["t15_max_origins"] = min(
+        int(st.session_state["t15_max_origins"]), max(1, len(experiment_origins))
+    )
+budget_seconds = st.number_input(
+    "Pressupost temporal (segons)", min_value=1, max_value=budget_maximum,
+    value=min(budget_default, budget_maximum), step=30, key="t15_budget_seconds",
+)
+origins_limit = st.number_input(
+    "Màxim d'orígens", min_value=1, max_value=max(1, len(experiment_origins)),
+    value=min(1 if execution_mode == "rapid" else len(experiment_origins),
+              max(1, len(experiment_origins))),
+    step=1, key="t15_max_origins",
+)
+checkpoint_consent = st.checkbox(
+    "Autoritzo desar localment resultats estructurats fora del repositori per poder reprendre l'experiment",
+    value=False, key="t15_checkpoint_consent",
+)
+checkpoint_root = default_checkpoint_root()
+st.caption("El checkpoint conté resultats estructurats locals, no els PDF. No s'activa cap escriptura fins que confirmis aquesta opció i iniciïs l'experiment.")
+resume_checkpoint = st.checkbox(
+    "Reprendre l'experiment identificat a continuació",
+    value=False, key="t15_resume_checkpoint",
+)
+experiment_id_input = st.text_input(
+    "ID d'experiment (necessari per reprendre)",
+    value=st.session_state.get("_t15_experiment_id", ""),
+    key="t15_experiment_id_input",
+)
 combined_cache_key = (
     _frame_fingerprint(source), _frame_fingerprint(movements_raw),
     _frame_fingerprint(components_raw), tuple(pd.to_datetime(experiment_origins).astype(str)),
-    "2026-12-08", 12, "2026-02-01",
+    "2026-12-08", 12, "2026-02-01", execution_mode, int(budget_seconds),
+    int(origins_limit), bool(resume_checkpoint), experiment_id_input,
 )
 cached_combined = st.session_state.get("_t06_t07_backtest_quatre_cache")
 if cached_combined and cached_combined.get("key") != combined_cache_key:
     st.session_state.pop("_t06_t07_backtest_quatre_cache", None)
     cached_combined = None
 if st.button(
-    "Executa acreditada/emissió aproximada amb R0/R1",
-    disabled=not required_sources_ready,
-    key="run_all_t06_t08_configs",
+    "Executa quatre escenaris amb control T15",
+    disabled=not required_sources_ready or not checkpoint_consent or (
+        resume_checkpoint and not experiment_id_input.strip()
+    ),
+    key="run_all_t06_t15_configs",
 ):
-    with st.spinner("Executant quatre backtests de desenvolupament sobre les mateixes fonts carregades..."):
-        try:
-            def provider_factory(delay):
-                return construir_driver_provider_diagnostic(
-                    movements_raw, components_raw,
-                    retard_mesos_complets=int(delay), factures_raw_df=source,
-                )
-            combined_result = executar_quatre_configuracions_components(
-                source, movements_raw, components_raw,
-                driver_provider_factory=provider_factory,
-                dates_origen=experiment_origins,
-                data_avaluacio="2026-12-08",
-                horitzo_maxim=12,
-                fi_mostra_desenvolupament="2026-02-01",
+    experiment_id = experiment_id_input.strip() if resume_checkpoint else new_experiment_id()
+    st.session_state["_t15_experiment_id"] = experiment_id
+    progress_bar = st.progress(0.0, text="Preparant l'execució controlada...")
+    latest_progress = st.empty()
+    try:
+        def provider_factory(delay):
+            return construir_driver_provider_diagnostic(
+                movements_raw, components_raw,
+                retard_mesos_complets=int(delay), factures_raw_df=source,
             )
-        except Exception as exc:
-            st.error(f"No s'han pogut executar les quatre configuracions: {type(exc).__name__}")
-            st.session_state.pop("_t06_t07_backtest_quatre_cache", None)
-            cached_combined = None
-        else:
-            cached_combined = {"key": combined_cache_key, "result": combined_result}
-            st.session_state["_t06_t07_backtest_quatre_cache"] = cached_combined
+        def progress_update(event):
+            total = max(1, int(event.get("total_units", 0)))
+            completed = int(event.get("completed_units", 0))
+            label = f"{event.get('scenario', '')} · {event.get('event', '')} · {event.get('origin', '')}"
+            progress_bar.progress(min(1.0, completed / total), text=label.strip(" ·"))
+            remaining = event.get("estimated_remaining_seconds")
+            latest_progress.caption(
+                f"Completats {completed}/{total}; {event.get('elapsed_seconds', 0):.0f} s "
+                + (f"; estimació restant {remaining:.0f} s" if remaining is not None else
+                   "; ETA encara no disponible")
+            )
+        combined_result = executar_quatre_configuracions_components(
+            source, movements_raw, components_raw,
+            driver_provider_factory=provider_factory,
+            dates_origen=experiment_origins,
+            data_avaluacio="2026-12-08",
+            horitzo_maxim=12,
+            fi_mostra_desenvolupament="2026-02-01",
+            mode=execution_mode,
+            budget_seconds=float(budget_seconds),
+            max_origins=int(origins_limit),
+            checkpoint_root=checkpoint_root,
+            experiment_id=experiment_id,
+            resume=bool(resume_checkpoint),
+            progress_callback=progress_update,
+        )
+    except Exception as exc:
+        st.error(f"No s'ha pogut completar l'execució controlada: {type(exc).__name__}")
+        st.session_state.pop("_t06_t07_backtest_quatre_cache", None)
+        cached_combined = None
+    else:
+        cached_combined = {"key": combined_cache_key, "result": combined_result}
+        st.session_state["_t06_t07_backtest_quatre_cache"] = cached_combined
 
 if cached_combined and cached_combined.get("key") == combined_cache_key:
     combined_results = cached_combined["result"]
     combined_metrics = resum_comparatiu_quatre_configuracions(combined_results)
+    execution_status = pd.DataFrame([
+        {
+            "escenari_id": scenario,
+            "estat": result.get(
+                "execution_status", "error" if result.get("error_execucio") else "complete"
+            ),
+            "orígens_completats": len(result.get("origenes_completados", [])),
+            "orígens_totals": result.get("origenes_totals", len(experiment_origins)),
+            "motiu_aturada": result.get("execution_stop_reason"),
+            "experiment_id": result.get("experiment_id"),
+        }
+        for scenario, result in combined_results.items()
+    ])
+    _show_report_table(
+        "T15-PROGRESS", "Estat de l'experiment",
+        execution_status,
+        status="Un origen en curs no és checkpointat fins que acaba; el pressupost i la cancel·lació s'apliquen entre orígens.",
+    )
     errors_combined = [
         {"escenari_id": scenario, **result["error_execucio"]}
         for scenario, result in combined_results.items()
@@ -891,17 +978,28 @@ if cached_combined and cached_combined.get("key") == combined_cache_key:
         status="Una fila per servei/règim/escenari/model/horitzó; mètriques aparellades i errors acumulats romanen a l'exportació. Sense ordenació automàtica per MAE.",
         export_exclude=("document_id", "hash_pdf", "factura_id", "fitxer_id", "numero_factura"),
     )
+    statuses = {
+        value.get("execution_status", "error" if value.get("error_execucio") else "complete")
+        for value in combined_results.values()
+    }
+    is_complete = statuses == {"complete"} and len(combined_results) == 4
     combined_zip = exportar_quatre_configuracions_zip(
         combined_results,
         manifest={"tall_desenvolupament": "2026-02-28", "mostra_reservada": "2026-05/2026-10", "fonts_reutilitzades": True},
+        include_partial=not is_complete,
     )
     st.download_button(
-        "Descarrega EXP-22/23 dels quatre escenaris (ZIP)",
+        "Descarrega EXP-22/23 dels quatre escenaris (ZIP)" if is_complete
+        else "Descarrega resultats parcials identificats (ZIP)",
         data=combined_zip,
-        file_name="T06_T08_quatre_configuracions.zip",
+        file_name="T06_T08_quatre_configuracions.zip" if is_complete
+        else "T06_T08_quatre_configuracions_parcial.zip",
         mime="application/zip",
-        key="download_t06_t08_four_configurations",
+        key="download_t06_t08_four_configurations" if is_complete
+        else "download_t06_t08_partial_configurations",
     )
+    if not is_complete:
+        st.warning("L'exportació inclou estats parcials per escenari; no s'ha presentat com un backtest complet.")
     combined_trace = pd.concat([
         assegurar_esquema_exp22_trace(result.get("traçabilitat_candidat"))
         for result in combined_results.values()

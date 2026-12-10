@@ -234,7 +234,7 @@ def test_partial_four_scenario_export_keeps_exp22_when_approximate_scenarios_fai
     assert results["acreditada_R0"]["traçabilitat_candidat"].loc[0, "import_factura_estimat_eur"] is pd.NA
     assert "error_execucio" in results["emissio_aproximada_R0"]
     assert "error_execucio" in results["emissio_aproximada_R1"]
-    payload = exportar_quatre_configuracions_zip(results)
+    payload = exportar_quatre_configuracions_zip(results, include_partial=True)
     with ZipFile(BytesIO(payload)) as archive:
         names = archive.namelist()
         assert "acreditada_R0/EXP22_periode.csv" in names
@@ -266,6 +266,7 @@ def test_streamlit_renders_partial_four_scenario_exp22_and_download_without_reru
         digest.hexdigest(), "absent", "absent",
         tuple(pd.to_datetime(origins).astype(str)),
         "2026-12-08", 12, "2026-02-01",
+        "rapid", 120, 1, False, "",
     )
     result_by_scenario = {}
     for scenario in ("acreditada_R0", "acreditada_R1"):
@@ -307,7 +308,7 @@ def test_streamlit_renders_partial_four_scenario_exp22_and_download_without_reru
     assert len(app.exception) == 0
     assert any("EXP-23-4X-ERRORS" in item.value for item in app.markdown)
     download_buttons = app.get("download_button")
-    assert any("Descarrega EXP-22/23 dels quatre escenaris" in item.label for item in download_buttons)
+    assert any("Descarrega resultats parcials identificats" in item.label for item in download_buttons)
     assert any("Descarregar informe de validació" in item.label for item in download_buttons)
 
 
@@ -422,10 +423,11 @@ def test_four_scenario_orchestration_keeps_successes_and_exports_safe_failure(mo
     assert error["origen_predictiu"] is None
     assert error["frames_projecte"][-1]["funcio"] == "executar_quatre_configuracions_components"
     assert len(resum_comparatiu_quatre_configuracions(results)) == 3
-    with ZipFile(BytesIO(exportar_quatre_configuracions_zip(results))) as archive:
+    with ZipFile(BytesIO(exportar_quatre_configuracions_zip(results, include_partial=True))) as archive:
         manifest_bytes = archive.read("manifest.json")
         manifest = json.loads(manifest_bytes)
         assert "acreditada_R0/EXP23_individuals.csv" not in archive.namelist()
     assert b"private/path/data" not in manifest_bytes
     assert any(item["estat"] == "error" for item in manifest["escenaris"])
+    assert manifest["estat_execucio"] == "partial"
     assert calls == ["acreditada_R0", "acreditada_R1", "emissio_aproximada_R0", "emissio_aproximada_R1"]

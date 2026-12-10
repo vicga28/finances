@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import inspect
+import time
 from collections.abc import Callable, Iterable
 
 import pandas as pd
@@ -410,6 +411,10 @@ def executar_backtesting_rolling_origin_explicatiu(
     camps_numerics: tuple[str, ...] = ("consum", "import_total"),
     incloure_transicio: bool = False,
     fi_mostra_desenvolupament="2026-02-01",
+    initial_partial_rows: dict[str, list[dict]] | None = None,
+    completed_origin_keys: Iterable[str] = (),
+    progress_callback: Callable[[dict], None] | None = None,
+    stop_requested: Callable[[], bool] | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Avalua un callback candidat contra el baseline sobre origins/mesos iguals.
 
@@ -457,6 +462,10 @@ def executar_backtesting_rolling_origin_explicatiu(
     else:
         movements_for_development = moviments_df.iloc[0:0].copy(deep=True)
 
+    corrected_development_movements, _ = aplicar_correccions_manuals_moviments(
+        movements_for_development
+    )
+    prepared_origin_movements = preparar_moviments_economics(corrected_development_movements)
     historic = construir_historic_pagaments(
         movements_for_development, data_referencia=evaluation,
         retard_mesos_complets=retard_mesos_complets,
@@ -470,19 +479,47 @@ def executar_backtesting_rolling_origin_explicatiu(
             & monthly_actual["_month"].notna()
         ].iterrows()
     }
-    detail_rows, audit_rows, calendar_audit_rows, calendar_rows, candidate_trace_rows = [], [], [], [], []
+    initial_partial_rows = initial_partial_rows or {}
+    detail_rows = list(initial_partial_rows.get("detall", []))
+    audit_rows = list(initial_partial_rows.get("auditoria_entrenament", []))
+    calendar_audit_rows = list(initial_partial_rows.get("auditoria_calendari", []))
+    calendar_rows = list(initial_partial_rows.get("calendari_projectat", []))
+    candidate_trace_rows = list(initial_partial_rows.get("traçabilitat_candidat", []))
     calendar_audit_keys, calendar_row_keys, candidate_trace_keys = set(), set(), set()
-    for origin in sorted(origins):
+    completed = {str(value) for value in completed_origin_keys}
+    origin_durations: list[float] = []
+    started_at = time.perf_counter()
+    movement_training_source = historic.get("historic_mensual", pd.DataFrame()).copy(deep=True)
+    if not movement_training_source.empty:
+        movement_training_source["_month"] = pd.to_datetime(
+            movement_training_source.get("mes_clau"), errors="coerce"
+        ).dt.to_period("M").dt.to_timestamp()
+    for origin_index, origin in enumerate(sorted(origins), start=1):
+        origin_key = origin.isoformat()
+        if origin_key in completed:
+            continue
+        if stop_requested is not None and stop_requested():
+            break
+        if progress_callback is not None:
+            progress_callback({
+                "event": "origin_started", "origin": origin_key,
+                "origin_index": origin_index, "origin_count": len(origins),
+            })
+        origin_started_at = time.perf_counter()
+        row_offsets = {
+            "detall": len(detail_rows),
+            "auditoria_entrenament": len(audit_rows),
+            "auditoria_calendari": len(calendar_audit_rows),
+            "calendari_projectat": len(calendar_rows),
+            "traçabilitat_candidat": len(candidate_trace_rows),
+        }
         origin_month = origin.to_period("M").to_timestamp()
         last_complete_movement_month = origin_month - pd.DateOffset(months=retard_mesos_complets + 1)
         movement_periods = {"prioritari_des_de_2023_07"}
         if incloure_transicio:
             movement_periods.add("transicio_2022_2023_06")
-        movement_training_all = historic.get("historic_mensual", pd.DataFrame()).copy()
+        movement_training_all = movement_training_source
         if not movement_training_all.empty:
-            movement_training_all["_month"] = pd.to_datetime(
-                movement_training_all.get("mes_clau"), errors="coerce"
-            ).dt.to_period("M").dt.to_timestamp()
             movement_training_all = movement_training_all.loc[
                 movement_training_all.get("estat_completesa", pd.Series(index=movement_training_all.index, dtype="object")).eq("complet")
                 & movement_training_all["_month"].le(last_complete_movement_month)
@@ -498,8 +535,6 @@ def executar_backtesting_rolling_origin_explicatiu(
         # correccions manuals ja acceptades es reapliquen sobre una còpia i
         # queden assenyalades com a coneixement retrospectiu (no snapshot real).
         last_complete_date = last_complete_movement_month + pd.offsets.MonthEnd(0)
-        corrected_origin_source, _ = aplicar_correccions_manuals_moviments(movements_for_development)
-        prepared_origin_movements = preparar_moviments_economics(corrected_origin_source)
         origin_data = pd.to_datetime(prepared_origin_movements.get(
             "data_registre_economic", pd.Series(pd.NaT, index=prepared_origin_movements.index)
         ), errors="coerce")
@@ -512,7 +547,7 @@ def executar_backtesting_rolling_origin_explicatiu(
                 if hint_column in prepared_origin_movements:
                     relevant_mask |= prepared_origin_movements[hint_column].astype("string").str.contains("Aigua", case=False, na=False)
                 origin_movement_mask &= relevant_mask
-            origin_movements = corrected_origin_source.loc[origin_movement_mask].copy()
+            origin_movements = corrected_development_movements.loc[origin_movement_mask].copy()
             normalized_service = normalized.get("servei_normalitzat", normalized.get("servei", pd.Series(index=normalized.index, dtype="object"))).astype("string").str.casefold()
             water_positions = normalized.index[normalized_service.isin({"aigua", "agua"})].tolist()
             event_rows = construir_esdeveniments_factura_df(normalized.iloc[water_positions].copy()) if water_positions else pd.DataFrame()
@@ -553,7 +588,7 @@ def executar_backtesting_rolling_origin_explicatiu(
             ]
             normalized["evidencia_calendari_retrospectiva"] = True
         else:
-            origin_movements = corrected_origin_source.loc[origin_movement_mask].copy()
+            origin_movements = corrected_development_movements.loc[origin_movement_mask].copy()
             calendar_pairs_by_service = {}
             coverage_by_service = {}
             coverage_by_service = {}
@@ -741,6 +776,27 @@ def executar_backtesting_rolling_origin_explicatiu(
                     "politica_completesa_moviments": retard_mesos_complets,
                     "mostra_reservada_exclosa": reserved,
                 })
+        duration = time.perf_counter() - origin_started_at
+        completed.add(origin_key)
+        origin_durations.append(duration)
+        if progress_callback is not None:
+            delta_rows = {
+                name: rows[row_offsets[name]:]
+                for name, rows in (
+                    ("detall", detail_rows),
+                    ("auditoria_entrenament", audit_rows),
+                    ("auditoria_calendari", calendar_audit_rows),
+                    ("calendari_projectat", calendar_rows),
+                    ("traçabilitat_candidat", candidate_trace_rows),
+                )
+            }
+            progress_callback({
+                "event": "origin_completed", "origin": origin_key,
+                "origin_index": origin_index, "origin_count": len(origins),
+                "duration_seconds": duration,
+                "elapsed_seconds": time.perf_counter() - started_at,
+                "tables": delta_rows,
+            })
     details = pd.DataFrame(detail_rows)
     paired_mask = details[["actual_eur", "prediccio_candidat_eur", "prediccio_baseline_eur"]].notna().all(axis=1) if not details.empty else pd.Series(dtype=bool)
     if not details.empty:
@@ -749,7 +805,20 @@ def executar_backtesting_rolling_origin_explicatiu(
         details["cas_aparellat"] = paired_mask
     paired = details.loc[paired_mask].copy() if not details.empty else details.copy()
     accumulated = _accumulated_rows(details, development_end=development_end)
+    all_origins_completed = all(origin.isoformat() in completed for origin in origins)
+    stop_reason = None
+    if not all_origins_completed and stop_requested is not None and stop_requested():
+        control_owner = getattr(stop_requested, "__self__", None)
+        stop_reason = getattr(control_owner, "stop_reason", None)
+        if stop_reason is None:
+            stop_reason = "interrupted_or_stopped"
     return {
+        "execution_status": "complete" if all_origins_completed else "partial",
+        "execution_stop_reason": stop_reason,
+        "origenes_completados": sorted(completed),
+        "origenes_totals": len(origins),
+        "origenes_completats_aquesta_crida": len(origin_durations),
+        "temps_per_origen_segons": origin_durations,
         "detall": details,
         "aparellades": paired,
         "metriques": _metric_rows(details),

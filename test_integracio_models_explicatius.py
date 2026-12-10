@@ -373,6 +373,53 @@ def test_diagnostic_provider_uses_baseline_only_as_labeled_fallback():
     assert result["informacio_futura_exclosa"] is True
 
 
+def test_diagnostic_provider_cache_invalidates_when_calendar_content_changes(monkeypatch):
+    calls = []
+
+    def fake_calendar(*_args, **_kwargs):
+        return {
+            "calendari": pd.DataFrame(),
+            "diagnostic": pd.DataFrame([{"estat": "no_projectable"}]),
+        }
+
+    def fake_component_sample(*_args, **_kwargs):
+        calls.append("components")
+        return {"mostra": pd.DataFrame()}
+
+    monkeypatch.setattr(calendari_explicatiu, "construir_calendari_futur_factures", fake_calendar)
+    monkeypatch.setattr(integration, "preparar_mostra_components_asof", fake_component_sample)
+    monkeypatch.setattr(
+        integration, "seleccionar_regim_i_contracte_asof",
+        lambda *_args, **_kwargs: {
+            "regim_tarifari": None, "companyia_asof": None,
+            "components_requerits": (), "contracte_condicionals_pendents": (),
+            "estat_regim": "no_identificat", "estat_contracte": "no_identificat",
+        },
+    )
+    monkeypatch.setattr(
+        "normalitzacio.construir_esdeveniments_factura_df",
+        lambda _frame: pd.DataFrame(),
+    )
+
+    provider = construir_driver_provider_diagnostic(
+        pd.DataFrame(), pd.DataFrame(), retard_mesos_complets=1,
+    )
+    common = dict(
+        training=pd.DataFrame(), servei="Gas", data_origen="2025-03-01",
+        mes_objectiu="2025-04-01", horitzo_meses=1,
+        politica_disponibilitat="emissio_aproximada",
+    )
+    first_calendar = pd.DataFrame([{"servei": "Gas", "marker": "A"}])
+    same_calendar = first_calendar.copy(deep=True)
+    changed_calendar = pd.DataFrame([{"servei": "Gas", "marker": "B"}])
+
+    provider(**common, calendar_training_df=first_calendar)
+    provider(**common, calendar_training_df=same_calendar)
+    assert calls == ["components"]
+    provider(**common, calendar_training_df=changed_calendar)
+    assert calls == ["components", "components"]
+
+
 def test_calendar_enrichment_uses_unique_valid_keys_and_preserves_rows():
     calendar = pd.DataFrame([
         {"hash_pdf": None, "factura_id": "F-1", "servei_normalitzat": "Gas"},

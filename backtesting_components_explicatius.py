@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 import json
+import inspect
+import time
 import traceback
 from datetime import date, datetime
 from io import BytesIO
@@ -19,6 +21,13 @@ import pandas as pd
 
 from backtesting_explicatiu import executar_backtesting_rolling_origin_explicatiu
 from models_components_energia_gas import construir_predictor_rolling_origin_components
+from backtesting_execution import (
+    CheckpointStore,
+    ExecutionControl,
+    build_execution_identity,
+    execution_budget,
+    select_mode_origins,
+)
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parent
@@ -493,6 +502,10 @@ def executar_backtesting_components_energia_gas(
     data_avaluacio, politica_disponibilitat: str = "acreditada",
     retard_mesos_complets: int = 1, horitzo_maxim: int = 12,
     fi_mostra_desenvolupament="2026-02-01",
+    initial_partial_rows: dict[str, list[dict]] | None = None,
+    completed_origin_keys: Iterable[str] = (),
+    progress_callback=None,
+    stop_requested=None,
 ) -> dict[str, pd.DataFrame]:
     """Executa una sola passada del motor per al candidat i el baseline.
 
@@ -508,7 +521,15 @@ def executar_backtesting_components_energia_gas(
         retard_mesos_complets=retard_mesos_complets,
         horitzo_maxim=horitzo_maxim,
         fi_mostra_desenvolupament=fi_mostra_desenvolupament,
+        initial_partial_rows=initial_partial_rows,
+        completed_origin_keys=completed_origin_keys,
+        progress_callback=progress_callback,
+        stop_requested=stop_requested,
     )
+    return _finalize_component_result(result)
+
+
+def _finalize_component_result(result: dict[str, Any]) -> dict[str, Any]:
     details = result.get("detall", pd.DataFrame()).copy(deep=True)
     if not details.empty:
         details = details.loc[details["servei"].isin({"Electricitat", "Gas"})].copy()
@@ -532,54 +553,250 @@ def executar_quatre_configuracions_components(
     components_df: pd.DataFrame, *, driver_provider_factory: Callable[[int], Callable[..., dict[str, Any]]],
     dates_origen: Iterable[object], data_avaluacio,
     horitzo_maxim: int = 12, fi_mostra_desenvolupament="2026-02-01",
+    mode: str | None = None, budget_seconds: float | None = None,
+    max_origins: int | None = None, selected_scenarios: Iterable[str] | None = None,
+    cancellation_event=None, progress_callback=None,
+    checkpoint_root: str | Path | None = None,
+    experiment_id: str | None = None, resume: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """Executa les quatre combinacions des de les mateixes fonts ja carregades."""
+    """Executa combinacions en seqüència, opcionalment amb progrés i represa.
+
+    El mode controlat requereix un directori de checkpoint explícit, fora del
+    repositori. Cada origen complet es desa abans de comunicar-ne el progrés.
+    """
+    execution_started_at = time.monotonic() if mode is not None else None
+    all_scenarios = [
+        f"{policy}_R{delay}"
+        for policy in ("acreditada", "emissio_aproximada")
+        for delay in (0, 1)
+    ]
+    if mode is None:
+        if any(value is not None for value in (budget_seconds, max_origins, selected_scenarios,
+                                                cancellation_event, progress_callback,
+                                                checkpoint_root, experiment_id)) or resume:
+            raise ValueError("cal indicar un mode per activar el control d'execució")
+        origins = sorted({pd.Timestamp(value) for value in dates_origen})
+        scenarios = all_scenarios
+    else:
+        if checkpoint_root is None:
+            raise ValueError("el mode controlat requereix un directori local de checkpoint explícit")
+        execution_budget(mode, budget_seconds)
+        origins = select_mode_origins(dates_origen, mode=mode, max_origins=max_origins)
+        scenarios = list(selected_scenarios) if selected_scenarios is not None else all_scenarios
+        if not scenarios or len(set(scenarios)) != len(scenarios) or any(item not in all_scenarios for item in scenarios):
+            raise ValueError("la selecció d'escenaris és buida o conté valors no vàlids")
+        if resume and not experiment_id:
+            raise ValueError("cal l'identificador de l'experiment per reprendre")
+
+    store = None
+    control = None
+    effective_experiment_id = experiment_id
+    origin_keys = [origin.isoformat() for origin in origins]
+    if mode is not None:
+        from backtesting_execution import new_experiment_id
+        effective_experiment_id = effective_experiment_id or new_experiment_id()
+        try:
+            factory_source = inspect.getsource(driver_provider_factory)
+        except (OSError, TypeError):
+            factory_source = f"{getattr(driver_provider_factory, '__module__', '')}.{getattr(driver_provider_factory, '__qualname__', type(driver_provider_factory).__name__)}"
+        factory_source_hash = __import__("hashlib").sha256(factory_source.encode("utf-8")).hexdigest()
+        code_paths = {
+            "backtesting_components_explicatius.py": Path(__file__),
+            "backtesting_explicatiu.py": _PROJECT_ROOT / "backtesting_explicatiu.py",
+            "backtesting_execution.py": _PROJECT_ROOT / "backtesting_execution.py",
+            "integracio_models_explicatius.py": _PROJECT_ROOT / "integracio_models_explicatius.py",
+            "models_components_energia_gas.py": _PROJECT_ROOT / "models_components_energia_gas.py",
+            "normalitzacio_moviments.py": _PROJECT_ROOT / "normalitzacio_moviments.py",
+            "conciliacio_economica.py": _PROJECT_ROOT / "conciliacio_economica.py",
+            "historic_pagaments.py": _PROJECT_ROOT / "historic_pagaments.py",
+            "normalitzacio.py": _PROJECT_ROOT / "normalitzacio.py",
+            "models_explicatius.py": _PROJECT_ROOT / "models_explicatius.py",
+            "prediccio_pagaments.py": _PROJECT_ROOT / "prediccio_pagaments.py",
+            "calendari_explicatiu.py": _PROJECT_ROOT / "calendari_explicatiu.py",
+        }
+        identity = build_execution_identity(
+            {
+                "factures": factures_raw_df,
+                "moviments": moviments_df,
+                "components": components_df,
+            },
+            parameters={
+                "mode": mode,
+                "escenaris": scenarios,
+                "origenes": origin_keys,
+                "data_avaluacio": pd.Timestamp(data_avaluacio).isoformat(),
+                "horitzo_maxim": int(horitzo_maxim),
+                "fi_mostra_desenvolupament": pd.Timestamp(fi_mostra_desenvolupament).isoformat(),
+                "factory_source_sha256": factory_source_hash,
+            },
+            code_files=code_paths,
+        )
+        store = CheckpointStore(checkpoint_root, effective_experiment_id, repository_root=_PROJECT_ROOT)
+        store.initialize(
+            identity=identity, scenarios=scenarios, origins=origin_keys, resume=resume,
+        )
+        control = ExecutionControl(
+            mode=mode, budget_seconds=budget_seconds,
+            cancellation_event=cancellation_event, progress_callback=progress_callback,
+            total_units=len(scenarios) * len(origins),
+            prior_durations=store.prior_durations(),
+        )
+        control.started = execution_started_at
+
     results: dict[str, dict[str, Any]] = {}
-    for policy in ("acreditada", "emissio_aproximada"):
-        for delay in (0, 1):
-            scenario = f"{policy}_R{delay}"
+    for scenario in scenarios:
+        policy, delay_token = scenario.rsplit("_R", 1)
+        delay = int(delay_token)
+        completed_keys = store.completed_origins(scenario) if store is not None else set()
+        prior_rows = store.load_scenario(scenario) if store is not None else {}
+        if store is not None and len(completed_keys) == len(origin_keys):
+            raw_result = {
+                "detall": pd.DataFrame(prior_rows.get("detall", [])),
+                "auditoria_entrenament": pd.DataFrame(prior_rows.get("auditoria_entrenament", [])),
+                "auditoria_calendari": pd.DataFrame(prior_rows.get("auditoria_calendari", [])),
+                "calendari_projectat": pd.DataFrame(prior_rows.get("calendari_projectat", [])),
+                "traçabilitat_candidat": pd.DataFrame(prior_rows.get("traçabilitat_candidat", [])),
+                "execution_status": "complete",
+                "origenes_completados": sorted(completed_keys),
+                "origenes_totals": len(origin_keys),
+            }
+            result = _finalize_component_result(raw_result)
+        elif control is not None and control.should_stop():
+            raw_result = {
+                key: pd.DataFrame(prior_rows.get(key, []))
+                for key in ("detall", "auditoria_entrenament", "auditoria_calendari",
+                            "calendari_projectat", "traçabilitat_candidat")
+            }
+            raw_result.update({
+                "execution_status": "partial" if completed_keys else "not_started",
+                "origenes_completados": sorted(completed_keys),
+                "origenes_totals": len(origin_keys),
+            })
+            result = _finalize_component_result(raw_result)
+        else:
             try:
                 provider = driver_provider_factory(delay)
+
+                def on_progress(event):
+                    if event.get("event") == "origin_completed":
+                        store.save_origin(
+                            scenario, event["origin"], event.get("tables", {}),
+                            duration_seconds=event["duration_seconds"],
+                        )
+                        control.emit({
+                            **event, "scenario": scenario,
+                            "checkpoint_id": effective_experiment_id,
+                        }, duration_seconds=event["duration_seconds"])
+                    elif control is not None:
+                        control.emit({**event, "scenario": scenario})
+
                 result = executar_backtesting_components_energia_gas(
                     factures_raw_df, moviments_df, components_df,
-                    driver_provider=provider, dates_origen=dates_origen,
+                    driver_provider=provider, dates_origen=origins,
                     data_avaluacio=data_avaluacio,
                     politica_disponibilitat=policy,
                     retard_mesos_complets=delay,
                     horitzo_maxim=horitzo_maxim,
                     fi_mostra_desenvolupament=fi_mostra_desenvolupament,
+                    initial_partial_rows=prior_rows,
+                    completed_origin_keys=completed_keys,
+                    progress_callback=on_progress if control is not None else None,
+                    stop_requested=control.should_stop if control is not None else None,
                 )
+            except KeyboardInterrupt:
+                if control is None:
+                    raise
+                control.cancellation_event.set()
+                control.should_stop()
+                prior_rows = store.load_scenario(scenario)
+                result = _finalize_component_result({
+                    key: pd.DataFrame(prior_rows.get(key, []))
+                    for key in ("detall", "auditoria_entrenament", "auditoria_calendari",
+                                "calendari_projectat", "traçabilitat_candidat")
+                })
+                result["execution_status"] = "partial" if completed_keys else "not_started"
+                result["execution_stop_reason"] = "cancelled"
             except Exception as exc:
-                result = {
+                saved_rows = store.load_scenario(scenario) if store is not None else prior_rows
+                partial_result = _finalize_component_result({
+                    key: pd.DataFrame(saved_rows.get(key, []))
+                    for key in ("detall", "auditoria_entrenament", "auditoria_calendari",
+                                "calendari_projectat", "traçabilitat_candidat")
+                })
+                partial_result.update({
                     "escenari_id": scenario,
                     "politica_disponibilitat": policy,
                     "retard_completesa_moviments": delay,
+                    "origenes_completados": sorted(completed_keys),
+                    "origenes_totals": len(origin_keys),
+                    "execution_status": "error_partial" if any(saved_rows.values()) else "error",
                     "error_execucio": _safe_error_diagnostic(
                         exc, scenario=scenario, policy=policy, delay=delay,
                     ),
-                }
+                    "experiment_id": effective_experiment_id,
+                    "checkpoint_directory": str(store.directory) if store is not None else None,
+                })
+                result = partial_result
                 results[scenario] = result
+                if control is not None:
+                    control.emit({"event": "scenario_error", "scenario": scenario,
+                                  "error": result["error_execucio"]})
                 continue
-            for key in (
-                "detall", "metriques_candidates", "metriques_aparellades_candidates",
-                "errors_acumulats_candidates", "traçabilitat_candidat",
-                "calendari_projectat", "auditoria_calendari",
-            ):
-                frame = result.get(key)
-                if isinstance(frame, pd.DataFrame):
-                    frame = frame.copy(deep=True)
-                    if "escenari_id" in frame:
-                        frame["escenari_id"] = scenario
-                    else:
-                        frame.insert(0, "escenari_id", scenario)
-                    result[key] = frame
-            result["traçabilitat_candidat"] = assegurar_esquema_exp22_trace(
-                result.get("traçabilitat_candidat")
-            )
-            result["escenari_id"] = scenario
-            result["politica_disponibilitat"] = policy
-            result["retard_completesa_moviments"] = delay
-            results[scenario] = result
+        result["execution_status"] = result.get("execution_status", "complete")
+        result["execution_stop_reason"] = (
+            control.stop_reason if control is not None else result.get("execution_stop_reason")
+        )
+        if effective_experiment_id is not None:
+            result["experiment_id"] = effective_experiment_id
+        if store is not None:
+            result["checkpoint_directory"] = str(store.directory)
+        for key in (
+            "detall", "metriques_candidates", "metriques_aparellades_candidates",
+            "errors_acumulats_candidates", "traçabilitat_candidat",
+            "calendari_projectat", "auditoria_calendari",
+        ):
+            frame = result.get(key)
+            if isinstance(frame, pd.DataFrame):
+                frame = frame.copy(deep=True)
+                if "escenari_id" in frame:
+                    frame["escenari_id"] = scenario
+                else:
+                    frame.insert(0, "escenari_id", scenario)
+                result[key] = frame
+        result["traçabilitat_candidat"] = assegurar_esquema_exp22_trace(
+            result.get("traçabilitat_candidat")
+        )
+        result["escenari_id"] = scenario
+        result["politica_disponibilitat"] = policy
+        result["retard_completesa_moviments"] = delay
+        results[scenario] = result
+        if control is not None and control.should_stop():
+            for remaining in scenarios[scenarios.index(scenario) + 1:]:
+                remaining_policy, remaining_delay = remaining.rsplit("_R", 1)
+                remaining_keys = store.completed_origins(remaining)
+                remaining_rows = store.load_scenario(remaining)
+                results[remaining] = _finalize_component_result({
+                    key: pd.DataFrame(remaining_rows.get(key, []))
+                    for key in ("detall", "auditoria_entrenament", "auditoria_calendari",
+                                "calendari_projectat", "traçabilitat_candidat")
+                })
+                results[remaining].update({
+                    "escenari_id": remaining,
+                    "politica_disponibilitat": remaining_policy,
+                    "retard_completesa_moviments": int(remaining_delay),
+                    "origenes_completados": sorted(remaining_keys),
+                    "origenes_totals": len(origin_keys),
+                    "execution_status": "partial" if remaining_keys else "not_started",
+                    "execution_stop_reason": control.stop_reason,
+                    "experiment_id": effective_experiment_id,
+                    "checkpoint_directory": str(store.directory),
+                })
+            break
+    if store is not None:
+        state = "complete" if all(
+            store.completed_origins(scenario) == set(origin_keys) for scenario in scenarios
+        ) else (control.stop_reason or "partial")
+        store.set_state(state)
     return results
 
 
@@ -603,8 +820,18 @@ def resum_comparatiu_quatre_configuracions(
 
 def exportar_quatre_configuracions_zip(
     results: dict[str, dict[str, Any]], *, manifest: dict[str, Any] | None = None,
+    include_partial: bool = False,
 ) -> bytes:
-    """Empaqueta EXP-22/23 i denominadors per a quatre escenaris identificats."""
+    """Empaqueta EXP-22/23; els parcials requereixen opt-in i queden marcats."""
+    statuses = {
+        scenario: result.get(
+            "execution_status", "error" if result.get("error_execucio") else "complete"
+        )
+        for scenario, result in results.items()
+    }
+    incomplete = {key: value for key, value in statuses.items() if value != "complete"}
+    if incomplete and not include_partial:
+        raise ValueError("l'exportació conté escenaris incomplets; indiqueu include_partial=True")
     payload = BytesIO()
     excluded = {"document_id", "hash_pdf", "factura_id", "fitxer_id", "numero_factura"}
     tables = {
@@ -616,14 +843,19 @@ def exportar_quatre_configuracions_zip(
         "EXP23_acumulats_3_6_12": "errors_acumulats_candidates",
         "EXP23_detall": "detall",
     }
-    metadata = {"escenaris": [], **(manifest or {})}
+    metadata = {
+        **(manifest or {}),
+        "escenaris": [],
+        "estat_execucio": "partial" if incomplete else "complete",
+        "escenaris_incomplets": incomplete,
+    }
     with ZipFile(payload, "w", compression=ZIP_DEFLATED) as archive:
         for scenario, result in results.items():
             metadata["escenaris"].append({
                 "escenari_id": scenario,
                 "politica_disponibilitat": result.get("politica_disponibilitat"),
                 "retard_completesa_moviments": result.get("retard_completesa_moviments"),
-                "estat": "error" if result.get("error_execucio") else "completat",
+                "estat": statuses[scenario],
                 "error_execucio": result.get("error_execucio"),
             })
             for label, key in tables.items():
@@ -633,6 +865,8 @@ def exportar_quatre_configuracions_zip(
                         continue
                     frame = assegurar_esquema_exp22_trace(frame)
                 if not isinstance(frame, pd.DataFrame) or (frame.empty and key != "traçabilitat_candidat"):
+                    continue
+                if statuses[scenario] in {"error", "error_partial"} and frame.empty:
                     continue
                 safe = frame[[column for column in frame.columns if column not in excluded]].copy(deep=True)
                 if "escenari_id" in safe:

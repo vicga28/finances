@@ -989,10 +989,14 @@ def construir_driver_provider_diagnostic(
     futures de manera unívoca, el predictor queda absent i el motor pot
     etiquetar explícitament el fallback del baseline.
     """
-    cache: dict[tuple[str, str, str], dict[str, Any]] = {}
+    cache: dict[tuple[str, str, str, int, str], dict[str, Any]] = {}
     movements = moviments_raw_df.copy(deep=True)
     components = components_df.copy(deep=True)
     invoices = factures_raw_df.copy(deep=True) if isinstance(factures_raw_df, pd.DataFrame) else pd.DataFrame()
+    from conciliacio_economica import aplicar_correccions_manuals_moviments
+    corrected_movements, _ = aplicar_correccions_manuals_moviments(movements)
+    prepared_movements = preparar_moviments_economics(corrected_movements)
+    from backtesting_execution import dataframe_fingerprint
 
     def max_date(frame: pd.DataFrame, fields: tuple[str, ...]) -> pd.Timestamp | pd.NaT:
         for field in fields:
@@ -1016,7 +1020,6 @@ def construir_driver_provider_diagnostic(
     ):
         from calendari_explicatiu import construir_calendari_futur_factures
         from conciliacio_economica import (
-            aplicar_correccions_manuals_moviments,
             generar_candidats_conciliacio,
             seleccionar_correspondencies_plausibles,
         )
@@ -1025,7 +1028,14 @@ def construir_driver_provider_diagnostic(
 
         origin = pd.Timestamp(data_origen)
         target = pd.Timestamp(mes_objectiu).to_period("M").to_timestamp()
-        cache_key = (str(servei), origin.isoformat(), str(politica_disponibilitat))
+        calendar_source = (
+            calendar_training_df if isinstance(calendar_training_df, pd.DataFrame)
+            else pd.DataFrame()
+        )
+        cache_key = (
+            str(servei), origin.isoformat(), str(politica_disponibilitat),
+            max(12, int(horitzo_meses)), dataframe_fingerprint(calendar_source),
+        )
         if cache_key not in cache:
             calendar_training = (
                 calendar_training_df.copy(deep=True)
@@ -1041,17 +1051,15 @@ def construir_driver_provider_diagnostic(
                 ).astype("string").str.casefold()
                 service_docs = calendar_training.loc[service_values.eq(str(servei).casefold())].copy()
                 event_rows = construir_esdeveniments_factura_df(service_docs) if not service_docs.empty else pd.DataFrame()
-                corrected, _ = aplicar_correccions_manuals_moviments(movements)
-                prepared = preparar_moviments_economics(corrected)
                 movement_dates = pd.to_datetime(
-                    prepared.get("data_registre_economic", pd.Series(pd.NaT, index=prepared.index)),
+                    prepared_movements.get("data_registre_economic", pd.Series(pd.NaT, index=prepared_movements.index)),
                     errors="coerce",
                 )
                 origin_month = origin.to_period("M").to_timestamp()
                 last_month = origin_month - pd.DateOffset(months=retard_mesos_complets + 1)
                 last_date = last_month + pd.offsets.MonthEnd(0)
-                relevant = prepared.get(
-                    "servei_candidat", pd.Series(index=prepared.index, dtype="object")
+                relevant = prepared_movements.get(
+                    "servei_candidat", pd.Series(index=prepared_movements.index, dtype="object")
                 ).astype("string").str.casefold().eq(str(servei).casefold())
                 movement_mask = (
                     relevant & movement_dates.notna()
@@ -1061,7 +1069,7 @@ def construir_driver_provider_diagnostic(
                 movements_excluded_asof = int((relevant & ~movement_mask).sum())
                 if movement_mask.any():
                     max_movement_date = pd.Timestamp(movement_dates.loc[movement_mask].max())
-                movement_rows = corrected.loc[movement_mask].copy()
+                movement_rows = corrected_movements.loc[movement_mask].copy()
                 if not event_rows.empty and not movement_rows.empty:
                     candidates = generar_candidats_conciliacio(event_rows, movement_rows)
                     selection = seleccionar_correspondencies_plausibles(
@@ -1150,6 +1158,8 @@ def construir_driver_provider_diagnostic(
             if "duplicat_exclos" in components:
                 component_eligible &= ~components["duplicat_exclos"].map(_truth)
             components_excluded_asof = int((service_component_mask & ~component_eligible).sum())
+            if len(cache) >= 64:
+                cache.pop(next(iter(cache)))
             cache[cache_key] = {
                 "calendar": calendar_result,
                 "component_audit": component_audit,
