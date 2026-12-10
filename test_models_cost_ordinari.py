@@ -1,11 +1,25 @@
+from io import BytesIO
+import json
+import threading
+from zipfile import ZipFile
+
 import pandas as pd
 import pytest
 
+from backtesting_components_explicatius import (
+    executar_quatre_configuracions_components,
+    exportar_quatre_configuracions_zip,
+)
 from diagnostic_components_batch import exportar_informe_zip, processar_lot_documents
 from integracio_models_explicatius import seleccionar_regim_i_contracte_asof
 from models_components_energia_gas import carregar_components_mas09_zip
 from models_cost_ordinari import estimar_cost_ordinari_asof, preparar_context_cost_ordinari
-from test_diagnostic_components_batch import NATURGY_ORDINARY_SYNTHETIC, _pdf_multiline
+from test_diagnostic_components_batch import (
+    NATURGY_ORDINARY_SYNTHETIC,
+    NATURGY_TUR_DETAIL_SYNTHETIC,
+    _pdf_multiline,
+    sha256_document,
+)
 
 
 GAS = (NATURGY_ORDINARY_SYNTHETIC.replace(
@@ -168,3 +182,89 @@ def test_adjustment_history_asof_legacy_and_late_proof():
     result = _predict(mas09, physical, policy="acreditada")
     assert result["import_ordinari_estimat_eur"] is None
     assert _predict(mas09, physical, policy="acreditada", origin="2026-02-26")["import_ordinari_estimat_eur"] is not None
+
+
+def test_t147_reduced_backtest_exports_ordinary_cost_and_resumes(tmp_path):
+    # Mateix format TUR i fiscal que la regressió documental, amb un únic
+    # preu acreditat per kWh per comprovar la branca predictiva disponible.
+    body = NATURGY_TUR_DETAIL_SYNTHETIC.replace(
+        "55 kWh\n0,045038€/kWh\n2,48€\nPeríodo de 01.01.2026 a 05.02.2026\n94 kWh\n0,042596€/kWh\n4,00€",
+        "149 kWh\n0,043490€/kWh\n6,48€",
+    )
+    documents, invoices, movements = [], [], []
+    for start in pd.date_range("2025-01-01", periods=5, freq="2MS"):
+        end = start + pd.DateOffset(months=2) - pd.Timedelta(days=1)
+        issue = end + pd.Timedelta(days=5)
+        register = issue + pd.Timedelta(days=10)
+        pdf = _pdf_multiline(body.replace("15/02/2026", f"{issue:%d/%m/%Y}").replace(
+            "04.12.2025 a 31.12.2025", f"{start:%d.%m.%Y} a {end:%d.%m.%Y}"
+        ))
+        documents.append({"companyia": "Naturgy", "pdf_bytes": pdf})
+        invoices.append({
+            "factura_id": f"SYN-{start:%Y%m}", "numero_factura": f"SYN-{start:%Y%m}",
+            "hash_pdf": sha256_document(pdf),
+            "servei": "Gas", "companyia": "Naturgy", "tipus_factura": "ordinaria",
+            "data_inici": start, "data_fi": end, "data_emissio": issue, "data_carrec": register,
+            "data_registre_economic_observada": register,
+            "origen_data_carrec_prevista": "fixture_sintetica", "import_total": 19.75,
+            "consum": 149.0, "unitat_consum": "kWh", "tipus_lectura": "real",
+            "lectures": [{"consum_m3": 10.0, "consum_kwh": 149.0}], "duplicat_exclos": False,
+        })
+        movements.append({
+            "Any": register.year, "Mes": register.month, "Dia": register.day,
+            "Tipus": "Fixe", "Categoria": "Serveis", "Concepte": "Gas", "Import": 19.75,
+        })
+    report = processar_lot_documents(documents)
+    assert report["errors"] == 0
+    assert report["documents"]["import_ordinari_documentat_eur"].eq(19.75).all()
+    components = carregar_components_mas09_zip(exportar_informe_zip(report))
+    scenario = "emissio_aproximada_R0"
+    common = dict(
+        factures_raw_df=pd.DataFrame(invoices), moviments_df=pd.DataFrame(movements),
+        components_df=components, dates_origen=["2025-11-06", "2025-12-01"],
+        data_avaluacio="2026-02-28", horitzo_maxim=2, mode="intermediate",
+        max_origins=2, budget_seconds=300, selected_scenarios=[scenario],
+        checkpoint_root=tmp_path, experiment_id="gas-synthetic-t147",
+    )
+    cancel = threading.Event()
+
+    def cancel_after_origin(event):
+        if event["event"] == "origin_completed":
+            cancel.set()
+
+    partial = executar_quatre_configuracions_components(
+        **common, incloure_candidat_ordinari=True,
+        cancellation_event=cancel, progress_callback=cancel_after_origin,
+    )
+    assert partial[scenario]["execution_status"] == "partial", partial[scenario].get("error_execucio")
+    first = partial[scenario]["traçabilitat_cost_ordinari"]
+    available = first.loc[first["estat_cost_ordinari"].eq("ordinari_complet")]
+    assert len(available) == 1, first[[
+        "servei", "mes_objectiu", "motiu_cost_ordinari", "motiu_consum_cost_ordinari"
+    ]].to_dict("records")
+    assert available["import_ordinari_estimat_eur"].item() > 0
+    assert first["import_total_estimat_eur"].isna().all()
+    with pytest.raises(ValueError, match="incompatible"):
+        executar_quatre_configuracions_components(**common, resume=True)
+
+    resumed = executar_quatre_configuracions_components(**common, incloure_candidat_ordinari=True, resume=True)
+    assert resumed[scenario]["execution_status"] == "complete", resumed[scenario].get("error_execucio")
+    full_trace = resumed[scenario]["traçabilitat_cost_ordinari"]
+    restored = full_trace.loc[full_trace["data_origen"].eq(pd.Timestamp("2025-11-06"))]
+    pd.testing.assert_frame_equal(restored.reindex(columns=first.columns).reset_index(drop=True), first)
+    with ZipFile(BytesIO(exportar_quatre_configuracions_zip(partial, include_partial=True))) as archive:
+        assert json.loads(archive.read("manifest.json"))["estat_execucio"] == "partial"
+        assert f"{scenario}/EXP22_cost_ordinari.csv" in archive.namelist()
+    with ZipFile(BytesIO(exportar_quatre_configuracions_zip(resumed))) as archive:
+        metadata = json.loads(archive.read("manifest.json"))
+        assert metadata["estat_execucio"] == "complete"
+        assert metadata["escenaris"][0]["incloure_candidat_ordinari"] is True
+        trace = pd.read_csv(archive.open(f"{scenario}/EXP22_cost_ordinari.csv"))
+        summary = pd.read_csv(archive.open(f"{scenario}/EXP22_cobertura_cost_ordinari.csv"))
+        assert trace["import_ordinari_estimat_eur"].notna().any()
+        assert trace["import_total_estimat_eur"].isna().all()
+        assert trace["horitzo_meses"].max() == 2
+        assert "documents_contracte_ordinari_asof" not in trace
+        assert set(summary["servei"]) == {"Gas", "Electricitat"}
+        assert summary["periodes_amb_import_ordinari"].sum() == trace["import_ordinari_estimat_eur"].notna().sum()
+        assert f"{scenario}/EXP23_detall.csv" in archive.namelist()

@@ -30,6 +30,10 @@ _STRUCTURAL_NAMES = set(GAS_REQUIRED + PVPC_REQUIRED) | {
     "energia_punta", "energia_llano", "energia_valle", "terme_variable",
 }
 _DETAIL_HEADER = re.compile(r"(?i)^(?:detalle (?:de tu|de la) factura|detall de la factura)\s*:?$")
+_PVPC_POWER_HEADER = re.compile(r"(?i)^facturaci[oó]n\s+por\s+potencia\s+contratada\b")
+_PVPC_ENERGY_HEADER = re.compile(r"(?i)^facturaci[oó]n\s+por\s+energ[ií]a\s+consumida\b")
+_GAS_AMOUNT_HEADER = re.compile(r"(?i)^importe\s*:?$")
+_GAS_READINGS_HEADER = re.compile(r"(?i)^tus\s+[uú]ltimas\s+lecturas\s+y\s+consumos\s+de\s+gas\s*:?$")
 _SECTION_LABEL = re.compile(
     r"(?i)^(?:consumo gas|otros conceptos (?:de )?gas|impuestos|impostos|"
     r"importe por peajes de transporte y distribuci[oó]n y cargos|P[123](?:\s*\([^)]*\))?)\s*:?$"
@@ -77,6 +81,35 @@ def _matches(left, right):
     return left is not None and right is not None and abs(left - right) <= 0.005
 
 
+def _detail_bounds(by_page, template):
+    candidates = []
+    for page, page_lines in by_page.items():
+        lines = [line.strip() for line in page_lines]
+        headers = [i for i, line in enumerate(lines) if _DETAIL_HEADER.fullmatch(line)]
+        if template == "plantilla-energia-xxi-pvpc":
+            power = [i for i, line in enumerate(lines) if _PVPC_POWER_HEADER.match(line)]
+            energy = [i for i, line in enumerate(lines) if _PVPC_ENERGY_HEADER.match(line)]
+            if len(power) != 1 or len(energy) != 1 or power[0] >= energy[0]:
+                continue
+            start = headers[0] if headers else power[0]
+            if len(headers) > 1 or start > power[0]:
+                continue
+            last_section = energy[0]
+        elif len(headers) == 1:
+            start = last_section = headers[0]
+        else:
+            continue
+        ends = [i for i, line in enumerate(lines) if i > start and _INVOICE_CLOSING.match(line)]
+        if len(ends) != 1 or ends[0] <= last_section:
+            continue
+        if template == "plantilla-naturgy-gas-ordinaria-v1" and any(
+            _GAS_READINGS_HEADER.fullmatch(line) for line in lines[start + 1:ends[0]]
+        ):
+            continue
+        candidates.append((page, start + 1, ends[0] + 1))
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def documentar_evidencia_economica(components, pages, assigned_by_page, reconstruction):
     """Acota l'absència a un detall ordinari verificat i conserva només codis i coordenades."""
     for column in ("classe_economica", "evidencia_classe_economica"):
@@ -97,21 +130,28 @@ def documentar_evidencia_economica(components, pages, assigned_by_page, reconstr
         components.loc[index, ["classe_economica", "evidencia_classe_economica"]] = cls, evidence
 
     template = reconstruction.get("plantilla_id")
-    single_page = len(pages) == 1
-    bounds = None
+    bounds = _detail_bounds(by_page, template)
+    if bounds:
+        page, _, end = bounds
+        closing = (
+            components["pagina"].eq(page) & components["linia_origen"].eq(end)
+            & components["rol_valor"].eq("total") & components["estat_extraccio"].eq("extret")
+        )
+        if not closing.any():
+            bounds = None
+    first_detail_line = next(
+        (i for i in range(bounds[1], bounds[2] - 1) if by_page[bounds[0]][i].strip()), None
+    ) if bounds else None
     unassigned = 0
     unresolved_extraordinary = False
     for page, lines in by_page.items():
-        starts = [i for i, line in enumerate(lines) if _DETAIL_HEADER.fullmatch(line.strip())]
-        ends = [i for i, line in enumerate(lines) if _INVOICE_CLOSING.match(line.strip())]
-        if single_page and len(starts) == 1 and ends and ends[-1] > starts[0]:
-            bounds = (page, starts[0] + 1, ends[-1] + 1)
         covered = set(assigned_by_page.get(page, ()))
         for i, line in enumerate(lines):
             line = line.strip()
-            inside = bounds and bounds[1] - 1 < i < bounds[2] - 1
+            inside = bounds and page == bounds[0] and bounds[1] < i + 1 < bounds[2]
             if (not line or i in covered or _SECTION_LABEL.fullmatch(line)
-                    or (template == "plantilla-naturgy-gas-ordinaria-v1" and line.casefold() == "total gas")):
+                    or (inside and template == "plantilla-naturgy-gas-ordinaria-v1"
+                        and i == first_detail_line and _GAS_AMOUNT_HEADER.fullmatch(line))):
                 continue
             if any(cls == EXTRAORDINARY and pattern.search(line)
                    for cls, _, pattern in _EVIDENCE_PATTERNS.values()):
@@ -132,7 +172,10 @@ def documentar_evidencia_economica(components, pages, assigned_by_page, reconstr
     monetary = components.loc[components["rol_valor"].isin(["component", "subtotal", "total"])]
     extracted = monetary.loc[monetary["estat_extraccio"].eq("extret")]
     if bounds:
-        detail = extracted.loc[pd.to_numeric(extracted["linia_origen"], errors="coerce").between(bounds[1], bounds[2])]
+        detail = extracted.loc[
+            extracted["pagina"].eq(bounds[0])
+            & pd.to_numeric(extracted["linia_origen"], errors="coerce").between(bounds[1], bounds[2])
+        ]
     else:
         detail = extracted.iloc[0:0]
     additive = detail.loc[detail["rol_valor"].eq("component")]
@@ -165,10 +208,13 @@ def documentar_evidencia_economica(components, pages, assigned_by_page, reconstr
         elif len(gas_subtotal):
             reasons.append("subtotal_gas_no_conciliat")
     elif template == "plantilla-energia-xxi-pvpc":
+        if additive["component"].str.endswith("_tram_sense_etiqueta").any():
+            reasons.append("trams_pvpc_sense_etiqueta_inequivoca")
         for aggregate, (prefix, other_names) in PVPC_AGGREGATE.items():
-            parts = additive.loc[additive["component"].str.startswith(prefix) | additive["component"].isin(other_names)]
-            reference = additive.loc[additive["component"].eq(aggregate)]
-            if _matches(_sum_rows(reference), _sum_rows(parts)):
+            section = additive.loc[additive["origen_seccio"].eq(f"detall_{prefix.split('_')[0]}")]
+            parts = section.loc[section["component"].str.startswith(prefix) | section["component"].isin(other_names)]
+            reference = section.loc[section["component"].eq(aggregate)]
+            if len(reference) == 1 and _matches(_sum_rows(reference), _sum_rows(parts)):
                 subtotals.append(aggregate)
             else:
                 reasons.append(f"subtotal_no_conciliat:{aggregate}")

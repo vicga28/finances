@@ -30,6 +30,7 @@ from backtesting_components_explicatius import (
     executar_backtesting_components_energia_gas,
     executar_quatre_configuracions_components,
     resumir_aptitud_exp22,
+    resumir_aptitud_cost_ordinari,
     resum_comparatiu_quatre_configuracions,
     exportar_quatre_configuracions_zip,
 )
@@ -835,8 +836,25 @@ else:
 
 st.markdown("#### Comparació conjunta de les quatre configuracions")
 st.caption("Executa les fonts locals ja carregades. Els modes ràpid i intermedi serveixen per diagnosticar, no per seleccionar models. Cada origen complet es checkpointa abans de continuar.")
+include_ordinary = st.checkbox(
+    "Activa el candidat ordinari experimental (PVPC i gas)",
+    value=False, key="t15_include_ordinary",
+    help="Calcula un cost de facturació ordinària per període i l'exporta a EXP-22.",
+)
+origin_start, origin_end = st.select_slider(
+    "Interval d'orígens T15", options=list(experiment_origins),
+    value=(experiment_origins[0], experiment_origins[-1]),
+    format_func=lambda value: value.strftime("%Y-%m-%d"), key="t15_origin_range",
+)
+controlled_origins = experiment_origins[
+    (experiment_origins >= origin_start) & (experiment_origins <= origin_end)
+]
+controlled_horizon = st.number_input(
+    "Horitzó màxim T15 (mesos)", min_value=1, max_value=12,
+    value=3, step=1, key="t15_horizon",
+)
 mode_labels = {
-    "rapid": "Ràpid (màxim 2 minuts; un origen representatiu)",
+    "rapid": "Ràpid (màxim 2 minuts; un origen per defecte)",
     "intermediate": "Intermedi (màxim 15 minuts; nombre d'orígens configurable)",
     "complete": "Complet (30 minuts per defecte; es pot ampliar)",
 }
@@ -844,7 +862,7 @@ execution_mode = st.selectbox(
     "Mode d'execució", options=list(mode_labels),
     format_func=lambda value: mode_labels[value], key="t15_execution_mode",
 )
-budget_default = {"rapid": 120, "intermediate": 900, "complete": 1800}[execution_mode]
+budget_default = {"rapid": 120, "intermediate": 300, "complete": 1800}[execution_mode]
 budget_maximum = {"rapid": 120, "intermediate": 900, "complete": 7200}[execution_mode]
 if "t15_budget_seconds" in st.session_state:
     st.session_state["t15_budget_seconds"] = min(
@@ -852,16 +870,16 @@ if "t15_budget_seconds" in st.session_state:
     )
 if "t15_max_origins" in st.session_state:
     st.session_state["t15_max_origins"] = min(
-        int(st.session_state["t15_max_origins"]), max(1, len(experiment_origins))
+        int(st.session_state["t15_max_origins"]), len(controlled_origins)
     )
 budget_seconds = st.number_input(
     "Pressupost temporal (segons)", min_value=1, max_value=budget_maximum,
     value=min(budget_default, budget_maximum), step=30, key="t15_budget_seconds",
 )
 origins_limit = st.number_input(
-    "Màxim d'orígens", min_value=1, max_value=max(1, len(experiment_origins)),
-    value=min(1 if execution_mode == "rapid" else len(experiment_origins),
-              max(1, len(experiment_origins))),
+    "Màxim d'orígens", min_value=1, max_value=len(controlled_origins),
+    value=min({"rapid": 1, "intermediate": 3, "complete": len(controlled_origins)}[execution_mode],
+              len(controlled_origins)),
     step=1, key="t15_max_origins",
 )
 checkpoint_consent = st.checkbox(
@@ -881,8 +899,9 @@ experiment_id_input = st.text_input(
 )
 combined_cache_key = (
     _frame_fingerprint(source), _frame_fingerprint(movements_raw),
-    _frame_fingerprint(components_raw), tuple(pd.to_datetime(experiment_origins).astype(str)),
-    "2026-12-08", 12, "2026-02-01", execution_mode, int(budget_seconds),
+    _frame_fingerprint(components_raw), tuple(controlled_origins.astype(str)),
+    "2026-12-08", int(controlled_horizon), "2026-02-01", bool(include_ordinary),
+    execution_mode, int(budget_seconds),
     int(origins_limit), bool(resume_checkpoint), experiment_id_input,
 )
 cached_combined = st.session_state.get("_t06_t07_backtest_quatre_cache")
@@ -901,11 +920,6 @@ if st.button(
     progress_bar = st.progress(0.0, text="Preparant l'execució controlada...")
     latest_progress = st.empty()
     try:
-        def provider_factory(delay):
-            return construir_driver_provider_diagnostic(
-                movements_raw, components_raw,
-                retard_mesos_complets=int(delay), factures_raw_df=source,
-            )
         def progress_update(event):
             total = max(1, int(event.get("total_units", 0)))
             completed = int(event.get("completed_units", 0))
@@ -919,10 +933,10 @@ if st.button(
             )
         combined_result = executar_quatre_configuracions_components(
             source, movements_raw, components_raw,
-            driver_provider_factory=provider_factory,
-            dates_origen=experiment_origins,
+            dates_origen=controlled_origins,
             data_avaluacio="2026-12-08",
-            horitzo_maxim=12,
+            horitzo_maxim=int(controlled_horizon),
+            incloure_candidat_ordinari=bool(include_ordinary),
             fi_mostra_desenvolupament="2026-02-01",
             mode=execution_mode,
             budget_seconds=float(budget_seconds),
@@ -950,7 +964,7 @@ if cached_combined and cached_combined.get("key") == combined_cache_key:
                 "execution_status", "error" if result.get("error_execucio") else "complete"
             ),
             "orígens_completats": len(result.get("origenes_completados", [])),
-            "orígens_totals": result.get("origenes_totals", len(experiment_origins)),
+            "orígens_totals": result.get("origenes_totals", len(controlled_origins)),
             "motiu_aturada": result.get("execution_stop_reason"),
             "experiment_id": result.get("experiment_id"),
         }
@@ -978,6 +992,12 @@ if cached_combined and cached_combined.get("key") == combined_cache_key:
         status="Una fila per servei/règim/escenari/model/horitzó; mètriques aparellades i errors acumulats romanen a l'exportació. Sense ordenació automàtica per MAE.",
         export_exclude=("document_id", "hash_pdf", "factura_id", "fitxer_id", "numero_factura"),
     )
+    if include_ordinary:
+        _show_report_table(
+            "EXP-22-ORD", "Cobertura i bloquejos del candidat ordinari",
+            resumir_aptitud_cost_ordinari(combined_results),
+            status="Cost de facturació ordinària per període. El candidat estricte, el fallback i el baseline es consulten a EXP-23.",
+        )
     statuses = {
         value.get("execution_status", "error" if value.get("error_execucio") else "complete")
         for value in combined_results.values()
@@ -985,7 +1005,10 @@ if cached_combined and cached_combined.get("key") == combined_cache_key:
     is_complete = statuses == {"complete"} and len(combined_results) == 4
     combined_zip = exportar_quatre_configuracions_zip(
         combined_results,
-        manifest={"tall_desenvolupament": "2026-02-28", "mostra_reservada": "2026-05/2026-10", "fonts_reutilitzades": True},
+        manifest={
+            "tall_desenvolupament": "2026-02-28", "mostra_reservada": "2026-05/2026-10",
+            "fonts_reutilitzades": True, "horitzo_maxim": int(controlled_horizon),
+        },
         include_partial=not is_complete,
     )
     st.download_button(

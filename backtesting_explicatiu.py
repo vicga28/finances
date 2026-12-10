@@ -410,6 +410,7 @@ def executar_backtesting_rolling_origin_explicatiu(
     camps_requerits: tuple[str, ...] = ("servei", "data_inici", "data_fi", "consum", "import_total"),
     camps_numerics: tuple[str, ...] = ("consum", "import_total"),
     incloure_transicio: bool = False,
+    incloure_candidat_ordinari: bool = False,
     fi_mostra_desenvolupament="2026-02-01",
     initial_partial_rows: dict[str, list[dict]] | None = None,
     completed_origin_keys: Iterable[str] = (),
@@ -485,6 +486,7 @@ def executar_backtesting_rolling_origin_explicatiu(
     calendar_audit_rows = list(initial_partial_rows.get("auditoria_calendari", []))
     calendar_rows = list(initial_partial_rows.get("calendari_projectat", []))
     candidate_trace_rows = list(initial_partial_rows.get("traçabilitat_candidat", []))
+    ordinary_trace_rows = list(initial_partial_rows.get("traçabilitat_cost_ordinari", []))
     calendar_audit_keys, calendar_row_keys, candidate_trace_keys = set(), set(), set()
     completed = {str(value) for value in completed_origin_keys}
     origin_durations: list[float] = []
@@ -512,6 +514,7 @@ def executar_backtesting_rolling_origin_explicatiu(
             "auditoria_calendari": len(calendar_audit_rows),
             "calendari_projectat": len(calendar_rows),
             "traçabilitat_candidat": len(candidate_trace_rows),
+            "traçabilitat_cost_ordinari": len(ordinary_trace_rows),
         }
         origin_month = origin.to_period("M").to_timestamp()
         last_complete_movement_month = origin_month - pd.DateOffset(months=retard_mesos_complets + 1)
@@ -720,6 +723,26 @@ def executar_backtesting_rolling_origin_explicatiu(
                             if key not in candidate_trace_keys:
                                 candidate_trace_keys.add(key)
                                 candidate_trace_rows.append(payload)
+                ordinary_trace = candidate.get("traçabilitat_cost_ordinari") if isinstance(candidate, dict) else None
+                if isinstance(ordinary_trace, pd.DataFrame) and not ordinary_trace.empty:
+                    ordinary_trace_rows.extend(
+                        {**row, "servei": service, "data_origen": origin, "mes_objectiu": target,
+                         "horitzo_meses": target_offset}
+                        for row in ordinary_trace.to_dict("records")
+                    )
+                elif incloure_candidat_ordinari and in_dev and not reserved and service in {"Electricitat", "Gas"}:
+                    ordinary_trace_rows.append({
+                        "servei": service, "data_origen": origin, "mes_objectiu": target,
+                        "horitzo_meses": target_offset, "periode_projectat": False,
+                        "politica_disponibilitat_cost_ordinari": politica_disponibilitat,
+                        "retard_mesos_complets": retard_mesos_complets,
+                        "regim_cost_ordinari": candidate.get("regim_tarifari") if isinstance(candidate, dict) else None,
+                        "estat_cost_ordinari": "no_disponible", "import_ordinari_estimat_eur": None,
+                        "motiu_cost_ordinari": (
+                            "mostra_entrenament_buida" if candidate is None else "traça_ordinaria_no_proporcionada"
+                        ),
+                        "pagament_confirmat": False,
+                    })
                 if reserved:
                     availability_state = "mostra_reservada_no_utilitzada"
                 elif not in_dev:
@@ -790,6 +813,8 @@ def executar_backtesting_rolling_origin_explicatiu(
                     ("traçabilitat_candidat", candidate_trace_rows),
                 )
             }
+            if incloure_candidat_ordinari or ordinary_trace_rows:
+                delta_rows["traçabilitat_cost_ordinari"] = ordinary_trace_rows[row_offsets["traçabilitat_cost_ordinari"]:]
             progress_callback({
                 "event": "origin_completed", "origin": origin_key,
                 "origin_index": origin_index, "origin_count": len(origins),
@@ -828,4 +853,6 @@ def executar_backtesting_rolling_origin_explicatiu(
         "auditoria_calendari": pd.DataFrame(calendar_audit_rows),
         "calendari_projectat": pd.DataFrame(calendar_rows),
         "traçabilitat_candidat": pd.DataFrame(candidate_trace_rows),
+        **({"traçabilitat_cost_ordinari": pd.DataFrame(ordinary_trace_rows)}
+           if incloure_candidat_ordinari or ordinary_trace_rows else {}),
     }

@@ -64,17 +64,22 @@ def _pvpc_contract(amounts, required, structural_missing):
     for aggregate, (prefix, other_names) in PVPC_AGGREGATE.items():
         family = _PVPC_POWER if prefix == "potencia_pvpc_" else _PVPC_ENERGY
         observed = tranches.loc[tranches["component"].str.startswith(prefix)]
-        observed = observed.loc[observed["estat_documental_component"].isin(_VALUE_STATES)]
         required.update(family)
-        required.update(observed["component"])
+        required.update(observed.loc[observed["estat_documental_component"].isin(_VALUE_STATES), "component"])
         parent = amounts.loc[
             amounts["component"].eq(aggregate) & amounts["estat_documental_component"].isin(_VALUE_STATES),
             "valor_numeric",
         ]
-        child = amounts.loc[amounts["component"].isin(set(observed["component"]) | set(other_names)), "valor_numeric"]
+        # L'import explícit d'un tram ambigu pot conciliar un subtotal, encara
+        # que el tram continuï bloquejat com a driver del candidat.
+        observed_values = observed.loc[
+            observed["estat_documental_component"].isin(_VALUE_STATES | {"ambigu_documental"}), "valor_numeric"
+        ]
+        child = pd.concat([observed_values, amounts.loc[amounts["component"].isin(other_names), "valor_numeric"]])
         parent = pd.to_numeric(parent, errors="coerce").dropna()
-        child = pd.to_numeric(child, errors="coerce").dropna()
-        if len(parent) != 1 or child.empty or not math.isclose(parent.iloc[0], child.sum(), rel_tol=0, abs_tol=0.005):
+        child = pd.to_numeric(child, errors="coerce")
+        if (len(parent) != 1 or child.empty or child.isna().any()
+                or not math.isclose(parent.iloc[0], child.sum(), rel_tol=0, abs_tol=0.005)):
             structural_missing.add(aggregate)
     return required
 
@@ -108,14 +113,12 @@ def _inspect_contract(group, required, *, regime):
     # La manca d'una fila de control no equival a una absència observada.
     expected_conditionals = CONDITIONAL_NAMES if regime != "PVPC" else CONDITIONAL_NAMES - {"interessos_moratoris"}
     unknown_names.update(expected_conditionals - set(names))
-    scope = group["motius_abast_detall_economic"].fillna("").astype(str)
-    issues = set()
-    if scope.str.contains("linies_economiques_no_assignades", regex=False).any():
-        issues.add("linies_economiques_no_assignades")
-    if scope.str.contains("duplicats_o_solapaments", regex=False).any():
-        issues.add("duplicats_o_solapaments")
-    if scope.str.contains("subtotal_gas_no_conciliat", regex=False).any():
-        issues.add("subtotal_gas_no_conciliat")
+    scope = set(group["motius_abast_detall_economic"].dropna().astype("string").str.split("|").explode())
+    issues = scope & {
+        "linies_economiques_no_assignades", "duplicats_o_solapaments",
+        "subtotal_gas_no_conciliat", "subtotal_fiscal_no_conciliat",
+        "subtotal_no_conciliat:terme_potencia", "subtotal_no_conciliat:terme_energia",
+    }
     return {
         "structural": structural_resolved, "structural_missing": structural_missing,
         "recurring": recurring, "recurring_missing": recurring_missing,
@@ -249,6 +252,7 @@ def estimar_cost_ordinari_asof(context, consums_asof_df, *, servei, consum_fisic
 
     trace = context["trace"].copy()
     trace["estat_consum_cost_ordinari"] = consum_fisic.get("estat", "driver_fisic_proporcionat")
+    trace["motiu_consum_cost_ordinari"] = consum_fisic.get("motiu")
     required = context["components_requerits"]
     if not required:
         return trace

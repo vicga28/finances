@@ -56,6 +56,117 @@ def _pdf_multiline(text: str) -> bytes:
     return payload
 
 
+NATURGY_TUR_DETAIL_SYNTHETIC = """Factura de gas
+Gas & Power
+Fecha emisión factura: 15/02/2026
+Detalle de tu factura
+Importe
+Tarifa TUR 1
+64 días
+64 días
+0,129205€/día
+8,27€
+Consumo gas
+Período de 04.12.2025 a 31.12.2025
+55 kWh
+0,045038€/kWh
+2,48€
+Período de 01.01.2026 a 05.02.2026
+94 kWh
+0,042596€/kWh
+4,00€
+Impuesto Especial sobre hidrocarburos
+149 kWh
+0,002340€/kWh
+0,35€
+Otros conceptos gas
+Alquiler de contador
+64 días
+0,019068€/día
+1,22€
+Total gas
+16,32€
+Base imponible
+16,32€
+Total IVA 21%
+16,32€
+21%
+3,43€
+Total a pagar
+19,75€
+Tus últimas lecturas y consumos de gas"""
+
+
+@pytest.mark.parametrize("alteration", ["", "dies", "unitat", "base", "carrec", "tancament"])
+def test_real_layout_naturgy_evidence_requires_the_daily_charge_and_reconciled_fiscal_base(alteration):
+    source = NATURGY_TUR_DETAIL_SYNTHETIC
+    expected_reason = {
+        "dies": "components_obligatoris_sense_detall",
+        "unitat": "components_obligatoris_sense_detall",
+        "base": "subtotal_fiscal_no_conciliat",
+        "carrec": "linies_economiques_no_assignades",
+        "tancament": "detall_sense_obertura_i_tancament_univocs_en_una_pagina",
+    }
+    if alteration == "dies":
+        source = source.replace("64 días\n64 días", "63 días\n64 días")
+    elif alteration == "unitat":
+        source = source.replace("0,129205€/día", "0,129205€/kWh")
+    elif alteration == "base":
+        source = source.replace("Base imponible\n16,32€", "Base imponible\n16,31€")
+    elif alteration == "carrec":
+        source = source.replace("Total gas", "Cargo sin clasificar 0,00€\nTotal gas")
+    elif alteration == "tancament":
+        source = source.replace("Tus últimas", "Total a pagar\n19,75€\nTus últimas")
+    report = processar_lot_documents([{"pdf_bytes": _pdf_multiline(source), "companyia": "Naturgy"}])
+    assert report["errors"] == 0
+    document = report["documents"].iloc[0]
+    assert document["plantilla_id"] == "plantilla-naturgy-gas-ordinaria-v1"
+    if alteration:
+        assert expected_reason[alteration] in document["motius_abast_detall_economic"]
+        assert pd.isna(document["import_ordinari_documentat_eur"])
+        if alteration not in {"dies", "unitat"}:
+            assert document["coincidencia_monetaria"] == "coincideix"
+    else:
+        assert document["estat_abast_detall_economic"] == "detall_ordinari_acreditat", document.to_dict()
+        assert document["linies_economiques_no_assignades"] == 0
+        assert document["subtotals_detall_conciliats"] == "base_imposable_abans_iva|subtotal_gas"
+        assert document["import_ordinari_documentat_eur"] == pytest.approx(19.75)
+        mas09 = carregar_components_mas09_zip(exportar_informe_zip(report))
+        fixed = mas09.loc[mas09["component"].eq("terme_fix")].iloc[0]
+        assert (fixed["valor_numeric"], fixed["dies"]) == (8.27, 64)
+        assert mas09.loc[mas09["component"].eq("terme_variable_tram"), "valor_numeric"].tolist() == [2.48, 4.0]
+        assert mas09.loc[mas09["component"].eq("descompte"), "estat_documental_component"].tolist() == [
+            "absencia_observada",
+        ]
+
+
+@pytest.mark.parametrize("power_subtotal", ["11,81", "11,82"])
+def test_real_layout_pvpc_separates_reconciled_subtotals_and_unlabelled_tranches(power_subtotal):
+    source = ENERGIA_XXI_PVPC_SYNTHETIC.replace(
+        '("TÉRMINO FIJO")\n11,81', f'("TÉRMINO FIJO")\n{power_subtotal}'
+    ).replace("Fecha de cargo:", "Fecha emisión factura:")
+    with fitz.open() as pdf:
+        pdf.new_page().insert_text((50, 50), "Informacion general")
+        with fitz.open(stream=_pdf_multiline(source), filetype="pdf") as detail:
+            pdf.insert_pdf(detail)
+        payload = pdf.tobytes()
+    report = processar_lot_documents([{"pdf_bytes": payload, "companyia": "Endesa"}])
+    assert report["errors"] == 0
+    document = report["documents"].iloc[0]
+    assert document["abast_detall_economic"].startswith("2:")
+    assert document["linies_economiques_no_assignades"] == 0
+    reasons = document["motius_abast_detall_economic"].split("|")
+    assert "components_obligatoris_sense_detall" not in reasons
+    assert "trams_pvpc_sense_etiqueta_inequivoca" in reasons
+    assert document["coincidencia_monetaria"] == "coincideix"
+    assert document["estat_abast_detall_economic"] == "abast_insuficient"
+    assert pd.isna(document["import_ordinari_documentat_eur"])
+    assert ("subtotal_no_conciliat:terme_potencia" in reasons) == (power_subtotal != "11,81")
+    assert document["subtotals_detall_conciliats"] == (
+        "terme_potencia|terme_energia" if power_subtotal == "11,81" else "terme_energia"
+    )
+
+
 def _invoice(label: str, amount: str, *, emission: str = "", company: str = "Naturgy", extras: str = "") -> bytes:
     return _pdf(
         f"Factura de gas\n{company}\n{emission}\n{extras}\n{label}\n{amount} €\n"

@@ -528,6 +528,9 @@ def _pure_currency_value(line: str) -> float | None:
     return _number(matches[0].group(1))
 
 
+_NATURGY_TUR_LABEL = re.compile(r"(?i)^tarifa\s+TUR\s*[123]\s*:?$")
+
+
 def _naturgy_daily_charge_rows(text: str, *, companyia: str, nature: str, cause: str,
                                document_id: Any, pagina: int | None, data_emissio: Any,
                                data_disponibilitat: Any, duplicat_exclos: bool):
@@ -543,7 +546,8 @@ def _naturgy_daily_charge_rows(text: str, *, companyia: str, nature: str, cause:
     )
     for index, raw in enumerate(lines):
         label = raw.strip()
-        component = next((name for name, pattern in labels if pattern.fullmatch(label)), None)
+        tur = bool(_NATURGY_TUR_LABEL.fullmatch(label))
+        component = "terme_fix" if tur else next((name for name, pattern in labels if pattern.fullmatch(label)), None)
         if component is None:
             continue
         following, positions = [], []
@@ -551,8 +555,19 @@ def _naturgy_daily_charge_rows(text: str, *, companyia: str, nature: str, cause:
             if lines[pos].strip():
                 following.append(lines[pos].strip())
                 positions.append(pos)
-            if len(following) == 3:
+            if len(following) == (4 if tur else 3):
                 break
+        # La primera columna TUR repeteix els dies del càlcul. Només s'omet
+        # aquesta cel·la si les dues lectures completes acrediten els mateixos dies.
+        if tur and len(following) >= 2:
+            day_cells = [_QUANTITY_RE.fullmatch(value) for value in following[:2]]
+            if all(cell and cell[2].casefold() in {"días", "dias", "dies"} for cell in day_cells):
+                if _number(day_cells[0][1]) != _number(day_cells[1][1]):
+                    continue
+                following = following[1:]
+            else:
+                following = following[:3]
+                positions = positions[:3]
         if len(following) != 3:
             continue
         quantity_matches = list(_QUANTITY_RE.finditer(following[0]))
@@ -561,6 +576,7 @@ def _naturgy_daily_charge_rows(text: str, *, companyia: str, nature: str, cause:
         if (len(quantity_matches) != 1 or quantity_matches[0].span() != (0, len(following[0]))
                 or quantity_matches[0].group(2).casefold() not in {"días", "dias", "dies"}
                 or len(rate_matches) != 1 or rate_matches[0].span() != (0, len(following[1]))
+                or (tur and rate_matches[0].group(2).casefold() not in {"día", "dia", "días", "dias", "day"})
                 or len(amount_matches) != 1 or amount_matches[0].span() != (0, len(following[2]))):
             continue
         days = _number(quantity_matches[0].group(1))
@@ -1487,7 +1503,9 @@ def metadades_cmp03(
     elif family.casefold() == "naturgy" and re.search(r"rectificativa|rectifica|regulariza", text_folded):
         template = "plantilla-naturgy-rectificativa"
     elif (family.casefold() == "naturgy"
-          and re.search(r"t[eé]rmino\s+fijo", text_folded)
+          and (re.search(r"t[eé]rmino\s+fijo", text_folded)
+               or any(_NATURGY_TUR_LABEL.fullmatch(line.strip()) for _, page_text in page_texts
+                      for line in page_text.splitlines()))
           and re.search(r"consumo\s+gas|per[ií]odo\s+de\s+\d", text_folded)
           and re.search(r"total\s+a\s+pagar", text_folded)):
         template = "plantilla-naturgy-gas-ordinaria-v1"

@@ -1,10 +1,36 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-10 (FIN-B06-T14.5) a `feature/forecasting`.
+**Actualitzat** el 2026-12-10 (FIN-B06-T14.7) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T14.7 — Adaptació documental i experiment ordinari
+
+L'auditoria T14.6 aportada pel propietari va trobar 72 PDFs, 71 hashes únics, un duplicat, zero errors i 3.247 files MAS-09 fins al 28/02/2026. Va informar de 40 documents amb paràmetres complets, 38 coincidències monetàries, 30 diferències i 3 no comparables. Els 71 documents tenien abast insuficient, sense absències observades ni imports ordinaris acreditats. Aquest resultat precedeix l'adaptació i la nova cobertura real queda pendent de regenerar.
+
+- **Naturgy.** La signatura de plantilla i el parser esperaven «Término fijo». El format TUR amb la columna «Importe» i dos comptatges de dies iguals ocultava el terme fix i deixava la suma anterior a l'IVA incompleta. La regressió manté les dues cel·les de dies, els dos trams variables, l'impost d'hidrocarburs, el comptador, la base i l'IVA en files separades. Acredita 16,32 € de base i subtotal de gas, 3,43 € d'IVA i 19,75 € de cost ordinari documental. Dies contradictoris, bases fiscals discrepants, un càrrec desconegut fins i tot a zero i tancaments duplicats bloquegen l'acreditació.
+- **PVPC.** El detall pot començar a «Facturación por potencia contratada» si la secció d'energia i el tancament monetari són inequívocs a la mateixa pàgina. El resum previ i les pàgines informatives queden fora de les coordenades del detall. La regressió concilia 11,81 € de potència i 12,23 € d'energia amb els desglossaments de les seccions respectives. El total documental és 32,17 €. Els trams sense etiqueta i els drivers insuficients continuen bloquejant l'aptitud ordinària. Detalls repartits entre pàgines o layouts alternatius sense límits verificables continuen pendents.
+- **T15.** L'activació de l'ordinari és optativa. El ZIP incorpora `EXP22_cost_ordinari.csv` i `EXP22_cobertura_cost_ordinari.csv` per escenari amb traces disponibles. EXP-22-ORD i la cobertura del ZIP mostren mesos objectiu, períodes projectats, imports disponibles i bloquejos per servei, règim i origen. La traça conserva els motius documentals, del calendari i del consum. EXP-23 continua presentant el candidat estricte, el fallback explícit i el baseline. El cost ordinari és una estimació per període. Els camps d'imports futurs total i extraordinari queden buits.
+
+### Regeneració local de MAS-09
+
+Segueix els cinc primers passos de «Regeneració de MAS-09 pel propietari» a continuació. Utilitza el mateix lot i les mateixes acreditacions de T14.6. A **Mostra de desenvolupament**, prem **Descarregar informe de desenvolupament (ZIP)** i desa'l fora del repositori amb un nom nou, per exemple `mas09_desenvolupament_fins_2026-02-28_t147.zip`. Verifica els 71 hashes de referència, el tall del 28/02/2026 i els canvis en `motius_abast_detall_economic`, `subtotals_detall_conciliats` i `import_ordinari_documentat_eur` als perfils PVPC i Naturgy. Compta l'import documentat una sola vegada per document.
+
+### Primer experiment real reduït, a càrrec del propietari
+
+1. Obre PowerShell al repositori i inicia la pantalla local.
+
+   ```powershell
+   Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+   & 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe' -B -m streamlit run diagnostic_models_explicatius.py --server.address 127.0.0.1
+   ```
+
+2. Carrega el JSON de **Descarregar factures estructurades (JSON)**, el CSV local original de moviments amb `Any;Mes;Dia;Tipus;Categoria;Concepte;Import` i el ZIP de desenvolupament MAS-09 regenerat. Selecciona els exports privats de desenvolupament, fins al 28/02/2026. Comprova l'enllaç documental a SRC-01 i EXP-17.
+3. A **Comparació conjunta de les quatre configuracions**, marca **Activa el candidat ordinari experimental (PVPC i gas)**. A **Interval d'orígens T15**, selecciona del **2025-11-01** al **2026-01-01**. Posa **Horitzó màxim T15 (mesos)** a **3**, **Mode d'execució** a **Intermedi**, **Màxim d'orígens** a **3** i **Pressupost temporal (segons)** a **300**.
+4. Marca l'autorització per desar el checkpoint local i prem **Executa quatre escenaris amb control T15**. El pressupost de 300 segons es comparteix entre els quatre escenaris i es comprova entre orígens. L'origen en curs pot acabar després del límit. Copia l'`experiment_id` de **T15-PROGRESS** i descarrega el ZIP que correspongui a l'estat de l'execució.
+5. Si es talla, marca **Reprendre l'experiment identificat a continuació**, enganxa l'ID a **ID d'experiment (necessari per reprendre)** i prem el mateix botó amb les mateixes fonts, mode, orígens, horitzó i activació. El checkpoint valida fonts, codi i configuració. Els checkpoints de versions anteriors queden fora de la identitat d'aquesta versió. Revisa primer EXP-22-ORD i els dos CSV ordinaris. Mantén els ZIP i els checkpoints fora del repositori.
 
 ## FIN-B06-T14.5 — Absència documental i cost ordinari
 

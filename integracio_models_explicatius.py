@@ -1057,6 +1057,7 @@ def construir_driver_provider_diagnostic(
         cache_key = (
             str(servei), origin.isoformat(), str(politica_disponibilitat),
             max(12, int(horitzo_meses)), dataframe_fingerprint(calendar_source),
+            incloure_candidat_ordinari,
         )
         if cache_key not in cache:
             calendar_training = (
@@ -1280,6 +1281,7 @@ def construir_driver_provider_diagnostic(
                     "periode_facturacio_inici_previst": period_start, "periode_facturacio_fi_previst": period_end,
                     "mes_registre_economic_probable": period.get("mes_registre_economic_probable"),
                     "consum_previst": estimate.get("consum_previst"), "unitat_consum": estimate.get("unitat"),
+                    "periode_projectat": True,
                     "retard_mesos_complets": retard_mesos_complets,
                     **estimar_cost_ordinari_asof(
                         ordinary_context, training, servei=servei, consum_fisic=estimate, dies_prevists=days,
@@ -1485,6 +1487,20 @@ def construir_driver_provider_diagnostic(
             "zero_estructural_acreditat": False,
         }
         if ordinary_context is not None:
+            if not ordinary_rows:
+                calendar_diagnostic = cached["calendar"]["diagnostic"]
+                calendar_state = calendar_diagnostic.iloc[0].get("estat") if not calendar_diagnostic.empty else None
+                ordinary_rows.append({
+                    **ordinary_context["trace"],
+                    "servei": servei, "data_origen": origin, "mes_objectiu": target,
+                    "periode_projectat": False,
+                    "retard_mesos_complets": retard_mesos_complets,
+                    "estat_calendari_cost_ordinari": calendar_state,
+                    "motiu_contractual_cost_ordinari": ordinary_context["trace"]["motiu_cost_ordinari"],
+                    "motiu_cost_ordinari": "sense_periode_projectat_al_mes_objectiu",
+                })
+            for row in ordinary_rows:
+                row["regim_cost_ordinari"] = row.get("regim_cost_ordinari") or regime
             result["traçabilitat_cost_ordinari"] = pd.DataFrame(ordinary_rows)
         return result
 

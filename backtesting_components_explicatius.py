@@ -501,6 +501,7 @@ def executar_backtesting_components_energia_gas(
     *, driver_provider: Callable[..., dict[str, Any]], dates_origen: Iterable[object],
     data_avaluacio, politica_disponibilitat: str = "acreditada",
     retard_mesos_complets: int = 1, horitzo_maxim: int = 12,
+    incloure_candidat_ordinari: bool = False,
     fi_mostra_desenvolupament="2026-02-01",
     initial_partial_rows: dict[str, list[dict]] | None = None,
     completed_origin_keys: Iterable[str] = (),
@@ -520,6 +521,7 @@ def executar_backtesting_components_energia_gas(
         politica_disponibilitat=politica_disponibilitat,
         retard_mesos_complets=retard_mesos_complets,
         horitzo_maxim=horitzo_maxim,
+        incloure_candidat_ordinari=incloure_candidat_ordinari,
         fi_mostra_desenvolupament=fi_mostra_desenvolupament,
         initial_partial_rows=initial_partial_rows,
         completed_origin_keys=completed_origin_keys,
@@ -548,11 +550,22 @@ def _finalize_component_result(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _restaurar_resultat_components(rows: dict[str, list[dict]]) -> dict[str, Any]:
+    tables = ("detall", "auditoria_entrenament", "auditoria_calendari",
+              "calendari_projectat", "traçabilitat_candidat")
+    result = {key: pd.DataFrame(rows.get(key, [])) for key in tables}
+    if "traçabilitat_cost_ordinari" in rows:
+        result["traçabilitat_cost_ordinari"] = pd.DataFrame(rows["traçabilitat_cost_ordinari"])
+    return _finalize_component_result(result)
+
+
 def executar_quatre_configuracions_components(
     factures_raw_df: pd.DataFrame, moviments_df: pd.DataFrame,
-    components_df: pd.DataFrame, *, driver_provider_factory: Callable[[int], Callable[..., dict[str, Any]]],
+    components_df: pd.DataFrame, *,
     dates_origen: Iterable[object], data_avaluacio,
+    driver_provider_factory: Callable[[int], Callable[..., dict[str, Any]]] | None = None,
     horitzo_maxim: int = 12, fi_mostra_desenvolupament="2026-02-01",
+    incloure_candidat_ordinari: bool = False,
     mode: str | None = None, budget_seconds: float | None = None,
     max_origins: int | None = None, selected_scenarios: Iterable[str] | None = None,
     cancellation_event=None, progress_callback=None,
@@ -564,6 +577,15 @@ def executar_quatre_configuracions_components(
     El mode controlat requereix un directori de checkpoint explícit, fora del
     repositori. Cada origen complet es desa abans de comunicar-ne el progrés.
     """
+    if driver_provider_factory is None:
+        from integracio_models_explicatius import construir_driver_provider_diagnostic
+
+        def driver_provider_factory(delay):
+            return construir_driver_provider_diagnostic(
+                moviments_df, components_df, retard_mesos_complets=delay,
+                factures_raw_df=factures_raw_df, incloure_candidat_ordinari=incloure_candidat_ordinari,
+            )
+
     execution_started_at = time.monotonic() if mode is not None else None
     all_scenarios = [
         f"{policy}_R{delay}"
@@ -614,6 +636,9 @@ def executar_quatre_configuracions_components(
             "prediccio_pagaments.py": _PROJECT_ROOT / "prediccio_pagaments.py",
             "calendari_explicatiu.py": _PROJECT_ROOT / "calendari_explicatiu.py",
         }
+        if incloure_candidat_ordinari:
+            for name in ("models_cost_ordinari.py", "evidencia_components_economics.py"):
+                code_paths[name] = _PROJECT_ROOT / name
         identity = build_execution_identity(
             {
                 "factures": factures_raw_df,
@@ -626,6 +651,7 @@ def executar_quatre_configuracions_components(
                 "origenes": origin_keys,
                 "data_avaluacio": pd.Timestamp(data_avaluacio).isoformat(),
                 "horitzo_maxim": int(horitzo_maxim),
+                "incloure_candidat_ordinari": bool(incloure_candidat_ordinari),
                 "fi_mostra_desenvolupament": pd.Timestamp(fi_mostra_desenvolupament).isoformat(),
                 "factory_source_sha256": factory_source_hash,
             },
@@ -650,29 +676,19 @@ def executar_quatre_configuracions_components(
         completed_keys = store.completed_origins(scenario) if store is not None else set()
         prior_rows = store.load_scenario(scenario) if store is not None else {}
         if store is not None and len(completed_keys) == len(origin_keys):
-            raw_result = {
-                "detall": pd.DataFrame(prior_rows.get("detall", [])),
-                "auditoria_entrenament": pd.DataFrame(prior_rows.get("auditoria_entrenament", [])),
-                "auditoria_calendari": pd.DataFrame(prior_rows.get("auditoria_calendari", [])),
-                "calendari_projectat": pd.DataFrame(prior_rows.get("calendari_projectat", [])),
-                "traçabilitat_candidat": pd.DataFrame(prior_rows.get("traçabilitat_candidat", [])),
+            result = _restaurar_resultat_components(prior_rows)
+            result.update({
                 "execution_status": "complete",
                 "origenes_completados": sorted(completed_keys),
                 "origenes_totals": len(origin_keys),
-            }
-            result = _finalize_component_result(raw_result)
+            })
         elif control is not None and control.should_stop():
-            raw_result = {
-                key: pd.DataFrame(prior_rows.get(key, []))
-                for key in ("detall", "auditoria_entrenament", "auditoria_calendari",
-                            "calendari_projectat", "traçabilitat_candidat")
-            }
-            raw_result.update({
+            result = _restaurar_resultat_components(prior_rows)
+            result.update({
                 "execution_status": "partial" if completed_keys else "not_started",
                 "origenes_completados": sorted(completed_keys),
                 "origenes_totals": len(origin_keys),
             })
-            result = _finalize_component_result(raw_result)
         else:
             try:
                 provider = driver_provider_factory(delay)
@@ -697,6 +713,7 @@ def executar_quatre_configuracions_components(
                     politica_disponibilitat=policy,
                     retard_mesos_complets=delay,
                     horitzo_maxim=horitzo_maxim,
+                    incloure_candidat_ordinari=incloure_candidat_ordinari,
                     fi_mostra_desenvolupament=fi_mostra_desenvolupament,
                     initial_partial_rows=prior_rows,
                     completed_origin_keys=completed_keys,
@@ -708,25 +725,22 @@ def executar_quatre_configuracions_components(
                     raise
                 control.cancellation_event.set()
                 control.should_stop()
-                prior_rows = store.load_scenario(scenario)
-                result = _finalize_component_result({
-                    key: pd.DataFrame(prior_rows.get(key, []))
-                    for key in ("detall", "auditoria_entrenament", "auditoria_calendari",
-                                "calendari_projectat", "traçabilitat_candidat")
-                })
+                completed_keys = store.completed_origins(scenario)
+                result = _restaurar_resultat_components(store.load_scenario(scenario))
+                result["origenes_completados"] = sorted(completed_keys)
+                result["origenes_totals"] = len(origin_keys)
                 result["execution_status"] = "partial" if completed_keys else "not_started"
                 result["execution_stop_reason"] = "cancelled"
             except Exception as exc:
                 saved_rows = store.load_scenario(scenario) if store is not None else prior_rows
-                partial_result = _finalize_component_result({
-                    key: pd.DataFrame(saved_rows.get(key, []))
-                    for key in ("detall", "auditoria_entrenament", "auditoria_calendari",
-                                "calendari_projectat", "traçabilitat_candidat")
-                })
+                if store is not None:
+                    completed_keys = store.completed_origins(scenario)
+                partial_result = _restaurar_resultat_components(saved_rows)
                 partial_result.update({
                     "escenari_id": scenario,
                     "politica_disponibilitat": policy,
                     "retard_completesa_moviments": delay,
+                    "incloure_candidat_ordinari": bool(incloure_candidat_ordinari),
                     "origenes_completados": sorted(completed_keys),
                     "origenes_totals": len(origin_keys),
                     "execution_status": "error_partial" if any(saved_rows.values()) else "error",
@@ -753,7 +767,7 @@ def executar_quatre_configuracions_components(
         for key in (
             "detall", "metriques_candidates", "metriques_aparellades_candidates",
             "errors_acumulats_candidates", "traçabilitat_candidat",
-            "calendari_projectat", "auditoria_calendari",
+            "calendari_projectat", "auditoria_calendari", "traçabilitat_cost_ordinari",
         ):
             frame = result.get(key)
             if isinstance(frame, pd.DataFrame):
@@ -769,21 +783,19 @@ def executar_quatre_configuracions_components(
         result["escenari_id"] = scenario
         result["politica_disponibilitat"] = policy
         result["retard_completesa_moviments"] = delay
+        result["incloure_candidat_ordinari"] = bool(incloure_candidat_ordinari)
         results[scenario] = result
         if control is not None and control.should_stop():
             for remaining in scenarios[scenarios.index(scenario) + 1:]:
                 remaining_policy, remaining_delay = remaining.rsplit("_R", 1)
                 remaining_keys = store.completed_origins(remaining)
                 remaining_rows = store.load_scenario(remaining)
-                results[remaining] = _finalize_component_result({
-                    key: pd.DataFrame(remaining_rows.get(key, []))
-                    for key in ("detall", "auditoria_entrenament", "auditoria_calendari",
-                                "calendari_projectat", "traçabilitat_candidat")
-                })
+                results[remaining] = _restaurar_resultat_components(remaining_rows)
                 results[remaining].update({
                     "escenari_id": remaining,
                     "politica_disponibilitat": remaining_policy,
                     "retard_completesa_moviments": int(remaining_delay),
+                    "incloure_candidat_ordinari": bool(incloure_candidat_ordinari),
                     "origenes_completados": sorted(remaining_keys),
                     "origenes_totals": len(origin_keys),
                     "execution_status": "partial" if remaining_keys else "not_started",
@@ -818,6 +830,35 @@ def resum_comparatiu_quatre_configuracions(
     return pd.concat(parts, ignore_index=True, sort=False) if parts else pd.DataFrame()
 
 
+def resumir_aptitud_cost_ordinari(results: dict[str, dict[str, Any]]) -> pd.DataFrame:
+    """Compta mesos objectiu i períodes projectats per origen, servei i règim."""
+    rows = []
+    for scenario, result in results.items():
+        trace = result.get("traçabilitat_cost_ordinari")
+        if not isinstance(trace, pd.DataFrame) or trace.empty:
+            continue
+        keys = ["servei", "regim_cost_ordinari", "data_origen"]
+        for (service, regime, origin), group in trace.groupby(keys, dropna=False, sort=True):
+            projected = group["periode_projectat"].eq(True)
+            complete = (
+                projected & group["estat_cost_ordinari"].eq("ordinari_complet")
+                & group["import_ordinari_estimat_eur"].notna()
+            )
+            reasons = group.loc[~complete, "motiu_cost_ordinari"].replace("", pd.NA).dropna().value_counts()
+            contractual = group.get("motiu_contractual_cost_ordinari", pd.Series(dtype=str))
+            rows.append({
+                "escenari_id": scenario, "servei": service, "regim_cost_ordinari": regime,
+                "data_origen": origin, "mesos_objectiu": group["mes_objectiu"].nunique(),
+                "mesos_sense_periode_projectat": group.loc[~projected, "mes_objectiu"].nunique(),
+                "periodes_projectats": int(projected.sum()),
+                "periodes_amb_import_ordinari": int(complete.sum()),
+                "periodes_bloquejats": int((projected & ~complete).sum()),
+                "motius_i_casos": " | ".join(f"{reason} ({count})" for reason, count in reasons.items()),
+                "motius_contractuals_sense_periode": " | ".join(sorted(set(contractual.dropna()) - {""})),
+            })
+    return pd.DataFrame(rows)
+
+
 def exportar_quatre_configuracions_zip(
     results: dict[str, dict[str, Any]], *, manifest: dict[str, Any] | None = None,
     include_partial: bool = False,
@@ -836,6 +877,8 @@ def exportar_quatre_configuracions_zip(
     excluded = {"document_id", "hash_pdf", "factura_id", "fitxer_id", "numero_factura"}
     tables = {
         "EXP22_periode": "traçabilitat_candidat",
+        "EXP22_cost_ordinari": "traçabilitat_cost_ordinari",
+        "EXP22_cobertura_cost_ordinari": "cobertura_cost_ordinari",
         "EXP22_calendari": "calendari_projectat",
         "EXP22_diagnostic_calendari": "auditoria_calendari",
         "EXP23_individuals": "metriques_candidates",
@@ -855,11 +898,15 @@ def exportar_quatre_configuracions_zip(
                 "escenari_id": scenario,
                 "politica_disponibilitat": result.get("politica_disponibilitat"),
                 "retard_completesa_moviments": result.get("retard_completesa_moviments"),
+                "incloure_candidat_ordinari": result.get("incloure_candidat_ordinari", False),
                 "estat": statuses[scenario],
                 "error_execucio": result.get("error_execucio"),
             })
             for label, key in tables.items():
-                frame = result.get(key)
+                frame = (
+                    resumir_aptitud_cost_ordinari({scenario: result}) if key == "cobertura_cost_ordinari"
+                    else result.get(key)
+                )
                 if key == "traçabilitat_candidat":
                     if not isinstance(frame, pd.DataFrame):
                         continue
@@ -869,6 +916,21 @@ def exportar_quatre_configuracions_zip(
                 if statuses[scenario] in {"error", "error_partial"} and frame.empty:
                     continue
                 safe = frame[[column for column in frame.columns if column not in excluded]].copy(deep=True)
+                if key == "traçabilitat_cost_ordinari":
+                    for column in (
+                        "documents_contracte_ordinari_asof", "documents_parametres_ordinaris_asof",
+                        "documents_drivers_ordinaris_asof",
+                    ):
+                        if column in safe:
+                            safe[f"nombre_{column}"] = safe.pop(column).map(
+                                lambda ids: len(ids) if isinstance(ids, (tuple, list)) else None
+                            )
+                    column = "ajustos_extraordinaris_documentats_asof"
+                    if column in safe:
+                        safe[column] = safe[column].map(
+                            lambda items: tuple({k: v for k, v in item.items() if k not in excluded} for item in items)
+                            if isinstance(items, (tuple, list)) else None
+                        )
                 if "escenari_id" in safe:
                     safe["escenari_id"] = scenario
                 else:

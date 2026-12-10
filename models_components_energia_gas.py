@@ -860,6 +860,8 @@ def construir_predictor_rolling_origin_components(
                   "calendari_previst": inputs.get("calendari_previst", pd.DataFrame()),
                   "traçabilitat_periodes": inputs.get("traçabilitat_periodes", pd.DataFrame()),
                   "pagament_confirmat": False}
+        if "traçabilitat_cost_ordinari" in inputs:
+            common["traçabilitat_cost_ordinari"] = inputs["traçabilitat_cost_ordinari"]
         for field in (
             "max_data_predictor", "data_maxima_consum_asof", "data_maxima_factura_asof",
             "data_maxima_component_asof", "data_maxima_moviment_complet",

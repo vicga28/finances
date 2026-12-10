@@ -265,7 +265,7 @@ def test_streamlit_renders_partial_four_scenario_exp22_and_download_without_reru
     cache_key = (
         digest.hexdigest(), "absent", "absent",
         tuple(pd.to_datetime(origins).astype(str)),
-        "2026-12-08", 12, "2026-02-01",
+        "2026-12-08", 3, "2026-02-01", True,
         "rapid", 120, 1, False, "",
     )
     result_by_scenario = {}
@@ -282,6 +282,13 @@ def test_streamlit_renders_partial_four_scenario_exp22_and_download_without_reru
             "retard_completesa_moviments": int(scenario[-1]),
             "traçabilitat_candidat": trace,
             "metriques_candidates": pd.DataFrame(),
+            "incloure_candidat_ordinari": True,
+            "traçabilitat_cost_ordinari": pd.DataFrame([{
+                "servei": "Electricitat", "regim_cost_ordinari": "PVPC",
+                "data_origen": pd.Timestamp("2025-02-01"), "mes_objectiu": pd.Timestamp("2025-03-01"),
+                "periode_projectat": True, "estat_cost_ordinari": "no_disponible",
+                "import_ordinari_estimat_eur": None, "motiu_cost_ordinari": "estructurals_no_resolts",
+            }]),
         }
     for delay in (0, 1):
         scenario = f"emissio_aproximada_R{delay}"
@@ -301,15 +308,20 @@ def test_streamlit_renders_partial_four_scenario_exp22_and_download_without_reru
 
     app = AppTest.from_file("diagnostic_models_explicatius.py", default_timeout=30)
     app.session_state["invoice_test_df"] = source
+    app.session_state["t15_include_ordinary"] = True
     app.session_state["_t06_t07_backtest_quatre_cache"] = {
         "key": cache_key, "result": result_by_scenario,
     }
     app.run()
     assert len(app.exception) == 0
     assert any("EXP-23-4X-ERRORS" in item.value for item in app.markdown)
+    assert any("EXP-22-ORD" in item.value for item in app.markdown)
     download_buttons = app.get("download_button")
     assert any("Descarrega resultats parcials identificats" in item.label for item in download_buttons)
     assert any("Descarregar informe de validació" in item.label for item in download_buttons)
+    app.checkbox(key="t15_include_ordinary").uncheck().run()
+    assert len(app.exception) == 0
+    assert "_t06_t07_backtest_quatre_cache" not in app.session_state
 
 
 def test_four_scenarios_survive_synthetic_json_csv_and_mas09_import_route():

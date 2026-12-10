@@ -370,6 +370,10 @@ def test_batch_mas09_zip_contract_reaches_provider(service, template, cadence, c
         assert "potencia_pvpc_p1" in period["components_requerits"]
         assert "potencia_pvpc_tram_sense_etiqueta" in period["components_condicionals_pendents"]
         assert observed["import_factura_estimat_eur"] is None
+        ordinary = forecast(components, ordinary=True)["traçabilitat_cost_ordinari"].iloc[0]
+        assert ordinary["regim_cost_ordinari"] == "PVPC"
+        assert "potencia_pvpc_tram_sense_etiqueta" in ordinary["components_estructurals_no_resolts"]
+        assert pd.isna(ordinary["import_ordinari_estimat_eur"])
     else:
         assert period["estat_contracte"] == "contracte_univoc_asof", period
         assert observed["estat_prediccio"] == "explicativa_completa", period["motiu_import_no_disponible"]
