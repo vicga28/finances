@@ -432,3 +432,40 @@ Aquest registre inclou només decisions visibles al codi, als tests, als commits
 - El lot exporta per component o tram els estats de valor i de condicional, l'evidència estructurada i la localització de l'extracció. Les absències conserven el valor buit i el condicional indeterminat quan falta evidència explícita de no-aplicació. Els trams PVPC presents que tenen etiqueta inequívoca es marquen activats. L'ambigüitat del tram manté la indeterminació.
 - La selecció contractual usa les files de l'auditoria as-of elegibles documentalment i temporalment encara que el valor numèric sigui buit. Quan hi ha diversos documents a la data màxima, cal coincidència d'estat per a cada condicional entre tots els documents. L'import es calcula amb la mostra econòmica del provider.
 - Els denominadors de MAS-10 continuen basats en l'aplicabilitat per ús. MAS-11 conserva el vincle fiscal per document, tram i impost. La compatibilitat legacy continua regida per DEC-041.
+
+## DEC-047 — Absència observada i candidat ordinari (FIN-B06-T14.5)
+
+MAS-09 conserva `estat_valor` i `estat_condicional` del contracte estricte. El nou camp `estat_documental_component` descriu què acredita cada fila.
+
+| Estat | Evidència mínima |
+|---|---|
+| `valor_documentat` | Valor identificat i assignat documentalment a un component o tram inequívoc. |
+| `zero_explictit` | El document indica explícitament zero en la unitat corresponent. |
+| `no_aplicable_acreditat` | Declaració explícita de no-aplicació en aquell document. L'import queda buit. |
+| `absencia_observada` | Component condicional sense indici substantiu dins del detall ordinari acreditat. L'import queda buit i l'estat contractual estricte continua indeterminat. |
+| `absencia_indeterminada` | Abast incomplet, etiqueta sense import inequívoc o evidència insuficient. L'import queda buit. |
+| `ambigu_documental` | Hi ha interpretacions o assignacions en conflicte. Els imports eventualment extrets són auditoria i queden exclosos com a evidència inequívoca. |
+
+### Abast i classificació
+
+- La primera regla d'absència cobreix detalls de gas ordinari Naturgy i PVPC amb obertura explícita i tancament identificat a la mateixa pàgina. Tots els components obligatoris han de constar al detall amb valors assignats. A gas es concilien el subtotal fiscal abans de l'IVA i l'etiqueta «Total gas» quan està documentada. A PVPC es concilien els subtotals de potència i energia amb els trams i els altres conceptes que els componen. Es revisen línies no assignades, components repetits, solapaments, ambigüitats i discrepàncies aritmètiques. La conciliació del total és un control complementari. MAS-09 conserva pàgina i límits, subtotals verificats i motius del bloqueig, amb codis estructurats. Detalls multipàgina o variants que la regla no cobreix queden indeterminats.
+- Són **estructurals** els termes i trams necessaris per al règim, el comptador, el bo social quan forma part del perfil i la fiscalitat. Els **condicionals recurrents acreditats** exigeixen evidència de la condició contractual, com l'etiqueta explícita d'un descompte recurrent. **Extraordinari** requereix un rol acreditat de l'ajust, com la referència a un període anterior, un abono rectificatiu o els interessos de demora. Un descompte o càrrec genèric queda de **naturalesa no determinada**. La naturalesa de la factura serveix per decidir si entra a la mostra d'entrenament. La classe de cada línia es decideix separadament.
+- Una absència observada serveix per descriure el perímetre ordinari observat a l'origen. La possible aplicació futura continua oberta. Un concepte desconegut present o sense evidència d'absència o de no-aplicació bloqueja l'estimació ordinària. L'import ordinari real només s'emplena quan el detall acreditat i el total pertanyen completament a estructurals o recurrents. `import_ordinari_documentat_eur` és un valor de document i es compta una vegada per document.
+
+### Contracte predictiu i disponibilitat
+
+- El candidat ordinari combina els estructurals i recurrents necessaris. Requereix consum físic apte, dies del període, quantitats i preus compatibles i fiscalitat validada a l'origen. Un estructural o recurrent necessari sense resolució impedeix l'import complet. Un extraordinari inequívoc pot quedar fora del cost ordinari encara que l'import extraordinari sigui indeterminat. La traça de l'ajust històric conserva import signat quan existeix, component, procedència, naturalesa documental i data segons política. L'estimació extraordinària futura i la total queden buides. FIN-B06-T09 haurà de tractar la seva incertesa abans de definir una estimació total.
+- El contracte s'obté de la cohort ordinària amb data de disponibilitat màxima i requereix un perfil unívoc. La capa econòmica usa el mateix règim i companyia. L'ajust documentat es conserva encara que la factura no sigui ordinària. Totes les files no duplicades que aporten evidència d'un document han de superar el tall d'emissió i disponibilitat corresponent. `acreditada` exigeix data de disponibilitat i `emissio_aproximada` usa la data d'emissió com a proxy explícit. L'emissió de desenvolupament acaba el 28/02/2026. La reserva de maig–octubre queda exclosa. El provider reutilitza el calendari i el control de moviments R0/R1. En un ZIP legacy sense els camps d'evidència, el candidat ordinari queda indisponible i el camí estricte manté la compatibilitat vigent.
+- El consum físic comparteix la normalització, aptitud i cobertura existents. PVPC estima el repartiment tarifari amb kWh de P1/P2/P3 documentats, enllaç unívoc i conciliació de la partició amb el consum normalitzat. Els càrrecs sobre tot el volum es validen i apliquen separadament. La primera versió admet les unitats de preu i composicions fiscals que es poden validar amb el motor existent. El gas usa kWh i conserva la conversió acreditada de la capa física. Els canvis de tarifa poden conservar els totals físics aptes. Les etiquetes i els preus de Tempo Happy són històrics i queden fora de l'economia PVPC.
+
+### Avaluació prevista
+
+| Candidat | Objectiu econòmic principal | Comparació complementària |
+|---|---|---|
+| Baseline total | Moviment econòmic registrat | Acumulats sobre el mateix registre |
+| Explicatiu estricte | Import documental total quan l'estimació és completa | Import registrat segons el calendari estimat, amb fallback identificat |
+| Explicatiu ordinari | Cost ordinari documental identificable | Diferència explícita respecte del total documental i del registre, inclosos els mesos amb ajustos |
+| Futur explicatiu total | Import documental total i moviment econòmic registrat | Contribució ordinària i extraordinària amb incertesa |
+
+- En rolling-origin, fixa política, R0/R1, servei, origen i horitzó abans d'avaluar. Dona cobertura sobre tots els casos elegibles i mètriques individuals sobre els disponibles. Compara parells en la mateixa clau i amb el mateix objectiu. Publica el denominador potencial, elegible, disponible i aparellat, el biaix, l'error absolut i els acumulats a 3, 6 i 12 mesos per finestres comparables. Conserva prediccions absents, zeros estructurals i fallbacks identificats. La comparació global sobre el registre manté els mesos amb ajustos i qualsevol diferència de naturalesa entre estimació i objectiu.
+- Queden pendents la cobertura real de detalls i etiquetes, les fórmules fiscals o tarifes amb trams múltiples que no disposen de drivers acreditats, les discontinuïtats físiques al canvi de tarifa, la recurrència quan el contracte és ambigu i la incertesa dels ajustos. Cap resultat sintètic decideix un model operatiu.

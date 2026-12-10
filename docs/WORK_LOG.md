@@ -542,3 +542,19 @@ $py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
 $base = Join-Path $env:TEMP ('fin-b06-t14-4-focal-' + [guid]::NewGuid().ToString('N'))
 & $py -B -m pytest -p no:cacheprovider --basetemp $base -q --tb=short test_components_economics.py test_diagnostic_components_batch.py test_integracio_models_explicatius.py
 ```
+
+## 2026-12-10 — FIN-B06-T14.5 — Absència documental i cost ordinari
+
+- Punt de partida `7bb0e55` a `feature/forecasting`, amb 41,68 GiB lliures i deu fitxers preexistents del bloc 7. Els checkpoints locals de codi són `0cafb21` (documental) i `ca08800` (candidat ordinari). MAS-09 conserva estats, classes, procedència i abast. MAS-10 manté els denominadors d'aptitud i MAS-11 conserva el contracte fiscal. El lot complet i els agregats recalculats de desenvolupament tenen exportacions separades.
+- El candidat ordinari experimental manté estimacions i traça pròpies. Les regressions recorren PDFs en memòria, ZIP MAS-09 i reimportació. Cobreixen gas amb ajust no valorat, descompte recurrent, regularització i abonament amb signe, absències explícites i indeterminades, duplicats, document posterior a l'origen, acreditació posterior, esquema legacy i trams PVPC inequívocs o ambigus. El provider comparteix consum i calendari i preserva la sortida estricta. Tempo Happy conserva el suport històric.
+- La regeneració real pel propietari i la revisió d'aptitud són a `BLOCK_06_STATUS.md`. El model extraordinari, l'estimació total i l'avaluació real queden pendents. S'han utilitzat únicament dades sintètiques. No s'han repetit els benchmarks T15.
+- Tanda focal final amb `ferms` i directori temporal exclusiu: 116 proves superades i dos avisos en 171,98 s, amb codi 0. Fitxers `test_components_economics.py`, `test_diagnostic_components_batch.py`, `test_integracio_models_explicatius.py` i `test_models_cost_ordinari.py`. AST correcte als nou fitxers Python modificats i `git diff --check` correcte. Windows va denegar la neteja automàtica d'un temporal després del resultat de pytest.
+- Suite analítica executada una vegada després dels canvis: 355 proves superades i dos avisos en 299,90 s, amb codi 0. Inclou els 18 mòduls establerts i `test_models_cost_ordinari.py`. Els avisos són d'AnyIO/pytest i PyMuPDF. Windows va tornar a denegar la neteja automàtica d'un temporal després de pytest. El disc tenia 41,66 GiB lliures abans i després. L'abast valida el bloc 6 i inclou l'AppTest del diagnòstic massiu. Les suites d'`app_next` i les transversals addicionals queden fora d'aquesta passada.
+
+Ordre de la suite analítica establerta amb el nou mòdul afegit.
+
+```powershell
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$base = Join-Path ([System.IO.Path]::GetTempPath()) ('fin-b06-t145-analitica-' + [guid]::NewGuid().ToString('N'))
+& $py -B -m pytest -p no:cacheprovider --basetemp $base -q --tb=short test_prediccio_pagaments.py test_prediccio_economia.py test_normalitzacio_moviments.py test_normalitzacio_historic_consum.py test_invoice_classification.py test_prediccio_consum.py test_incertesa_pagaments.py test_historic_pagaments.py test_conciliacio_economica.py test_components_economics.py test_calendari_explicatiu.py test_backtesting_pagaments.py test_backtesting_explicatiu.py test_models_explicatius.py test_diagnostic_components_batch.py test_models_components_energia_gas.py test_backtesting_components_explicatius.py test_integracio_models_explicatius.py test_models_cost_ordinari.py
+```

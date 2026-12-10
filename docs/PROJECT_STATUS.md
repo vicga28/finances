@@ -1,5 +1,11 @@
 # Estat del projecte
 
+## FIN-B06-T14.5 — Cost ordinari i evidència documental (2026-12-10)
+
+El bloc 6 disposa d'un candidat ordinari experimental per a PVPC i gas bimestral. Es diferencien els costos estructurals i recurrents, els ajustos extraordinaris i l'import total encara pendent d'un procediment predictiu. Tempo Happy es conserva com a històric i pot aportar consum físic compatible. El baseline de registre econòmic continua operatiu.
+
+El diagnòstic massiu classifica tot el lot i ofereix un ZIP calculat exclusivament amb el subconjunt de desenvolupament fins al 28/02/2026. El propietari ha de regenerar l'exportació per comprovar cobertura real. La definició d'estats, els criteris as-of i el protocol d'avaluació són a `TECHNICAL_DECISIONS.md`. El procediment local és a `BLOCK_06_STATUS.md`.
+
 ## Continuïtat especialitzada (2026-12-08)
 
 El treball actiu es divideix en dues línies independents al mateix repositori: **bloc 6**, infraestructura analítica i models explicatius/predictius (`BLOCK_06_STATUS.md`), i **bloc 7**, arquitectura, migració i interfície (`BLOCK_07_STATUS.md`). Abans de reprendre una línia, llegiu el seu document d'estat; després de cada tasca completada, actualitzeu-lo. Les sessions no comparteixen automàticament `session_state` i no han de modificar en paral·lel fitxers compartits. Els documents específics són la guia de continuïtat d'aquests blocs; el registre històric d'aquest fitxer es conserva.

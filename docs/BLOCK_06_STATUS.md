@@ -1,10 +1,36 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat:** 2026-12-10 (FIN-B06-T14.4). **Branca de referència:** `feature/forecasting`.
+**Actualitzat** el 2026-12-10 (FIN-B06-T14.5) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T14.5 — Absència documental i cost ordinari
+
+El candidat experimental de `models_cost_ordinari.py` prioritza PVPC d'Energía XXI i gas bimestral de Naturgy. `preparar_context_cost_ordinari()` acredita el perfil a l'origen i recull els ajustos històrics. `estimar_cost_ordinari_asof()` rep el consum físic i els dies de facturació. El provider compartit l'ofereix amb `incloure_candidat_ordinari=True` i retorna `traçabilitat_cost_ordinari` per període. El camí estricte conserva la seva predicció, fallback i traça. El baseline de pagaments continua sent la referència operativa i el candidat d'aigua roman congelat.
+
+- **PVPC.** El detall pot acreditar els trams amb etiqueta P1/P2/P3 al text de la fórmula o al rètol immediat dins la secció corresponent. Una etiqueta contradictòria o perduda entre seccions es manté ambigua. «Costes de la energía» delimita els trams i conserva el seu propi rol. El candidat exigeix quantitats compatibles amb el total físic, subtotals de potència i energia conciliats, potència contractada, preus, bo social, lloguer i bases fiscals justificades. Els trams sense etiqueta o els càrrecs regulats sense assignació inequívoca queden bloquejats encara que l'aritmètica quadri.
+- **Gas.** Enllaç documental unívoc amb el consum normalitzat apte i el calendari bimestral. El terme variable i l'impost d'hidrocarburs poden aplicar-se cadascun al total de kWh acreditat. Terme fix, comptador i condicionals recurrents necessiten els seus propis drivers i bases d'IVA verificades. La conversió m³/kWh continua depenent de la normalització acreditada. El predictor físic i el tractament existent de l'estacionalitat es conserven.
+- **Tempo Happy.** L'extracció, normalització i reconstrucció històriques continuen disponibles. El predictor físic pot reutilitzar kWh totals i intervals compatibles abans del canvi, amb la mateixa política as-of i criteris d'aptitud. Hores Happy i resta d'hores són agrupacions comercials pròpies. El repartiment P1/P2/P3 i els paràmetres econòmics de PVPC es calculen amb el seu règim. Es deixa fora del desenvolupament operatiu una capa nova de descomptes i liquidacions específica del contracte extingit. Les limitacions històriques de detall i conciliació es mantenen documentades. Una futura comparació del consum amb i sense la sèrie prèvia haurà de comprovar discontinuïtat, períodes, unitats, cobertura i canvis de comportament induïts per la tarifa.
+- **Sortides.** La traça diferencia cost ordinari complet, paràmetres i components pendents, i ajustos històrics documentats amb signe, data de disponibilitat segons política i evidència. Els imports futurs extraordinari i total queden buits. L'import ordinari és una estimació de facturació vinculada a un període. El registre econòmic probable prové del calendari. La confirmació bancària requereix evidència del pagament.
+
+Validació sintètica de Codex amb `ferms`. Tanda focal de 116 proves superades i una passada de la suite analítica de 355 proves superades en 19 mòduls. La regressió de gas obté cost ordinari complet amb un ajust extraordinari indeterminat, i la de PVPC el calcula amb P1/P2/P3 identificats i càrrec sobre el consum total distingit. Les variacions amb components necessaris absents o trams ambigus queden bloquejades. Consulteu l'ordre de prova a `WORK_LOG.md`.
+
+### Regeneració de MAS-09 pel propietari
+
+1. Obre PowerShell i arrenca la pantalla **Diagnòstic econòmic massiu de factures**.
+
+   ```powershell
+   Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+   & 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe' -m streamlit run diagnostic_components_economics_batch.py --server.address 127.0.0.1
+   ```
+
+2. A **Font de documents**, tria **Google Drive (lectura explícita)**. Introdueix l'ID a **ID de la carpeta arrel de factures**, marca **Confirmo que vull llegir els PDFs d'aquesta carpeta de Drive** i prem **Llegir PDFs de Drive**. Pots carregar el lot complet que reconeix el diagnòstic. Revisa la família de parser per document. Confirma la data d'emissió només quan tinguis evidència, o importa les acreditacions JSON corresponents. L'històric CSV és opcional per a l'auditoria del signe. Prem **Processar lot localment**.
+3. A **Abast de l'informe**, revisa **Inventari del lot complet**. MAS-01 compta fitxers, duplicats i documents per mostra. MAS-02 i MAS-07 mostren emissions, classificació i incidències. Comprova l'emissió fins al 28/02/2026 inclòs a `desenvolupament_fins_2026_02`. Març i abril de 2026 i els altres mesos posteriors fora de reserva han de constar fora del tall. Maig–octubre de 2026 són reserva. Els documents amb emissió desconeguda i els errors sense emissió acreditada es revisen a l'inventari complet.
+4. Torna a **Mostra de desenvolupament**. MAS-03 a MAS-06 resumeixen cobertura i incidències del subconjunt. MAS-08 mostra les incidències prioritàries. A MAS-09 revisa `estat_documental_component`, `estat_condicional`, `evidencia_condicional`, `classe_economica`, `evidencia_classe_economica`, `estat_abast_detall_economic`, `motius_abast_detall_economic`, `abast_detall_economic` i `subtotals_detall_conciliats`. Comprova `import_ordinari_documentat_eur`, dates, plantilla, trams, origen de l'extracció i duplicats. MAS-10 conserva denominadors per ús i comptatges d'absència per document. MAS-11 vincula les bases, percentatges i quotes dels impostos per tram. SIG-01 dona el denominador auditat i SIG-02/03/04 permeten revisar signe, manca de comparabilitat i casos focalitzats dins el desenvolupament.
+5. Prem **Descarregar informe de desenvolupament (ZIP)**. Desa una còpia nova fora del repositori, per exemple `mas09_desenvolupament_fins_2026-02-28_t145_2026-12-10.zip`. Revisa a MAS-09 que totes les files del ZIP pertanyin a la mostra de desenvolupament. El botó global produeix un inventari per a revisió documental del lot complet. Fes servir el ZIP de desenvolupament per a la futura càrrega de MAS-09. Aquesta regeneració acaba amb l'exportació.
+6. Per a la validació posterior, conserva el ZIP sencer i les fonts normalitzades privades necessàries per enllaçar cada document físic i econòmic. Cal comptar separadament contractes ordinaris acreditats, previsions ordinàries completes, bloqueigs documentals, físics, tarifaris i fiscals, i ajustos no estimables. Desglossa els recomptes per servei, règim, origen, horitzó, política i R0/R1. Reserva els errors i les comparacions per a una tasca d'avaluació autoritzada.
 
 ## FIN-B06-T14.4 — CMP-04 i indicis condicionals documentals
 
@@ -29,6 +55,8 @@ Les reproduccions són sintètiques. Les tres reconstruccions reals són observa
 - Tres regressions amb PDFs sintètics en memòria recorren el lot, l'exportació ZIP, la importació i el provider. Tempo Happy i gas bimestral donen imports explicatius. El PVPC sintètic amb trams sense etiqueta suficient continua bloquejat. Les proves cobreixen zeros explícits, absències, ambigüitats, duplicats, legacy i la separació entre emissió aproximada i disponibilitat acreditada.
 
 ### Regeneració local pel propietari
+
+Procediment històric de T14.1. La secció de T14.5 descriu el flux actual per al lot complet.
 
 1. Prepara una selecció privada de PDFs amb **data d'emissió fins al 28/02/2026 inclòs**. Fes la selecció per data d'emissió acreditada, encara que el període facturat sigui anterior. Exclou documents amb emissió desconeguda, posteriors al tall i tota la reserva maig–octubre de 2026.
 2. Des del repositori, obre el diagnòstic massiu amb PowerShell.
@@ -108,8 +136,8 @@ Les reproduccions són sintètiques. Les tres reconstruccions reals són observa
 
 ## Tasca següent
 
-1. El propietari ha de repetir EXP-22/23 a `diagnostic_models_explicatius.py` amb les fonts locals de desenvolupament ja carregades i accionar una sola vegada «Executa acreditada/emissió aproximada amb R0/R1». Revisar EXP-22 per servei i període, especialment consum, data de càrrec, règim, components, fiscalitat i bloqueigs; no cal afegir PDFs ni repetir ingesta si les fonts carregades continuen vigents.
-2. Separar qualsevol resultat de desenvolupament del reservat. Cap candidat explicatiu ni d'aigua no queda seleccionat; el baseline de pagaments continua sent l'única referència operativa.
+1. El propietari pot regenerar el ZIP de desenvolupament amb el lot complet i comprovar els camps de T14.5.
+2. En una tasca posterior, quantificar la cobertura real amb una execució reduïda que conservi la política temporal i R0/R1. Mantenir l'avaluació ordinària separada de les comparacions de totals i registre. El baseline de pagaments continua sent la referència operativa.
 
 ## Criteris d'acceptació
 
