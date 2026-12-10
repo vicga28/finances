@@ -1,10 +1,75 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-10 (FIN-B06-T14.7) a `feature/forecasting`.
+**Actualitzat** el 2026-12-10 (FIN-B06-T16) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T16 — Avaluació de la via predictiva operativa
+
+El propietari comunica l'auditoria dels ZIP de T14.8 amb els orígens de novembre i desembre de 2025 i gener de 2026, H3 i el candidat ordinari activat. Els quatre escenaris van completar-se. Cada configuració d'emissió aproximada va projectar sis períodes elèctrics i quatre de gas, tots amb predicció física. La política acreditada va obtenir zero períodes projectats. Els imports explicatius estrictes i ordinaris van quedar absents i els fallbacks van coincidir amb els baselines. L'auditoria no va detectar dates futures als camps temporals exportats. MAS-09 tenia 71 documents únics, 3.247 files i cap document posterior al tall. Codex ha rebut aquests resultats agregats del propietari.
+
+La via de desenvolupament prioritza el consum físic i els baselines de registre econòmic consolidats. Els candidats estricte, ordinari i d'aigua continuen experimentals. L'auditoria documental residual queda limitada a les cinc factures ordinàries de gas que tenen `linies_economiques_no_assignades` com a motiu únic, amb 14 línies cadascuna.
+
+| Taula | Ús |
+|---|---|
+| EXP-24 | Consum mensual equivalent amb cobertura mínima del 90%, mètriques aparellades amb el nivell recent, resultats per mes de l'any i per règim |
+| EXP-25 | Consum previst per període projectat, real reconstruït sobre els mateixos dies i mètriques per unitat |
+| EXP-26 | Períodes documentals i projectats, parelles, absències i desplaçament dels extrems en dies |
+| EXP-27 | Cobertura física i temporal per origen, dates màximes de predictors i consum facturat per interval real |
+| EXP-28 | Baselines mensuals per servei i retard, amb MAE, RMSE, biaix, cobertura i aparellament R0/R1 |
+| EXP-29 | Errors acumulats amb finestres completes a 3, 6 i 12 mesos |
+| EXP-30 | Coordenades de les línies comptades pel bloqueig de gas i estat de cada document seleccionat |
+
+El model recent, l'estacional i l'estacional amb fallback recent reutilitzen el predictor mensual. L'avaluació elèctrica també contrasta el recent amb entrenament restringit a l'últim règim apte identificat a l'origen. Aquesta comparació és observacional i informa la disponibilitat de mostres de cada cohort. El ZIP MAS-09 és opcional i només pot aportar etiquetes de plantilla mitjançant el hash documental. Les factures sense identificació i els mesos amb règim mixt conserven la seva etiqueta. Els imports del registre s'avaluen per servei. Una etiqueta de factura no permet atribuir per si sola un moviment d'un mes a un règim.
+
+El resum de calendari considera els intervals que acaben dins l'horitzó avaluat. A les vores de l'horitzó o del tall poden quedar intervals sense parella. L'estacional pur requereix tres observacions aptes del mateix mes i pot tenir poca cobertura en aquesta finestra de desenvolupament.
+
+### Execució local amb les fonts habituals
+
+Fes servir els exports privats de desenvolupament del diagnòstic de factures i moviments fins al 28/02/2026. Per a gas, el JSON de **Descarregar factures estructurades (JSON)** conserva les lectures niades. El CSV de moviments és l'export local original amb les columnes `Any;Mes;Dia;Tipus;Categoria;Concepte;Import`. Si vols etiquetar els règims, afegeix el ZIP MAS-09 de desenvolupament de T14.8. Ajusta la carpeta i els noms dels tres fitxers abans d'executar la comanda.
+
+```powershell
+Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$privat = 'C:\Privat\finances'
+$parametres = @(
+    'avaluar',
+    '--factures', (Join-Path $privat 'factures_desenvolupament.json'),
+    '--moviments', (Join-Path $privat 'moviments_desenvolupament.csv'),
+    '--mas09', (Join-Path $privat 'mas09_desenvolupament_t148.zip'),
+    '--origen-inici', '2023-07-01',
+    '--origen-fi', '2026-02-01',
+    '--horitzo', '12',
+    '--mode', 'complete',
+    '--checkpoints', (Join-Path $privat 'checkpoints-t16'),
+    '--sortida', (Join-Path $privat 'FIN-B06-T16.zip')
+)
+& $py -B diagnostic_previsio_operativa.py @parametres
+```
+
+Per fer només l'avaluació física, treu `--moviments` i el seu valor. Per fer només l'econòmica, treu `--factures` i `--mas09` amb els seus valors. Per repetir l'abast reduït de T14.8, canvia el rang a `2025-11-01`–`2026-01-01`, `--horitzo 3` i `--mode intermediate`, i afegeix `--segons 300`. Aquest rang dona fins a tres leads econòmics observables. L'avaluació d'H12 necessita orígens anteriors.
+
+El CLI mostra l'identificador i el progrés per escenari i origen. El pressupost es comprova entre orígens. Si s'atura, el ZIP normal inclou `estat: partial` i el procés retorna 2. Repeteix la comanda amb les mateixes fonts, orígens efectius i horitzó, afegint `--repren 'ID_mostrat'`. Pots augmentar el pressupost amb `--segons`. Desa el ZIP i els checkpoints en privat fora del repositori. L'opció `--checkpoints` activa explícitament la persistència. El manifest enumera els CSV i els recomptes, incloses les taules sense files.
+
+### Diagnòstic focal de les línies de gas
+
+Un patró de 14 línies pot correspondre a rètols o cel·les repetits de la plantilla. La regla vigent també compta qualsevol línia no buida i sense assignar dins el detall verificat, encara que no tingui marca monetària. Cal contrastar la hipòtesi amb els cinc PDFs locals. Tria només les cinc factures incidentals, en un ordre que puguis reconèixer després.
+
+```powershell
+$pdfs = @('gas-1.pdf', 'gas-2.pdf', 'gas-3.pdf', 'gas-4.pdf', 'gas-5.pdf')
+$seleccio = foreach ($nom in $pdfs) { '--pdf'; Join-Path $privat $nom }
+& $py -B diagnostic_previsio_operativa.py diagnosticar-gas @seleccio --sortida (Join-Path $privat 'FIN-B06-T16-gas.zip')
+```
+
+Si es va acreditar manualment l'emissió d'algun document, afegeix `--emissions-manuals` amb la ruta d'un JSON privat que mapi el hash SHA-256 al dia ISO `AAAA-MM-DD` emprat a T14.8. Comprova l'estat i el recompte a EXP-30. Compara la posició relativa a l'obertura, la marca de moneda, el patró de càrrec i les línies veïnes assignades. La pàgina i la línia comencen a 1 i corresponen al text extret i netejat. Per revisar localment una coordenada, substitueix el nom, la pàgina i la línia de l'exemple següent amb els valors de la fila corresponent.
+
+```powershell
+& $py -B -c "from pathlib import Path; from sys import argv; from diagnostic_components_batch import _extract_pages; print(dict(_extract_pages(Path(argv[1]).read_bytes())[0])[int(argv[2])].splitlines()[int(argv[3])-1])" (Join-Path $privat 'gas-1.pdf') 2 17
+```
+
+Una posició repetida és un indici. La revisió ha d'acreditar el rol de cada línia i confirmar si forma part d'una fórmula, una cel·la ja conciliada, un rètol o un càrrec independent. El ZIP conserva codis i coordenades. El veto documental continua vigent.
 
 ## FIN-B06-T14.7 — Adaptació documental i experiment ordinari
 

@@ -22,8 +22,12 @@ LLINDARS_MOSTRA_BACKTEST = (
 )
 
 
-def construir_base_prediccio_consum(historic_consum_df, cobertura_minima=COBERTURA_MINIMA_MODEL):
-    """Sèrie mensual. Agbar en m3; Endesa i Naturgy en kWh."""
+def construir_base_prediccio_consum(
+    historic_consum_df, cobertura_minima=COBERTURA_MINIMA_MODEL, *, unitat_gas="kwh",
+):
+    """Sèrie mensual. Agbar en m3, Endesa en kWh i Naturgy en la unitat sol·licitada."""
+    if unitat_gas not in {"kwh", "m3"}:
+        raise ValueError("unitat_gas ha de ser kwh o m3")
     if historic_consum_df is None or historic_consum_df.empty:
         return pd.DataFrame()
     mensual = construir_historic_mensual_df(historic_consum_df)
@@ -34,15 +38,17 @@ def construir_base_prediccio_consum(historic_consum_df, cobertura_minima=COBERTU
         companyia = f["companyia_normalitzada"]
         servei = f["servei"]
         if companyia == "Agbar":
-            unitat, consum, dies, cobertura = "m3", f["consum_m3_historic_mes"], f["dies_coberts_m3"], f["cobertura_m3_pct"] / 100
-            dies_solapats = f["dies_solapats_m3"]
-            dies_descoberts = f["dies_descoberts_m3"]
-        elif companyia in ("Endesa", "Naturgy"):
-            unitat, consum, dies, cobertura = "kwh", f["consum_kwh_historic_mes"], f["dies_coberts_kwh"], f["cobertura_kwh_pct"] / 100
-            dies_solapats = f["dies_solapats_kwh"]
-            dies_descoberts = f["dies_descoberts_kwh"]
+            unitat = "m3"
+        elif companyia == "Endesa":
+            unitat = "kwh"
+        elif companyia == "Naturgy":
+            unitat = unitat_gas
         else:
             continue
+        consum, dies = f[f"consum_{unitat}_historic_mes"], f[f"dies_coberts_{unitat}"]
+        cobertura = f[f"cobertura_{unitat}_pct"] / 100
+        dies_solapats = f[f"dies_solapats_{unitat}"]
+        dies_descoberts = f[f"dies_descoberts_{unitat}"]
         dies_mes = int(f["dies_mes"])
         consum = pd.to_numeric(consum, errors="coerce")
         dies = float(dies)
@@ -85,7 +91,7 @@ def construir_base_prediccio_consum(historic_consum_df, cobertura_minima=COBERTU
         })
     return pd.DataFrame(registres).sort_values(
         ["companyia", "servei", "unitat", "mes"]
-    ).reset_index(drop=True)
+    ).reset_index(drop=True) if registres else pd.DataFrame()
 
 
 def _preveure_des_de_historic(historic, mes_objectiu):

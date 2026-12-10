@@ -110,7 +110,9 @@ def _detail_bounds(by_page, template):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def documentar_evidencia_economica(components, pages, assigned_by_page, reconstruction):
+def documentar_evidencia_economica(
+    components, pages, assigned_by_page, reconstruction, *, auditoria_no_assignades=None,
+):
     """Acota l'absència a un detall ordinari verificat i conserva només codis i coordenades."""
     for column in ("classe_economica", "evidencia_classe_economica"):
         components[column] = None
@@ -157,8 +159,21 @@ def documentar_evidencia_economica(components, pages, assigned_by_page, reconstr
                    for cls, _, pattern in _EVIDENCE_PATTERNS.values()):
                 unresolved_extraordinary = True
                 continue
-            if _AMOUNT_MARKER.search(line) or _UNLABELLED_MONETARY_DETAIL.search(line) or inside:
+            marker = bool(_AMOUNT_MARKER.search(line))
+            unlabeled = bool(_UNLABELLED_MONETARY_DETAIL.search(line))
+            if marker or unlabeled or inside:
                 unassigned += 1
+                if auditoria_no_assignades is not None:
+                    auditoria_no_assignades.append({
+                        "pagina": page, "linia_origen": i + 1,
+                        "dins_detall": bool(inside),
+                        "linia_relativa_a_obertura": i + 1 - bounds[1] if bounds and page == bounds[0] else None,
+                        "marca_moneda": marker, "patro_carrec_sense_etiqueta": unlabeled,
+                        "te_lletres": any(char.isalpha() for char in line),
+                        "te_digits": any(char.isdigit() for char in line),
+                        "linia_anterior_assignada": i - 1 in covered,
+                        "linia_seguent_assignada": i + 1 in covered,
+                    })
 
     reasons = []
     if not bounds:

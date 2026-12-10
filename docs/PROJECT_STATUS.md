@@ -1,5 +1,9 @@
 # Estat del projecte
 
+## FIN-B06-T16 — Via predictiva operativa (2026-12-10)
+
+L'avaluació del bloc 6 prioritza els predictors físics i els baselines econòmics consolidats. Es pot executar localment amb un ZIP conjunt de mètriques i auditories. Els candidats econòmics estricte i ordinari continuen experimentals. T14.8 acredita l'execució reduïda del propietari i disponibilitat física sota el proxy d'emissió. La cobertura econòmica explicativa i l'avaluació real de T16 queden pendents. Vegeu `BLOCK_06_STATUS.md` i DEC-049.
+
 ## FIN-B06-T14.5 — Cost ordinari i evidència documental (2026-12-10)
 
 El bloc 6 disposa d'un candidat ordinari experimental per a PVPC i gas bimestral. Es diferencien els costos estructurals i recurrents, els ajustos extraordinaris i l'import total encara pendent d'un procediment predictiu. Tempo Happy es conserva com a històric i pot aportar consum físic compatible. El baseline de registre econòmic continua operatiu.
@@ -10,7 +14,7 @@ El diagnòstic massiu classifica tot el lot i ofereix un ZIP calculat exclusivam
 
 El treball actiu es divideix en dues línies independents al mateix repositori: **bloc 6**, infraestructura analítica i models explicatius/predictius (`BLOCK_06_STATUS.md`), i **bloc 7**, arquitectura, migració i interfície (`BLOCK_07_STATUS.md`). Abans de reprendre una línia, llegiu el seu document d'estat; després de cada tasca completada, actualitzeu-lo. Les sessions no comparteixen automàticament `session_state` i no han de modificar en paral·lel fitxers compartits. Els documents específics són la guia de continuïtat d'aquests blocs; el registre històric d'aquest fitxer es conserva.
 
-**Bloc 6:** el candidat d'aigua continua experimental i el baseline és operatiu. FIN-B06-T15 ha afegit benchmark sintètic, optimització seqüencial, progressos/checkpoints per origen i represa validada; la suite analítica explícita actual ha passat 330 proves i quatre mòduls focals 50. Un benchmark sintètic R1 ha baixat de 19,86 s a 7,97 s per un origen/horitzó, sense prediccions pures en les fixtures MAS-09. La validació real completa anterior continua interrompuda i encara no s'ha repetit; no s'ha triat cap model. El següent pas és una execució real local controlada pel propietari, primer amb abast limitat i checkpoints. Vegeu `docs/BLOCK_06_STATUS.md` i `docs/HANDOFF.md`.
+**Bloc 6:** el candidat d'aigua continua experimental. T16 reutilitza el progrés, l'exportació parcial i la represa T15. El propietari pot executar l'avaluació local física i dels baselines R0/R1 amb els exports de desenvolupament. La selecció i el calibratge continuen pendents. Els benchmarks i resultats sintètics de T15 es conserven a `WORK_LOG.md`.
 
 **Bloc 7:** la segona iteració de paritat amb `visavis_v8.py` encara no s'ha executat. La valoració favorable de l'estructura, colors i majoria de gràfics conviu amb mancances funcionals, numèriques i visuals documentades a `BLOCK_07_STATUS.md`; la migració definitiva no està aprovada.
 

@@ -1,0 +1,379 @@
+"""Execució local de FIN-B06-T16 sobre fitxers seleccionats explícitament."""
+
+import argparse
+import json
+import os
+import shutil
+import tempfile
+import time
+from collections import defaultdict
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import pandas as pd
+
+from backtesting_execution import (
+    EXECUTION_MODES,
+    MIN_FREE_BYTES_FOR_CHECKPOINT,
+    CheckpointStore,
+    ExecutionControl,
+    build_execution_identity,
+    new_experiment_id,
+    select_mode_origins,
+)
+from backtesting_explicatiu import (
+    _accumulated_rows,
+    _accumulated_summary,
+    _metric_rows,
+    executar_backtesting_rolling_origin_explicatiu,
+    generar_origens_desenvolupament,
+)
+from backtesting_fisic import TALL, construir_avaluador_fisic, resumir_errors_fisics
+from models_components_energia_gas import carregar_components_mas09_zip
+from models_explicatius import (
+    POLITIQUES_DISPONIBILITAT,
+    carregar_factures_csv_estructurat,
+    carregar_factures_json_estructurat,
+    carregar_moviments_csv_estructurat,
+)
+
+
+ROOT = Path(__file__).resolve().parent
+INICI = pd.Timestamp("2023-07-01")
+CODI = (
+    "diagnostic_previsio_operativa.py", "backtesting_fisic.py", "backtesting_execution.py",
+    "backtesting_explicatiu.py", "calendari_explicatiu.py", "normalitzacio.py",
+    "normalitzacio_moviments.py", "models_explicatius.py", "prediccio_consum.py",
+    "prediccio_pagaments.py", "historic_pagaments.py", "conciliacio_economica.py",
+    "models_components_energia_gas.py",
+)
+DETAIL_BASELINE = (
+    "servei", "data_origen", "mes_objectiu", "horitzo_meses", "cas_potencial", "actual_eur",
+    "prediccio_baseline_eur", "model_ocurrencia_baseline", "model_import_baseline",
+    "politica_completesa_moviments",
+)
+
+
+def _baseline_tables(rows, horizon):
+    detail = pd.DataFrame(rows)
+    if detail.empty:
+        return detail, pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+    detail["error_baseline_eur"] = detail["prediccio_baseline_eur"] - detail["actual_eur"]
+    # Els resumidors compartits esperen el camp del candidat, absent en aquesta via.
+    metrics_input = detail.assign(prediccio_candidat_eur=float("nan"))
+    metrics, accum_detail, accum_summary = [], [], []
+    for delay, group in metrics_input.groupby("politica_completesa_moviments"):
+        metric = _metric_rows(group)
+        accumulated = _accumulated_rows(group, development_end=TALL)
+        accumulated = accumulated.loc[accumulated["horitzo_acumulat_meses"].le(horizon)]
+        summary = _accumulated_summary(accumulated)
+        for output, rows_frame in ((metrics, metric), (accum_detail, accumulated), (accum_summary, summary)):
+            baseline = rows_frame.loc[rows_frame["model"].eq("baseline")]
+            relevant = [c for c in baseline if "aparellat" not in c and "candidat" not in c]
+            output.append(baseline[relevant].assign(politica_completesa_moviments=delay))
+    return detail, pd.concat(metrics), pd.concat(accum_detail), pd.concat(accum_summary)
+
+
+def _compare_delays(detail):
+    if detail.empty:
+        return pd.DataFrame()
+    errors = detail.pivot(
+        index=["servei", "horitzo_meses", "data_origen", "mes_objectiu"],
+        columns="politica_completesa_moviments", values="error_baseline_eur",
+    ).reindex(columns=[0, 1]).apply(pd.to_numeric)
+    rows = []
+    for (service, horizon), group in errors.groupby(level=["servei", "horitzo_meses"]):
+        paired = group.dropna()
+        for delay in (0, 1):
+            error = paired[delay]
+            rows.append({
+                "servei": service, "horitzo_meses": horizon, "politica_completesa_moviments": delay,
+                "casos_aparellats_R0_R1": len(paired), "mae_eur": error.abs().mean(),
+                "rmse_eur": (error.pow(2).mean()) ** 0.5, "biaix_eur": error.mean(),
+            })
+    return pd.DataFrame(rows)
+
+
+def _calendar_summary(rows):
+    frame = pd.DataFrame(rows)
+    if frame.empty:
+        return frame
+    result = []
+    for (service, policy), group in frame.groupby(["servei", "politica_disponibilitat"]):
+        state = group["estat_comparacio"]
+        paired = state.eq("aparellat").sum()
+        projected = paired + state.eq("projectat_sense_parella").sum()
+        observed = paired + state.eq("real_sense_parella").sum()
+        result.append({
+            "servei": service, "politica_disponibilitat": policy,
+            "origenes_avaluats": group["data_origen"].nunique(),
+            "intervals_projectats": projected, "intervals_documentats": observed, "intervals_aparellats": paired,
+            "fraccio_projectats_aparellats": paired / projected if projected else None,
+            "fraccio_documentats_aparellats": paired / observed if observed else None,
+            "mae_inici_dies": pd.to_numeric(group.get("error_inici_dies", pd.Series(dtype=float))).abs().mean(),
+            "mae_fi_dies": pd.to_numeric(group.get("error_fi_dies", pd.Series(dtype=float))).abs().mean(),
+        })
+    return pd.DataFrame(result)
+
+
+def executar_avaluacio_operativa(
+    *, factures=None, moviments=None, components=None, origins, horizon=12, mode="complete",
+    budget_seconds=None, checkpoint_root=None, resume_id=None, progress_callback=None,
+):
+    """Calcula només els escenaris demanats i conserva una unitat T15 per origen."""
+    origins = tuple(sorted(pd.Timestamp(value) for value in origins))
+    if (not origins or len(set(origins)) != len(origins)
+            or any(o != o.to_period("M").start_time or not INICI <= o <= TALL for o in origins)):
+        raise ValueError("Calen orígens mensuals únics dins del desenvolupament")
+    if not isinstance(horizon, int) or isinstance(horizon, bool) or not 1 <= horizon <= 12:
+        raise ValueError("Cal un horitzó d'1 a 12 mesos")
+    if resume_id and checkpoint_root is None:
+        raise ValueError("Cal indicar el directori de checkpoints també en reprendre")
+    sources = {
+        key: frame for key, frame in (("factures", factures), ("moviments", moviments), ("mas09", components))
+        if frame is not None
+    }
+    scenarios = [f"fisic_{p}" for p in POLITIQUES_DISPONIBILITAT] if factures is not None else []
+    if moviments is not None:
+        scenarios.extend(("baseline_R0", "baseline_R1"))
+    if not scenarios:
+        raise ValueError("Cal indicar factures, moviments o tots dos")
+    origin_keys = [o.isoformat() for o in origins]
+    experiment_id = resume_id or (new_experiment_id() if checkpoint_root is not None else None)
+    store = None
+    if checkpoint_root is not None:
+        identity = build_execution_identity(
+            sources, parameters={"origenes": origin_keys, "horitzo_meses": horizon, "escenaris": scenarios},
+            code_files={name: ROOT / name for name in CODI},
+        )
+        store = CheckpointStore(checkpoint_root, experiment_id)
+        store.initialize(identity=identity, scenarios=scenarios, origins=origin_keys, resume=bool(resume_id))
+
+    control = ExecutionControl(
+        mode=mode, budget_seconds=budget_seconds, progress_callback=progress_callback,
+        total_units=len(scenarios) * len(origins), prior_durations=store.prior_durations() if store else None,
+    )
+    control.emit({"event": "experiment_started", "experiment_id": experiment_id})
+    saved = {scenario: store.load_scenario(scenario) if store else {} for scenario in scenarios}
+    complete = {scenario: store.completed_origins(scenario) if store else set() for scenario in scenarios}
+    all_rows = defaultdict(list)
+
+    def save_origin(scenario, origin, tables, duration):
+        if store:
+            store.save_origin(scenario, origin, tables, duration_seconds=duration)
+        for name, rows in tables.items():
+            saved[scenario].setdefault(name, []).extend(rows)
+        complete[scenario].add(origin)
+        control.emit({
+            "event": "origin_completed", "scenario": scenario, "origin": origin,
+        }, duration_seconds=duration)
+
+    invoice_rows = []
+    try:
+        if factures is not None and not control.should_stop():
+            evaluate, invoice_rows = construir_avaluador_fisic(factures, components)
+            for policy in POLITIQUES_DISPONIBILITAT:
+                scenario = f"fisic_{policy}"
+                for origin in origins:
+                    if control.should_stop():
+                        break
+                    if origin.isoformat() in complete[scenario]:
+                        continue
+                    start = time.perf_counter()
+                    control.emit({"event": "origin_started", "scenario": scenario, "origin": origin.isoformat()})
+                    tables = evaluate(origin, policy, horizon)
+                    save_origin(scenario, origin.isoformat(), tables, time.perf_counter() - start)
+        for delay in (0, 1):
+            scenario = f"baseline_R{delay}"
+            if scenario not in complete or control.should_stop() or len(complete[scenario]) == len(origins):
+                continue
+
+            def on_progress(event):
+                if event["event"] == "origin_started":
+                    control.emit({**event, "scenario": scenario})
+                    return
+                rows = [
+                    {**{field: row[field] for field in DETAIL_BASELINE}, "politica_disponibilitat": "no_aplica"}
+                    for row in event["tables"]["detall"] if row["mes_objectiu"] <= TALL
+                ]
+                save_origin(scenario, event["origin"], {"baseline": rows}, event["duration_seconds"])
+
+            # Sense factures, provider ni callback de candidats, el motor T15
+            # només calcula les referències de registre consolidades.
+            executar_backtesting_rolling_origin_explicatiu(
+                pd.DataFrame(), moviments, dates_origen=origins, data_avaluacio=TALL + pd.offsets.MonthBegin(2),
+                predictor_candidat=None, retard_mesos_complets=delay, horitzo_maxim=horizon,
+                completed_origin_keys=complete[scenario], progress_callback=on_progress,
+                stop_requested=control.should_stop,
+            )
+    except KeyboardInterrupt:
+        control.cancellation_event.set()
+        control.should_stop()
+        if store:
+            saved = {scenario: store.load_scenario(scenario) for scenario in scenarios}
+            complete = {scenario: store.completed_origins(scenario) for scenario in scenarios}
+
+    for scenario in scenarios:
+        for name, rows in saved[scenario].items():
+            all_rows[name].extend(rows)
+    tables = {}
+    if factures is not None:
+        tables.update({
+            "EXP-24_mensual": pd.DataFrame(all_rows["mensual"]),
+            "EXP-24_metriques": resumir_errors_fisics(all_rows["mensual"]),
+            "EXP-24_estacionalitat": resumir_errors_fisics(all_rows["mensual"], estacionalitat=True),
+            "EXP-24_regims": resumir_errors_fisics(all_rows["mensual"], per_regim=True),
+            "EXP-25_periode_projectat": pd.DataFrame(all_rows["periode"]),
+            "EXP-25_metriques": resumir_errors_fisics(all_rows["periode"]),
+            "EXP-25_regims": resumir_errors_fisics(all_rows["periode"], per_regim=True),
+            "EXP-26_calendari": pd.DataFrame(all_rows["calendari"]),
+            "EXP-26_metriques": _calendar_summary(all_rows["calendari"]),
+            "EXP-27_cobertura_fisica_temporal": pd.DataFrame(all_rows["cobertura"]),
+            "EXP-27_intervals_observats": pd.DataFrame(invoice_rows),
+        })
+    if moviments is not None:
+        detail, metrics, accumulated, summary = _baseline_tables(all_rows["baseline"], horizon)
+        tables.update({
+            "EXP-28_detall_baseline": detail, "EXP-28_metriques": metrics,
+            "EXP-28_aparellades_R0_R1": _compare_delays(detail),
+            "EXP-29_acumulats": accumulated, "EXP-29_resum": summary,
+        })
+    status = "complete" if all(len(keys) == len(origins) for keys in complete.values()) else "partial"
+    if store:
+        store.set_state(status)
+    metadata = {
+        "tasca": "FIN-B06-T16", "estat": status, "motiu_aturada": control.stop_reason,
+        "experiment_id": experiment_id, "tall_desenvolupament": TALL.date().isoformat(),
+        "horitzo_maxim": horizon, "origenes_configurats": origin_keys,
+        "origenes_completats": {scenario: sorted(keys) for scenario, keys in complete.items()},
+        "lead_fisic": "1 = mes de l'origen", "lead_economic": "1 = mes següent a l'origen",
+    }
+    return tables, metadata
+
+
+def _check_destination(destination):
+    destination = destination.resolve()
+    if destination.is_relative_to(ROOT) or destination.suffix.lower() != ".zip":
+        raise ValueError("La sortida ha de ser un ZIP fora del repositori")
+    if shutil.disk_usage(destination.parent).free < MIN_FREE_BYTES_FOR_CHECKPOINT:
+        raise OSError("Espai lliure inferior a 15 GiB")
+    return destination
+
+
+def _write_zip(destination, tables, metadata):
+    destination = _check_destination(destination)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        with ZipFile(temporary, "w", ZIP_DEFLATED) as archive:
+            inventory = {}
+            for name, frame in tables.items():
+                filename = f"{name}.csv" if len(frame.columns) else None
+                inventory[name] = {"files": len(frame), "csv": filename}
+                if filename is not None:
+                    archive.writestr(filename, frame.to_csv(index=False).encode("utf-8-sig"))
+            contents = {**metadata, "taules": inventory}
+            archive.writestr("manifest.json", json.dumps(contents, ensure_ascii=False, indent=2))
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _diagnose_gas(paths, manual_dates):
+    from diagnostic_components_batch import processar_lot_documents
+
+    report = processar_lot_documents(
+        [{"pdf_bytes": path.read_bytes(), "companyia": "Naturgy"} for path in paths],
+        manual_issue_dates=manual_dates, auditar_linies_gas=True,
+    )
+    inventory = report["inventari"][["document_id", "estat_processament", "mostra_temporal"]].copy()
+    inventory.insert(0, "fitxer_seleccionat", range(1, len(inventory) + 1))
+    docs = report["documents"]
+    if not docs.empty:
+        fields = ["document_id", "linies_economiques_no_assignades", "motius_abast_detall_economic"]
+        inventory = inventory.merge(docs[fields], on="document_id", how="left", validate="m:1")
+    return {
+        "EXP-30_linies_gas": report["auditoria_linies_gas"],
+        "EXP-30_estat_seleccio": inventory.drop(columns="document_id"),
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("avaluar")
+    run.add_argument("--factures", type=Path)
+    run.add_argument("--moviments", type=Path)
+    run.add_argument("--mas09", type=Path)
+    run.add_argument("--origen-inici", default="2023-07-01")
+    run.add_argument("--origen-fi", default="2026-02-01")
+    run.add_argument("--horitzo", type=int, default=12)
+    run.add_argument("--mode", choices=EXECUTION_MODES, default="complete")
+    run.add_argument("--max-origens", type=int)
+    run.add_argument("--segons", type=float)
+    run.add_argument("--checkpoints", type=Path)
+    run.add_argument("--repren")
+    run.add_argument("--sortida", required=True, type=Path)
+    gas = commands.add_parser("diagnosticar-gas")
+    gas.add_argument("--pdf", type=Path, action="append", required=True)
+    gas.add_argument("--emissions-manuals", type=Path)
+    gas.add_argument("--sortida", required=True, type=Path)
+    opts = parser.parse_args(argv)
+    destination = _check_destination(opts.sortida)
+    inputs = (
+        [*opts.pdf, opts.emissions_manuals] if opts.command == "diagnosticar-gas"
+        else [opts.factures, opts.moviments, opts.mas09]
+    )
+    if any(source is not None and source.resolve() == destination for source in inputs):
+        parser.error("El ZIP de sortida ha de tenir una ruta diferent de les fonts")
+    if opts.command == "diagnosticar-gas":
+        if len(opts.pdf) > 5:
+            parser.error("Selecciona com a màxim les cinc factures del diagnòstic focal")
+        if any(path.suffix.lower() != ".pdf" for path in opts.pdf):
+            parser.error("El diagnòstic focal necessita fitxers PDF")
+        known = json.loads(opts.emissions_manuals.read_text(encoding="utf-8-sig")) if opts.emissions_manuals else None
+        tables = _diagnose_gas(opts.pdf, known)
+        metadata = {"tasca": "FIN-B06-T16", "diagnostic": "gas", "tall_desenvolupament": TALL.date().isoformat()}
+    else:
+        if opts.mas09 and not opts.factures:
+            parser.error("MAS-09 necessita les factures per enllaçar plantilles")
+        invoices = None
+        if opts.factures:
+            if opts.factures.suffix.lower() not in {".json", ".csv"}:
+                parser.error("Les factures s'han d'indicar com a JSON o CSV estructurat")
+            loader = carregar_factures_json_estructurat if opts.factures.suffix.lower() == ".json" else carregar_factures_csv_estructurat
+            invoices = loader(opts.factures.read_bytes())
+            if not {"servei", "companyia", "data_inici", "data_fi", "data_emissio", "unitat_consum"}.issubset(invoices):
+                parser.error("El fitxer de factures ha de tenir l'esquema estructurat de diagnòstic")
+        if opts.moviments and opts.moviments.suffix.lower() != ".csv":
+            parser.error("Els moviments s'han d'indicar com a CSV")
+        movements = carregar_moviments_csv_estructurat(opts.moviments.read_bytes()) if opts.moviments else None
+        if movements is not None and not {"Any", "Mes", "Dia", "Tipus", "Categoria", "Concepte", "Import"}.issubset(movements):
+            parser.error("El fitxer de moviments ha de tenir l'esquema original del CSV local")
+        if opts.mas09 and opts.mas09.suffix.lower() != ".zip":
+            parser.error("MAS-09 s'ha d'indicar com a ZIP")
+        components = carregar_components_mas09_zip(opts.mas09.read_bytes()) if opts.mas09 else None
+        origins = select_mode_origins(
+            generar_origens_desenvolupament(opts.origen_inici, opts.origen_fi),
+            mode=opts.mode, max_origins=opts.max_origens,
+        )
+
+        def display(event):
+            if event["event"] == "experiment_started":
+                print(f"experiment_id={event['experiment_id'] or 'sense_checkpoint'}", flush=True)
+                return
+            print(f"{event['scenario']} {event['origin'][:10]} {event['event']} "
+                  f"({event['completed_units']}/{event['total_units']})", flush=True)
+
+        tables, metadata = executar_avaluacio_operativa(
+            factures=invoices, moviments=movements, components=components, origins=origins,
+            horizon=opts.horitzo, mode=opts.mode, budget_seconds=opts.segons,
+            checkpoint_root=opts.checkpoints, resume_id=opts.repren, progress_callback=display,
+        )
+    _write_zip(opts.sortida, tables, metadata)
+    print(json.dumps(metadata, ensure_ascii=False), flush=True)
+    return 2 if metadata.get("estat") == "partial" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

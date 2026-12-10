@@ -434,6 +434,7 @@ def processar_lot_documents(
     manual_issue_dates: dict[str, str] | None = None,
     historic_imports: pd.DataFrame | None = None,
     progress_callback=None,
+    auditar_linies_gas: bool = False,
 ) -> dict[str, Any]:
     """Analitza bytes PDF locals; errors documentals s'aïllen per fitxer.
 
@@ -445,6 +446,7 @@ def processar_lot_documents(
     historic_by_hash = _historic_values(historic_imports)
     historic_audit_by_hash = _historic_audit_values(historic_imports)
     inventory, errors, document_rows, component_rows, sign_rows = [], [], [], [], []
+    gas_line_audit = []
     seen: dict[str, dict[str, Any]] = {}
     for index, item in enumerate(documents, start=1):
         if progress_callback is not None:
@@ -531,7 +533,12 @@ def processar_lot_documents(
             phase = "reconstruccio_documental"
             reconstruction = reconstruir_total_des_de_components(components)
             rec = reconstruction.iloc[0].to_dict() if not reconstruction.empty else {}
-            documentary_scope = documentar_evidencia_economica(components, pages, assigned_by_page, rec)
+            line_audit = [] if (
+                auditar_linies_gas and company == "Naturgy" and _temporal_sample(issue) == SAMPLE_DEVELOPMENT
+            ) else None
+            documentary_scope = documentar_evidencia_economica(
+                components, pages, assigned_by_page, rec, auditoria_no_assignades=line_audit,
+            )
             total, total_state = _safe_total(components)
             physical_component_names = {
                 "consum_fisic_kwh", "consum_fisic_m3", "terme_variable_tram", "energia_happy",
@@ -624,6 +631,13 @@ def processar_lot_documents(
             inventory.append({"document_id": document_id, "hash_pdf": fingerprint, "duplicat": False,
                               "estat_processament": "processat", "mostra_temporal": doc["mostra_temporal"],
                               "tipus_error": None, "source_kind": source_kind})
+            if line_audit:
+                gas_line_audit.extend({
+                    **row, "fitxer_seleccionat": index, "plantilla_id": doc["plantilla_id"],
+                    "motius_abast_detall_economic": doc["motius_abast_detall_economic"],
+                    "abast_detall_economic": doc["abast_detall_economic"],
+                    "linies_economiques_no_assignades": doc["linies_economiques_no_assignades"],
+                } for row in line_audit)
         except Exception as exc:
             error_type = type(exc).__name__
             trace_frames = traceback.extract_tb(exc.__traceback__)
@@ -709,6 +723,7 @@ def processar_lot_documents(
         "tables": tables,
         "summary_markdown": summary + "- Abast: lot complet, amb agregats d'inventari per a totes les mostres.\n",
         "tables_desenvolupament": development_tables,
+        **({"auditoria_linies_gas": pd.DataFrame(gas_line_audit)} if auditar_linies_gas else {}),
         "summary_desenvolupament": _summary_markdown(
             development_tables, len(development_inventory), len(development_ids),
             len(development_only(errors_df)),
