@@ -57,7 +57,7 @@ def _estat_moviment(registre, disponible, mes_registre, tall, exclosos, import_s
 
 
 def normalitzar_lloguer(
-    moviments, origen, tall, disponible_snapshot, mesos_exclosos, signe_sortida,
+    moviments, origen, tall, disponible_snapshot, mesos_exclosos, signe_sortida, *, auditar_tardans=False,
 ):
     """Reutilitza el parseig del registre i conserva el valor i signe originals."""
     if type(signe_sortida) is not int or signe_sortida not in {-1, 1}:
@@ -82,7 +82,16 @@ def normalitzar_lloguer(
             disponible = data_iso(fila.disponible_des_de) or date.min
         except ValueError:
             disponible = None
-        if (registre is not None and registre > origen) or (disponible is not None and disponible > origen):
+        if registre is not None and registre > origen:
+            continue
+        if disponible is not None and disponible > origen:
+            # Només per invalidar la completesa del real en l'avaluació. Cap
+            # import, identificador o naturalesa tardans entra a la mostra.
+            if auditar_tardans and registre is not None and pd.Period(registre, freq="M") <= tall:
+                registres.append(Registre(
+                    fila.referencia_fila, "", "", "", text_cella(fila.Concepte), registre,
+                    None, None, None, "", "exclos", "moviment_tarda",
+                ))
             continue
         try:
             # El valor directe conserva la precisió a cèntims i admet decimals amb coma.
@@ -105,6 +114,19 @@ def _empremta_moviment(registre):
     return (
         registre.data_registre, clau_etiqueta(registre.concepte), registre.import_signat_eur,
     )
+
+
+def duplicats_potencials_lloguer(registres):
+    admissibles = [registre for registre in registres if registre.estat == "admissible"]
+    ids = Counter(registre.id_moviment for registre in admissibles if registre.id_moviment)
+    empremtes = Counter(_empremta_moviment(registre) for registre in admissibles)
+    sense_id = {_empremta_moviment(registre) for registre in admissibles if not registre.id_moviment}
+    return {
+        registre.referencia_fila for registre in admissibles
+        if ids[registre.id_moviment] > 1 or (
+            _empremta_moviment(registre) in sense_id and empremtes[_empremta_moviment(registre)] > 1
+        )
+    }
 
 
 def _diagnostic(registre, estat, motiu, *, naturalesa="ambigu", obligacions=(), candidats=(), carrec=None):
@@ -185,10 +207,7 @@ def conciliar_lloguer(registres, calendari, signe_sortida=1):
     per_concepte = defaultdict(list)
     for carrec in calendari:
         per_concepte[clau_etiqueta(carrec.concepte)].append(carrec)
-    admissibles = [registre for registre in registres if registre.estat == "admissible"]
-    ids = Counter(registre.id_moviment for registre in admissibles if registre.id_moviment)
-    empremtes = Counter(_empremta_moviment(registre) for registre in admissibles)
-    sense_id = {_empremta_moviment(registre) for registre in admissibles if not registre.id_moviment}
+    duplicats = duplicats_potencials_lloguer(registres)
     resultats, enllacos = [], defaultdict(list)
     for registre in registres:
         mes = pd.Period(registre.data_registre, freq="M") if registre.data_registre else None
@@ -198,9 +217,7 @@ def conciliar_lloguer(registres, calendari, signe_sortida=1):
         obligacions = {carrec.id_obligacio for carrec in possibles}
         if registre.estat != "admissible":
             resultat = _diagnostic(registre, registre.estat, registre.motiu)
-        elif ids[registre.id_moviment] > 1 or (
-            _empremta_moviment(registre) in sense_id and empremtes[_empremta_moviment(registre)] > 1
-        ):
+        elif registre.referencia_fila in duplicats:
             resultat = _diagnostic(
                 registre, "possible_duplicat", "referencia_o_fila_repetida", obligacions=obligacions,
             )

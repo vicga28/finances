@@ -1,10 +1,18 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T19.2a) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T20) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T20 — Estimacions d'IBI i assegurança
+
+Fase amb suport de cicles consecutius, imports provisionals per fracció o renovació i prioritat dels fets contractuals coneguts. L'històric, el calendari, els candidats i la comparació rolling-origin comparteixen R1 i tracen els motius d'absència. LL-07–16 amplien el ZIP reproduïble. L'últim rebut comparable és la referència provisional. La tria definitiva, la reserva i la incertesa queden pendents de l'evidència real. [Protocol, comandes i taules](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t20--estimacions-dibi-i-assegurança)
+
+**Validació sintètica de Codex amb `ferms`.** 50 proves focals de Lloguer i 21 regressions de Serveis i normalització, amb l'avís conegut d'AnyIO/pytest. L'avaluació i l'exportació reals queden pendents. La suite analítica completa i les suites d'`app_next` i transversal queden fora d'aquesta passada. [Proves i punt de partida](WORK_LOG.md#2026-12-11--fin-b06-t20--estimació-i-avaluació-de-lloguer)
+
+**T19.2b, resum del propietari.** La fulla privada `obligacions` ja és operativa. La revisió externa del ZIP contractual va verificar 60 línies de calendari, 60 previsions per concepte i 215 files de conciliació. De les 60 previsions, 36 eren disponibles i 24 absents, amb 12 subtotals mensuals i 3 acumulats parcials. Es van verificar unicitat i tall R1. [Abast i límits de l'evidència](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t192b--primer-diagnòstic-contractual-amb-fonts-privades)
 
 ## FIN-B06-T19 — Calendari contractual de Lloguer
 

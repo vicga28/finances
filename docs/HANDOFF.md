@@ -2,10 +2,12 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T19.2a, export ZIP reproduïble de Lloguer a partir de `bc2dbe7e9ade54705799f3f3eba198a2f8f66f32`, checkpoint contractual que inclou T18, T18.1, T19 i la documentació de T11.4.
+**Darrer treball del bloc 6** — FIN-B06-T20, a partir de `9b7ce59`, checkpoint de l'export contractual de Lloguer.
 
 ## Current state
 
+- **T20.** Fase i imports provisionals d'IBI i assegurança amb registre original R1, prioritat contractual i absències explícites. El mode estimat exporta LL-01–16. El mode contractual reprodueix LL-01–06. Proves de Codex amb `ferms`, 50 de Lloguer i 21 de Serveis i normalització. Comparació real i selecció pendents. [Contracte, comandes i protocol](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t20--estimacions-dibi-i-assegurança)
+- **T19.2b.** El propietari va crear la fulla privada i va executar el primer diagnòstic contractual. La revisió externa confirma claus úniques, tall R1 i subtotals parcials per imports pendents d'IBI i assegurança. [Resultats agregats i procedència](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t192b--primer-diagnòstic-contractual-amb-fonts-privades)
 - **T19.2a.** `diagnostic_lloguer.py --sortida` desa LL-01–06 i el manifest amb empremtes i àlies. L'exportador atòmic és compartit amb Serveis. 34 proves focals de Lloguer i 16 de normalització i Serveis superades amb dades sintètiques. [Procediment i taules exportades](LLOGUER_DISSENY_PREDICTIU.md#diagnòstic-local)
 - **T19.** Motor de projecció de Lloguer H1–H12 amb configuració versionada, conciliació signada i totals parcials. 30 proves focals sintètiques de Codex superades. DEC-055 estableix l'esquema de la futura fulla `Llibreta_estalvis/obligacions`. El diagnòstic local accepta els CSV injectats i la futura integració amb `app_next` correspon al Bloc 7. [Contracte operatiu de Lloguer](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t19--contracte-operatiu)
 - **T18.** Inici de Lloguer amb auditoria estàtica i disseny. El primer increment proposat és el calendari contractual amb vigència i disponibilitat as-of, abans d'estimar quotes desconegudes. Es mantenen agrupades les confirmacions amb el propietari. [Auditoria i disseny de Lloguer](LLOGUER_DISSENY_PREDICTIU.md)
@@ -30,7 +32,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-A Lloguer, preparar el primer snapshot privat i revisar localment la cobertura i les correspondències quan s'autoritzi l'ús de dades reals. Després, avaluar candidats separats per a import i calendari d'IBI i assegurança. A Serveis, conservar T11.4 per a la puntuació prospectiva quan els reals siguin admissibles. EXP-30 continua disponible per a l'auditoria focal de Gas. [Diagnòstic local de Lloguer](LLOGUER_DISSENY_PREDICTIU.md#diagnòstic-local)
+A Lloguer, executar localment T20 amb les fonts privades existents i revisar LL-07–11 abans de fixar els orígens de desenvolupament i comparar candidats. Conservar les emissions per a la validació prospectiva. A Serveis, conservar T11.4 per a la puntuació prospectiva quan els reals siguin admissibles. EXP-30 continua disponible per a l'auditoria focal de Gas. [Diagnòstic local T20](LLOGUER_DISSENY_PREDICTIU.md#diagnòstic-local-t20)
 
 ## References
 

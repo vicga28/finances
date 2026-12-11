@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, fields, replace
 from datetime import date
 from decimal import Decimal
@@ -13,6 +13,9 @@ from configuracio_obligacions import (
     ConfiguracioObligacions, FilaObligacio, clau_etiqueta, data_iso,
 )
 from conciliacio_lloguer import CAMPS_CONCILIACIO, conciliar_lloguer, normalitzar_lloguer
+from historic_lloguer import (
+    HistoricLloguer, INTERVALS, MODELS, SUPORT_IMPORT, Regim, estimar_import, finestra_cobertura,
+)
 
 
 CONCEPTES_LLOGUER = (
@@ -42,6 +45,8 @@ class Carrec:
     disponible_des_de: date | None = None
     import_programat_eur: Decimal | None = None
     aplicat_registre_eur: Decimal = ZERO
+    origen_calendari: str = "acreditat"
+    model_import: str = ""
 
 
 @dataclass(frozen=True)
@@ -53,6 +58,9 @@ class PrevisioLloguer:
     acumulats: pd.DataFrame
     conciliacio: pd.DataFrame
     configuracio: dict
+    historic: HistoricLloguer | None = None
+    fases: pd.DataFrame | None = None
+    candidats: pd.DataFrame | None = None
 
 
 def _concepte(fila: FilaObligacio) -> str:
@@ -97,6 +105,7 @@ def _quota_mes(versions, mes) -> Carrec:
         motiu, fila.id_fila, estat_venciment=fila.estat_venciment,
         vigent_des_de=fila.vigent_des_de, disponible_des_de=fila.disponible_des_de,
         import_programat_eur=import_quota,
+        origen_calendari="absent" if motiu in {"calendari_desconegut", "sense_versio_vigent"} else "acreditat",
     )
 
 
@@ -119,6 +128,7 @@ def _aplicar_excepcio(quota, fila):
         import_programat_eur=import_final, estat=estat, motiu=motiu,
         origen_import=origen, id_excepcio=fila.id_fila,
         disponible_des_de=max(quota.disponible_des_de, fila.disponible_des_de),
+        origen_calendari="acreditat",
     )
 
 
@@ -139,6 +149,7 @@ def _extra(fila, versions):
         "absent" if motiu else "disponible", "absent" if motiu else "contractual",
         motiu, fila.id_fila, disponible_des_de=fila.disponible_des_de,
         import_programat_eur=fila.import_eur,
+        origen_calendari="absent" if fila.mes_carrec is None else "acreditat",
     )
 
 
@@ -177,6 +188,7 @@ def _construir_calendari(files, mesos):
                 import_programat_eur=ZERO, estat="zero_estructural", origen_import="contractual",
                 motiu="quota_reprogramada", id_excepcio=fila.id_fila,
                 disponible_des_de=modificat.disponible_des_de,
+                origen_calendari="acreditat",
             ))
     for identificador, grup in versions.items():
         calendari.extend(
@@ -184,6 +196,105 @@ def _construir_calendari(files, mesos):
         )
     calendari.extend(_extra(fila, versions.get(fila.id_obligacio)) for fila in extres)
     return calendari, versions
+
+
+CAMPS_FASES = (
+    "concepte", "id_versio", "interval_configurat", "origen_fase", "fase_mes",
+    "periodicitat_observada_recent", "fase_observada_recent", "cicles_comparables", "rebuts_comparables", "motiu",
+)
+CAMPS_CANDIDATS = (
+    "concepte", "id_versio", "id_carrec", "mes_base", "mes_objectiu", "model", "experimental",
+    "import_estimat_eur", "n_mostra", "minim", "aplicable", "motiu",
+)
+
+
+def _estimar_carrecs(projeccio, versions, files, historic, registres, model):
+    quotes = {fila.id_fila: fila for grup in versions.values() for fila in grup}
+    accions = {fila.id_fila: fila.accio for fila in files}
+    mesos_excepcionals = defaultdict(set)
+    for carrec in projeccio:
+        if carrec.id_excepcio:
+            mesos_excepcionals[carrec.id_versio].add(carrec.mes_base)
+    obligacions = Counter(
+        concepte for grup in versions.values() for concepte in {_concepte(fila) for fila in grup}
+    )
+    referencies = {
+        (registre.id_carrec, clau_etiqueta(registre.concepte)) for registre in registres
+        if registre.estat == "admissible" and registre.id_carrec and registre.naturalesa in {"", "ordinari", "parcial"}
+    }
+    regims, fases, candidats, resultat = {}, [], [], []
+    for carrec in projeccio:
+        fila = quotes.get(carrec.id_versio)
+        if carrec.naturalesa != "ordinari" or carrec.concepte not in INTERVALS or fila is None:
+            resultat.append(carrec)
+            continue
+        concepte, interval = carrec.concepte, fila.interval_mesos
+        ancora = fila.mes_ancora or fila.primer_mes
+        fase = (ancora.month - 1) % interval if ancora is not None and interval in INTERVALS[concepte] else None
+        if fila.id_fila not in regims:
+            cicles = historic.cicles[concepte]
+            recent = cicles[-2] if len(cicles) > 1 and cicles[-1].estat == "obert" else cicles[-1] if cicles else None
+            regim = Regim(motiu="atribucio_a_obligacio_ambigua") if obligacions[concepte] > 1 else (
+                historic.regim(concepte, interval, fase)
+            )
+            # Un mes base acreditat pot reflectir un canvi de calendari. Si
+            # contradiu la fase inferida, mantenim únicament els fets acreditats.
+            if ancora is None and regim.fase is not None and any(
+                mes != fila.ultim_mes and (mes.month - 1) % interval != regim.fase
+                for mes in mesos_excepcionals[fila.id_fila]
+            ):
+                regim = Regim(cicles=regim.cicles, motiu="fase_incompatible_amb_excepcio_confirmada")
+            regims[fila.id_fila] = regim
+            fase_visible = fase if fase is not None else regim.fase
+            fases.append({
+                "concepte": concepte, "id_versio": fila.id_fila, "interval_configurat": interval,
+                "origen_fase": "acreditat" if ancora is not None or interval == 1 else
+                "inferit" if fase_visible is not None else "absent",
+                "fase_mes": None if fase_visible is None else fase_visible + 1,
+                "periodicitat_observada_recent": recent.interval if recent else None,
+                "fase_observada_recent": recent.fase + 1 if recent and recent.fase is not None else None,
+                "cicles_comparables": len(regim.cicles), "rebuts_comparables": len(regim.rebuts), "motiu": regim.motiu,
+            })
+        regim = regims[fila.id_fila]
+        if carrec.motiu == "calendari_desconegut":
+            if regim.fase is None:
+                resultat.append(replace(carrec, motiu=regim.motiu) if interval in INTERVALS[concepte] else carrec)
+                continue
+            ancora_inferida = pd.Period(year=carrec.mes_base.year, month=regim.fase + 1, freq="M")
+            quota = _quota_mes((replace(fila, mes_ancora=ancora_inferida),), carrec.mes_base)
+            carrec = replace(quota, origen_calendari="inferit")
+            if carrec.estat == "zero_estructural":
+                carrec = replace(carrec, origen_import="estimat")
+        # Una substitució sense import és un fet confirmat amb import pendent.
+        # Un ajornament sense import sí que conserva la quota ordinària de base.
+        es_ajornament = accions.get(carrec.id_excepcio) == "ajornar"
+        aplicable = (
+            carrec.motiu == "import_desconegut" and (not carrec.id_excepcio or es_ajornament)
+        )
+        if carrec.estat in {"disponible", "absent"} and carrec.origen_calendari != "absent":
+            enllac = (carrec.id_carrec, clau_etiqueta(concepte)) in referencies
+            for candidat in MODELS[concepte]:
+                valor, n, motiu = estimar_import(candidat, regim, carrec.mes_base)
+                candidats.append({
+                    "concepte": concepte, "id_versio": fila.id_fila, "mes_base": carrec.mes_base,
+                    "id_carrec": carrec.id_carrec, "mes_objectiu": carrec.mes_objectiu,
+                    "model": candidat, "experimental": candidat == "tendencia",
+                    "import_estimat_eur": valor, "n_mostra": n, "minim": SUPORT_IMPORT[candidat],
+                    "aplicable": aplicable and not enllac, "motiu": motiu,
+                })
+                if aplicable and candidat == model:
+                    if enllac:
+                        carrec = replace(carrec, motiu="pagament_referenciat_sense_quota_acreditada")
+                    elif valor is None:
+                        carrec = replace(carrec, motiu=motiu)
+                    else:
+                        carrec = replace(
+                            carrec, import_eur=valor, import_programat_eur=valor, estat="disponible",
+                            origen_import="estimat", model_import=candidat,
+                            motiu="ajornar" if es_ajornament else "",
+                        )
+        resultat.append(carrec)
+    return resultat, pd.DataFrame(fases, columns=CAMPS_FASES), pd.DataFrame(candidats, columns=CAMPS_CANDIDATS)
 
 
 def _agregar(imports, estats, origens, motius):
@@ -206,18 +317,22 @@ def _agregar(imports, estats, origens, motius):
 
 
 def _resum_carrec(carrecs):
-    return _agregar(
+    resum = _agregar(
         (carrec.import_eur for carrec in carrecs), (carrec.estat for carrec in carrecs),
         (carrec.origen_import for carrec in carrecs), (carrec.motiu for carrec in carrecs),
     )
+    return {**resum, "origens_calendari": tuple(sorted({carrec.origen_calendari for carrec in carrecs}))}
 
 
 def _resum_agregat(files):
-    return _agregar(
+    resum = _agregar(
         (fila["subtotal_conegut_eur"] for fila in files), (fila["estat"] for fila in files),
         (origen for fila in files for origen in fila["origens_import"]),
         (motiu for fila in files for motiu in fila["motius"]),
     )
+    return {**resum, "origens_calendari": tuple(sorted({
+        origen for fila in files for origen in fila["origens_calendari"]
+    }))}
 
 
 def _resums(horitzons, carrecs, versions):
@@ -260,6 +375,7 @@ def _resums(horitzons, carrecs, versions):
                     import_eur=None, zero_estructural=False,
                     estat="absent" if resum["subtotal_conegut_eur"] is None else "parcial",
                     motius=tuple(sorted(set(resum["motius"]) | {"sense_quota_configurada"})),
+                    origens_calendari=tuple(sorted(set(resum["origens_calendari"]) | {"absent"})),
                 )
             per_concepte.append({**temps, "concepte": concepte, **resum})
         mensual.extend(per_concepte)
@@ -281,7 +397,7 @@ def _resums(horitzons, carrecs, versions):
     return obligacions, mensual, conjunt, acumulats
 
 
-_CAMPS_AGREGAT = tuple(_agregar((), (), (), ()))
+_CAMPS_AGREGAT = (*_agregar((), (), (), ()), "origens_calendari")
 
 
 def _taula(files, camps, metadades):
@@ -298,11 +414,18 @@ def predir_lloguer(
     snapshot_moviments_disponible_des_de=None,
     mesos_moviments_exclosos=(),
     signe_sortida: int = 1,
+    estimar: bool = True,
+    model_import: str = "ultim_rebut",
+    cobertura_des_de=None,
+    cobertura_fins=None,
 ) -> PrevisioLloguer:
     """Projecta H1–H12 en EUR i aplica R1 exclusivament a moviments."""
     data_origen = data_iso(origen)
     if data_origen is None or type(horitzo) is not int or not 1 <= horitzo <= 12:
         raise ValueError("cal un origen vàlid i un horitzó enter entre 1 i 12")
+    if model_import not in SUPORT_IMPORT:
+        raise ValueError("model d'import desconegut")
+    cobertura = finestra_cobertura(cobertura_des_de, cobertura_fins)
     mes_origen = pd.Period(data_origen, freq="M")
     horitzons = [mes_origen + h for h in range(1, horitzo + 1)]
     tall = mes_origen - 2
@@ -334,6 +457,12 @@ def predir_lloguer(
             )
         projeccio.append(carrec)
     projeccio.sort(key=lambda carrec: (carrec.mes_objectiu is None, carrec.mes_objectiu, carrec.id_carrec))
+    historic = fases = candidats = None
+    if estimar:
+        snapshot = data_iso(snapshot_moviments_disponible_des_de)
+        cobertura_visible = (None, None) if snapshot is not None and snapshot > data_origen else cobertura
+        historic = HistoricLloguer(registres, tall, mesos_moviments_exclosos, signe_sortida, cobertura_visible)
+        projeccio, fases, candidats = _estimar_carrecs(projeccio, versions, files, historic, registres, model_import)
     obligacions, mensual, conjunt, acumulats = _resums(horitzons, projeccio, versions)
     metadades = {
         "origen": data_origen, "id_snapshot": configuracio.id_snapshot,
@@ -357,6 +486,7 @@ def predir_lloguer(
                         "extres_pendents", "abast_extraordinaris"), metadades,
         ),
         conciliacio=_taula(diagnostic, CAMPS_CONCILIACIO, metadades),
+        historic=historic, fases=fases, candidats=candidats,
         configuracio={
             **metadades, "data_snapshot": configuracio.data_snapshot,
             "files_visibles": tuple(fila.id_fila for fila in files),
@@ -364,6 +494,8 @@ def predir_lloguer(
             "snapshot_moviments_disponible_des_de": data_iso(snapshot_moviments_disponible_des_de),
             "mesos_moviments_exclosos": tuple(mesos_moviments_exclosos),
             "signe_sortida": signe_sortida, "moneda": "EUR",
-            "objectiu": "mes_previst_carrec_contractual",
+            "objectiu": "mes_previst_sortida_bancaria" if estimar else "mes_previst_carrec_contractual",
+            "estimar": estimar, "model_import": model_import if estimar else None,
+            "cobertura_declarada": cobertura,
         },
     )

@@ -6,7 +6,7 @@ El Bloc 6 global continua obert. La primera versió operativa de Serveis queda t
 
 1. Infraestructura predictiva comuna amb objectius, dates de disponibilitat, backtesting i traçabilitat reutilitzables.
 2. Primera versió operativa de Serveis completada. T11.2 aporta evidència descriptiva de sis mesos i DEC-054 conserva els baselines i la incertesa.
-3. Lloguer amb calendari contractual T19 validat sintèticament. Pendent preparar i validar el snapshot privat original i estudiar l'estimació d'IBI i assegurança.
+3. Lloguer amb primer diagnòstic contractual real T19.2b comunicat pel propietari i candidats d'IBI i assegurança T20 validats sintèticament. Pendent comparar-los amb el registre privat i avaluar emissions prospectives.
 4. Consolidació predictiva de la resta de categories de Fixe.
 5. Caracterització i predicció de totes les categories d'Oci. Estudiar recurrència, freqüència i magnitud, estacionalitat, tendències, canvis estructurals, despesa esporàdica o extraordinària i despesa planificada.
 6. Predicció d'ingressos.
@@ -22,7 +22,11 @@ L'inventari del checkpoint `3ef3a9d` distingeix l'històric operatiu, el prototi
 
 ### FIN-B06-T19 — Primera projecció de Lloguer
 
-Calendari contractual mensual amb versions per vigència i disponibilitat, conciliació signada, totals parcials explícits i acumulats. La futura fulla privada `Llibreta_estalvis/obligacions` complementa DATA al mateix document. El motor és independent de l'accés a les fonts. El Bloc 7 coordinarà la integració posterior; l'estimació d'IBI i assegurança i l'avaluació amb dades reals queden per a fases següents. [Configuració i diagnòstic](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t19--contracte-operatiu)
+Calendari contractual mensual amb versions per vigència i disponibilitat, conciliació signada, totals parcials explícits i acumulats. La fulla privada `Llibreta_estalvis/obligacions` complementa DATA al mateix document. El motor rep les fonts injectades. El Bloc 7 coordinarà la integració posterior. [Configuració i diagnòstic](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t19--contracte-operatiu)
+
+### FIN-B06-T20 — Candidats per a IBI i assegurança
+
+Candidats d'import i d'ocurrència amb suport explícit per règim, projecció contractual prioritària i avaluació sintètica rolling-origin. El diagnòstic local exporta LL-07–16 en mode estimat. Queden pendents les proves reals de desenvolupament, la selecció de model i la validació prospectiva. [Estimacions i protocol](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t20--estimacions-dibi-i-assegurança)
 
 ## FIN-B06-T16 — Via predictiva operativa (2026-12-10)
 

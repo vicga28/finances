@@ -11,8 +11,12 @@ import zlib
 
 import pandas as pd
 
-from configuracio_obligacions import clau_etiqueta, configurar_obligacions, llegir_csv_local, llegir_files_csv
+from avaluacio_lloguer import ESQUEMES_AVALUACIO, ESCENARIS, avaluar_lloguer
+from configuracio_obligacions import (
+    clau_etiqueta, configurar_obligacions, data_iso, llegir_csv_local, llegir_files_csv, mes_iso,
+)
 from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
+from historic_lloguer import INTERVALS, SUPORT_FASE, SUPORT_IMPORT, ZERO
 from previsio_lloguer import CONCEPTES_LLOGUER, predir_lloguer
 
 
@@ -43,7 +47,7 @@ def _alias(mapa, prefix, valor):
     return mapa.setdefault(valor, f"{prefix}-{len(mapa) + 1:04d}") if valor else ""
 
 
-def _projectar_export(resultat):
+def _projectar_export(resultat, avaluacio=None):
     obligacions, carrecs, files, conceptes = {}, {}, {}, {}
 
     def alias_concepte(valor):
@@ -93,21 +97,101 @@ def _projectar_export(resultat):
         conciliacio[["estat", "motiu"]].assign(motiu=lambda taula: taula["motiu"].replace("", "sense_incidencia"))
         .groupby(["estat", "motiu"], sort=True).size().reset_index(name="files")
     )
+    if resultat.historic is not None:
+        calendari = calendari.assign(
+            origen_calendari=resultat.carrecs["origen_calendari"], model_import=resultat.carrecs["model_import"],
+        )
+        for taula, original in ((mensual, resultat.mensual), (conjunt, resultat.conjunt), (acumulats, resultat.acumulats)):
+            taula["origens_calendari"] = original["origens_calendari"]
     for taula in (mensual, conjunt, acumulats, conciliacio):
-        for camp in ("origens_import", "motius", "extres_pendents", "obligacions_candidates", "carrecs_candidats"):
+        for camp in ("origens_import", "origens_calendari", "motius", "extres_pendents",
+                     "obligacions_candidates", "carrecs_candidats"):
             if camp in taula:
                 taula[camp] = taula[camp].map(json.dumps)
-    return dict(zip(
+    taules = dict(zip(
         ("LL-01_calendari_carrecs", "LL-02_previsio_concepte", "LL-03_totals_mensuals",
          "LL-04_acumulats", "LL-05_conciliacio", "LL-06_incidencies_conciliacio"),
         (calendari, mensual, conjunt, acumulats, conciliacio, incidencies),
     ))
+    if resultat.historic is not None:
+        taules.update(_taules_estimacio(resultat, avaluacio, files, carrecs))
+    return taules
 
 
-def _manifest_export(configuracio, empremtes):
+def _taules_estimacio(resultat, avaluacio, versions, carrecs):
+    historic = resultat.historic
+    cohort = {
+        (concepte, mes) for concepte, intervals in INTERVALS.items()
+        for interval in intervals for mes, _ in historic.regim(concepte, interval).rebuts
+    }
+    mensual = pd.DataFrame((
+        {
+            "concepte": concepte, "mes": mes, "files": fila.files, "import_signat_observat_eur": fila.import_signat,
+            "sortida_neta_acreditada_eur": fila.sortida_neta, "cobertura": fila.estat_cobertura,
+            "aptitud": historic.aptitud(concepte, fila), "apte_cohort_detectada": (concepte, mes) in cohort,
+        }
+        for (concepte, mes), fila in historic.mesos.items()
+    ), columns=("concepte", "mes", "files", "import_signat_observat_eur", "sortida_neta_acreditada_eur",
+                "cobertura", "aptitud", "apte_cohort_detectada"))
+    moviments = pd.DataFrame(historic.moviments, columns=(
+        "concepte", "mes_registre", "import_signat_eur", "estat_aptitud", "motiu",
+    ))
+    cicles = pd.DataFrame((
+        {
+            "concepte": concepte, "any": cicle.any, "estat": cicle.estat, "regim_observat": cicle.regim,
+            "interval": cicle.interval, "fase_mes": cicle.fase + 1 if cicle.fase is not None else None,
+            "n_rebuts_candidats": len(cicle.rebuts), "cobertura_acreditada": cicle.cobertura_acreditada,
+            "total_ordinari_eur": sum(cicle.rebuts.values(), ZERO) if cicle.estat == "observat_complet" else None,
+            "fraccions_observades_eur": json.dumps({str(mes): str(valor) for mes, valor in cicle.rebuts.items()}),
+            "motiu": cicle.motiu,
+        }
+        for concepte, grup in historic.cicles.items() for cicle in grup
+    ), columns=("concepte", "any", "estat", "regim_observat", "interval", "fase_mes", "n_rebuts_candidats",
+                "cobertura_acreditada", "total_ordinari_eur", "fraccions_observades_eur", "motiu"))
+    fases = resultat.fases.assign(id_versio=lambda t: t["id_versio"].map(lambda x: _alias(versions, "versio", x)))
+    candidats = resultat.candidats.assign(
+        id_versio=lambda t: t["id_versio"].map(lambda x: _alias(versions, "versio", x)),
+        id_carrec=lambda t: t["id_carrec"].map(lambda x: _alias(carrecs, "carrec", x)),
+    )
+    avaluacio = avaluacio or {nom: pd.DataFrame(columns=camps) for nom, camps in ESQUEMES_AVALUACIO.items()}
+    detall = avaluacio["LL-12_avaluacio_mensual"]
+    cobertura = []
+    for ambit, taula, camp, model in (
+        ("historic", mensual, "cobertura", ""),
+        ("historic_aptitud", moviments, "estat_aptitud", ""),
+        ("fase", fases, "motiu", ""),
+        ("emissio", resultat.mensual.loc[resultat.mensual["concepte"].isin(INTERVALS)].assign(
+            motiu=lambda t: t["motius"].map("|".join)
+        ), "motiu", ""),
+        ("avaluacio_prediccio", detall, "motiu_prediccio", "model"),
+        ("avaluacio_real", detall, "motiu_real", "model"),
+        ("avaluacio_ocurrencia_real", detall, "motiu_ocurrencia_real", "model"),
+    ):
+        claus = ["concepte", *([model] if model else []), camp]
+        for clau, n in taula.groupby(claus, dropna=False, sort=True).size().items():
+            cobertura.append({
+                "ambit": ambit, "concepte": clau[0], "model": clau[1] if model else "",
+                "estat_o_motiu": clau[-1] or "sense_incidencia", "files": n,
+            })
+    return {
+        "LL-07_historic_mensual": mensual,
+        "LL-08_moviments_predictius": moviments,
+        "LL-09_cicles_regims": cicles,
+        "LL-10_periodicitat_fase": fases,
+        "LL-11_candidats_import": candidats,
+        **avaluacio,
+        "LL-16_causes_cobertura": pd.DataFrame(
+            cobertura, columns=("ambit", "concepte", "model", "estat_o_motiu", "files"),
+        ),
+    }
+
+
+def _manifest_export(configuracio, empremtes, parametres_avaluacio):
     captura = configuracio["data_snapshot"].isoformat()
     snapshot = sha256(f"{empremtes['obligacions']}:{captura}".encode("ascii")).hexdigest()
-    return {
+    estimar = configuracio["estimar"]
+    codi = (*_CODI_EXPORT, "historic_lloguer.py", "avaluacio_lloguer.py") if estimar else _CODI_EXPORT
+    manifest = {
         "tasca": "FIN-B06-T19.2a",
         "origen": configuracio["origen"].isoformat(),
         "horitzo": configuracio["horitzo"],
@@ -124,11 +208,33 @@ def _manifest_export(configuracio, empremtes):
         "snapshot_moviments_disponible_des_de": configuracio["snapshot_moviments_disponible_des_de"].isoformat()
         if configuracio["snapshot_moviments_disponible_des_de"] else None,
         "sha256_fonts": empremtes,
-        "sha256_codi": {nom: sha256((ROOT / nom).read_bytes()).hexdigest() for nom in _CODI_EXPORT},
+        "sha256_codi": {nom: sha256((ROOT / nom).read_bytes()).hexdigest() for nom in codi},
         "versions_entorn": {
             "python": platform.python_version(), "pandas": pd.__version__, "numpy": version("numpy"),
             "zlib": zlib.ZLIB_RUNTIME_VERSION, "sistema": platform.system(),
         },
+    }
+    if estimar:
+        manifest.update(
+            tasca="FIN-B06-T20", versio_export=2, mode="estimacions", model_emissio=configuracio["model_import"],
+            cobertura_declarada=[str(mes) if mes is not None else None for mes in configuracio["cobertura_declarada"]],
+            minims_cicles_fase=SUPORT_FASE, minims_mostra_import=SUPORT_IMPORT, avaluacio=parametres_avaluacio,
+        )
+    return manifest
+
+
+def _parametres_avaluacio(args):
+    if not any((args.avaluar_des_de, args.avaluar_fins, args.data_avaluacio, args.avaluacio_retrospectiva)):
+        return None
+    inici, final = mes_iso(args.avaluar_des_de), mes_iso(args.avaluar_fins)
+    data_avaluacio = data_iso(args.data_avaluacio)
+    if args.mode != "estimacions" or inici is None or final is None or inici > final or data_avaluacio is None:
+        raise ValueError("calen mode estimacions, dates d'origen i data d'avaluació")
+    return {
+        "origens": [f"{mes}-01" for mes in pd.period_range(inici, final, freq="M")],
+        "data_avaluacio": data_avaluacio.isoformat(),
+        "escenari": ESCENARIS[int(args.avaluacio_retrospectiva)],
+        "referencia_periodicitat": args.origen if args.avaluacio_retrospectiva else None,
     }
 
 
@@ -144,8 +250,16 @@ def main(argv=None):
     parser.add_argument("--moviments-disponibles-des-de", help="YYYY-MM-DD, si la data es pot acreditar")
     parser.add_argument("--excloure-mes", action="append", default=[], metavar="YYYY-MM")
     parser.add_argument("--sortida", type=Path, help="ZIP amb el detall minimitzat, fora del repositori")
+    parser.add_argument("--mode", choices=("contractual", "estimacions"), default="contractual")
+    parser.add_argument("--cobertura-des-de", help="Primer mes acreditat del registre, YYYY-MM")
+    parser.add_argument("--cobertura-fins", help="Últim mes acreditat del registre, YYYY-MM")
+    parser.add_argument("--avaluar-des-de", help="Primer mes d'origen rolling, YYYY-MM")
+    parser.add_argument("--avaluar-fins", help="Últim mes d'origen rolling, YYYY-MM")
+    parser.add_argument("--data-avaluacio", help="Data de disponibilitat del real per aplicar R1, YYYY-MM-DD")
+    parser.add_argument("--avaluacio-retrospectiva", action="store_true", help="Hipòtesi amb la periodicitat actual")
     args = parser.parse_args(argv)
     try:
+        parametres_avaluacio = _parametres_avaluacio(args)
         destinacio = comprovar_destinacio_zip(args.sortida, ROOT) if args.sortida is not None else None
         if destinacio is not None and destinacio in {Path(args.obligacions).resolve(), Path(args.moviments).resolve()}:
             raise ValueError("La sortida ha de ser diferent de les fonts")
@@ -154,13 +268,21 @@ def main(argv=None):
             _llegir_font(args.obligacions, empremtes, "obligacions"),
             id_snapshot=args.id_snapshot, data_snapshot=args.data_snapshot,
         )
-        resultat = predir_lloguer(
-            _llegir_font(args.moviments, empremtes, "moviments"), configuracio, origen=args.origen, horitzo=args.horitzo,
+        moviments = _llegir_font(args.moviments, empremtes, "moviments")
+        comuns = dict(
+            horitzo=args.horitzo, cobertura_des_de=args.cobertura_des_de, cobertura_fins=args.cobertura_fins,
             snapshot_moviments_disponible_des_de=args.moviments_disponibles_des_de,
             mesos_moviments_exclosos=args.excloure_mes, signe_sortida=args.signe_sortida,
         )
+        resultat = predir_lloguer(
+            moviments, configuracio, origen=args.origen, estimar=args.mode == "estimacions", **comuns,
+        )
+        avaluacio = avaluar_lloguer(
+            moviments, configuracio, **parametres_avaluacio, **comuns,
+        ) if parametres_avaluacio is not None else None
+        export = _projectar_export(resultat, avaluacio) if destinacio is not None or resultat.historic is not None else {}
         if destinacio is not None:
-            escriure_zip(destinacio, _projectar_export(resultat), _manifest_export(resultat.configuracio, empremtes),
+            escriure_zip(destinacio, export, _manifest_export(resultat.configuracio, empremtes, parametres_avaluacio),
                          reproduible=True)
     except (ValueError, OSError) as error:
         # Els errors de calendari poden incloure identificadors privats.
@@ -181,6 +303,9 @@ def main(argv=None):
             print("Cap fila")
         else:
             print(recompte.to_string())
+    if args.mode == "estimacions":
+        for nom, taula in list(export.items())[6:]:
+            print(f"{nom}: {len(taula)} files")
 
 
 if __name__ == "__main__":

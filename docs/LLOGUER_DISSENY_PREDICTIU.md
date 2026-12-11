@@ -149,7 +149,7 @@ Cada exemple és una fila de quota amb `accio` buit i els camps omesos buits. Pe
 2. **Comunitat.** Per a `Comunitat veïns`, indiqueu quota i periodicitat vigents, i `indefinit` si escau. Consigneu revisions aprovades amb vigència explícita i derrames aprovades com a `extra`. La quota recurrent de Comunitat porta l'origen `quota_vigent_projectada`.
 3. **IBI i assegurança.** Creeu les quotes per a `Ajuntament de Barcelona` i `Seguro hogar`. Incloeu cadència i fase quan estiguin acreditades. Deixeu buit l'import recurrent quan encara no es coneix. Afegiu el rebut confirmat amb `substituir`, identificant el seu mes base; també serveix quan la resta de la cadència encara és desconeguda. Cada fracció coneguda és un càrrec propi. Per a un càrrec additiu acreditat que no substitueix cap quota, feu servir `extra`.
 
-Podeu partir de les condicions actuals i deixar buits els camps històrics desconeguts. La font contractual conserva els termes futurs que DATA no aporta. Els moviments originals queden a DATA. En aquesta primera versió, fase i import ordinaris surten de la configuració explícita; les coincidències de DATA donen pistes de conciliació per revisar la configuració, sense completar-la automàticament.
+Podeu partir de les condicions actuals i deixar buits els camps històrics desconeguts. La font contractual conserva els termes futurs que DATA no aporta. Els moviments originals queden a DATA. En mode contractual de T19, fase i import ordinaris surten de la configuració explícita. Les coincidències de DATA aporten indicis de conciliació per revisar la configuració.
 
 ### API per al Bloc 7
 
@@ -158,7 +158,7 @@ El motor rep un DataFrame de moviments i un `ConfiguracioObligacions` creat amb 
 | Sortida de `PrevisioLloguer` | Gra i contracte |
 |---|---|
 | `carrecs` | Línies per obligació i `id_carrec`. Inclou `mes_objectiu`, `mes_base`, naturalesa, import programat, pagaments acreditats aplicats, import pendent, estat, motiu, origen de l'import, vigència, disponibilitat, versió i excepció. Un càrrec fora del seu mes deixa la traça de retirada al mes base. Els extres sense mes mantenen una línia amb mes nul. |
-| `obligacions`, `mensual` | Per obligació/concepte i mes, i per concepte i mes. Import complet, subtotal conegut, estat `disponible`, `zero_estructural`, `absent` o `parcial`, causes i procedència. Els orígens són `contractual`, `quota_vigent_projectada`, `absent` o `mixt` en agregacions. Es reserva `estimat` per a una fase posterior. |
+| `obligacions`, `mensual` | Per obligació/concepte i mes, i per concepte i mes. Import complet, subtotal conegut, estat `disponible`, `zero_estructural`, `absent` o `parcial`, causes i procedència. Els orígens contractuals són `contractual`, `quota_vigent_projectada`, `absent` o `mixt` en agregacions. T20 afegeix `estimat`. |
 | `conjunt`, `acumulats` | Total de Lloguer per mes i acumulat des d'H1 fins a H3, H6 o H12 quan l'horitzó emès cobreix la finestra. El total complet exigeix els cinc conceptes ordinaris i tots els compromisos puntuals identificats. El subtotal suma només imports assignables coneguts. `extres_pendents` identifica els compromisos incomplets i `abast_extraordinaris` declara que l'abast es limita als coneguts. |
 | `conciliacio`, `configuracio` | Una fila diagnòstica per moviment revisable, amb referència de lectura, signe original, data registrada, candidatures i motius. Les metadades inclouen esquema, snapshot, versions visibles, objectiu, moneda, horitzó i tall de moviments. |
 
@@ -192,6 +192,78 @@ Assigneu les rutes dels dos CSV i un identificador intern a `$idSnapshot`. `$dat
 
 El ZIP és reproduïble byte a byte amb les mateixes dades, paràmetres, codi i versions de l'entorn. Els CSV són UTF-8 amb BOM, imports decimals en EUR i arrays JSON per a llistes de causes o candidatures. Una cel·la d'import buida és absència; un zero conserva el seu valor i l'estat que indica si és estructural. Els àlies d'obligació, càrrec, versió, moviment i conceptes no canònics tenen abast dins del ZIP. Es conserven les cinc etiquetes canòniques de Lloguer. El detall original de conciliació, inclosos el dia de registre i la referència a la fila font, és a `resultat.conciliacio` de l'API local. Manteniu els CSV d'entrada i el ZIP fora del repositori, ja que els imports exportats també són informació privada.
 
-### Fase següent per a IBI i assegurança
+## FIN-B06-T19.2b — Primer diagnòstic contractual amb fonts privades
 
-Separar l'ocurrència del càrrec i l'import. Per a l'IBI, identificar fraccions i cicles comparables amb el diagnòstic signat. Contrastar l'últim cicle ordinari i la mediana de cicles comparables si hi ha suport, amb l'import de cada fracció independent del calendari. Per a assegurança, comparar l'última prima ordinària comparable amb una mediana quan hi hagi prou renovacions, i donar prioritat a la prima anunciada disponible a l'origen. Si la fase és desconeguda, avaluar-ne la inferència com a candidat separat. Fixar suport mínim i règims abans de l'avaluació i comparar amb els mateixos orígens, talls R1 i objectius. Si manca història contractual acreditada, conservar emissions prospectives per puntuar l'error d'import i el desplaçament de mes. Els intervals requeriran evidència pròpia de Lloguer.
+El propietari va crear la fulla privada `Llibreta_estalvis/obligacions` i va executar el diagnòstic local. Segons la revisió externa del ZIP comunicada pel propietari, les 60 línies de calendari i les 60 previsions per concepte tenen claus úniques. Hi ha 36 prediccions disponibles i 24 absents, totes d'IBI o assegurança. Es van verificar 12 subtotals mensuals, 3 acumulats parcials i el tall R1. Els totals incomplets es van identificar com a parcials.
+
+La revisió va comptar 215 moviments de conciliació. La manca de coincidència té valor diagnòstic limitat amb un calendari emès per a objectius futurs i sense evidència històrica de disponibilitat contractual. Es van detectar possibles duplicats històrics pendents de revisar i evidència de canvis de règim i càrrecs temporals addicionals de Comunitat. S'aplica la quota actual confirmada a la configuració. Aquests resultats provenen del resum extern aportat pel propietari.
+
+## FIN-B06-T20 — Estimacions d'IBI i assegurança
+
+### Registre i inferència
+
+- La mostra es forma amb DATA original injectat, categoria Fixe/Lloguer, signe configurat, tall R1 al mes de l'origen menys dos, exclusions i disponibilitat del snapshot o de la fila quan consti. En una lectura sense dates de disponibilitat individuals, R1 aproxima la visibilitat del registre. La fase es decideix independentment de la conciliació contractual.
+- S'avaluen IBI trimestral i anual, i assegurança anual. Només s'emet una fase inferida si l'interval configurat i disponible a l'origen coincideix amb l'evidència. `mes_ancora` i `primer_mes` acreditats prevalen. `LL-10` informa la periodicitat i la fase observades encara que la configurada sigui desconeguda o incompatible. El codi deriva els mesos del registre.
+- La unitat de cicle és l'any natural. Per observar-lo complet cal que gener–desembre quedin dins els límits observables al tall R1, sense mesos exclosos ni incidències que impedeixin identificar els rebuts ordinaris. El patró trimestral exigeix quatre rebuts unívocs en una mateixa fase. L'anual exigeix un rebut unívoc en un sol mes. Per inferir una fase calen un cicle trimestral complet o dos cicles anuals consecutius amb el mateix mes. Amb fase acreditada s'admet un cicle complet compatible com a suport d'import. La columna `cobertura_acreditada` diferencia el patró de cicle observat de la declaració de completesa del registre.
+- La cohort d'import s'atura al primer canvi de periodicitat, fase o cicle anual tancat fragmentari o ambigu. Un any obert coherent pot aportar una fracció a l'últim rebut, a la mediana o a la tendència. Per a l'últim cicle s'exigeixen totes les fraccions. Una observació recent fora de fase o una fracció esperada sense evidència en un mes exclòs o acreditat deixa la inferència absent. Un canvi o un desplaçament sense evidència suficient pot deixar la fase pendent fins a observar el règim següent.
+- Un dèbit positiu sense naturalesa declarada és elegible si encaixa en la cohort recurrent. El registre conserva duplicats potencials, abonaments, moviments parcials i extraordinaris. Els duplicats i els diversos candidats ordinaris del mateix mes generen ambigüitat. Els extraordinaris explícits es poden separar del rebut ordinari. Els ajustos o devolucions que coincideixen amb un candidat ordinari deixen pendent l'atribució. El saldo mensual signat i l'aptitud d'import ordinari tenen camps propis. Si hi ha diverses obligacions visibles per concepte, l'atribució automàtica queda pendent.
+
+### Candidats i integració
+
+| Model | Aplicació i suport mínim |
+|---|---|
+| `ultim_rebut` | IBI i assegurança. Últim rebut ordinari de la mateixa fracció o renovació del règim admès. Mínim un rebut dins la cohort. És la referència provisional d'emissió. |
+| `ultim_cicle` | IBI. Import de la mateixa fracció de l'últim cicle ordinari observat complet. Mínim un cicle del règim admès. |
+| `mediana` | IBI i assegurança. Tres darrers rebuts de la mateixa fracció o renovació del règim admès. |
+| `tendencia` | Experimental. Quatre rebuts de la mateixa fracció o renovació en anys consecutius. Aplica la variació anual mitjana entre els extrems al darrer rebut, fins a dos anys endavant. Els imports projectats no positius queden absents. |
+
+`predir_lloguer(..., estimar=True)` activa la via estimada per defecte a l'API. `estimar=False` reprodueix la via de T19.2b. La fase inferida pot situar una quota coneguda o deixar l'import pendent fins que hi hagi suport. L'origen del calendari per càrrec és `acreditat`, `inferit` o `absent`. Els resums conserven `origens_calendari`. `origen_import` distingeix `contractual`, `quota_vigent_projectada`, `estimat`, `absent` i `mixt`. Un zero fora de fase inferida és estructural i conserva la procedència inferida. Un rebut futur confirmat que ocupa el lloc d'una quota s'introdueix amb `substituir`, amb la seva vigència i disponibilitat. `extra` representa un compromís additiu. Les substitucions, revisions, anul·lacions, venciments i ajornaments acreditats prevalen. Un ajornament sense import conserva la quota del mes base, que pot ser estimada quan hi ha suport. Si consta un pagament referenciat però l'import programat segueix pendent d'acreditar, el saldo queda absent.
+
+Un mes base acreditat que contradiu la fase inferida deixa la fase i les quotes ordinàries afectades pendents, amb traça dels càrrecs confirmats. Els totals i acumulats 3/6/12 complets exigeixen tots els imports del seu abast. Si en falta algun, el subtotal suma els imports assignables. L'abast dels extraordinaris continua limitat als compromisos coneguts. La selecció definitiva i la incertesa pròpia de Lloguer queden pendents.
+
+### Diagnòstic local T20
+
+Amb les variables privades del diagnòstic anterior, seleccioneu el mode explícit d'estimacions. El mode contractual és el valor per defecte del CLI i permet reproduir LL-01–06 amb `--mode contractual`.
+
+```powershell
+Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+$python = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+& $python -B .\diagnostic_lloguer.py --obligacions $csvObligacions --moviments $csvMoviments `
+    --id-snapshot $idSnapshot --data-snapshot $dataCaptura --origen $dataEmissio `
+    --horitzo 12 --mode estimacions --sortida $zipLloguer
+```
+
+La comparació dels candidats es pot executar amb els mateixos dos CSV. `$primerOrigen` i `$ultimOrigen` delimiten els mesos d'emissió de desenvolupament en format `YYYY-MM`. `$dataAvaluacio` és el dia de consulta dels reals en format `YYYY-MM-DD`. `$primerMesCobert` i `$ultimMesCobert` delimiten la finestra de mesos del registre amb completesa acreditada. Deixeu les dues opcions de cobertura fora si aquesta evidència manca. En aquest cas s'obtenen denominadors de predicció i absències de reals.
+
+```powershell
+& $python -B .\diagnostic_lloguer.py --obligacions $csvObligacions --moviments $csvMoviments `
+    --id-snapshot $idSnapshot --data-snapshot $dataCaptura --origen $dataEmissio `
+    --horitzo 12 --mode estimacions --avaluar-des-de $primerOrigen --avaluar-fins $ultimOrigen `
+    --data-avaluacio $dataAvaluacio --cobertura-des-de $primerMesCobert --cobertura-fins $ultimMesCobert `
+    --sortida $zipComparacio
+```
+
+Amb `--avaluacio-retrospectiva`, l'exercici `periodicitat_actual_retrospectiva` pren només l'interval de les obligacions visibles i vigents a `--origen`. La fase i els imports es reconstrueixen a cada origen històric des del registre admès. Les dates, imports, fases i excepcions contractuals de la fotografia actual queden fora de l'exercici. Deseu aquesta variant en un ZIP propi. `configuracio_asof` aplica només fets amb disponibilitat acreditada a cada origen i és l'escenari per defecte. `--moviments-disponibles-des-de`, `--excloure-mes` i `--signe-sortida` mantenen el mateix contracte.
+
+| Fitxer addicional | Gra i contingut |
+|---|---|
+| `LL-07_historic_mensual.csv` | Concepte i mes. Saldo signat observat, net amb cobertura acreditada i aptitud per a la cohort detectada. |
+| `LL-08_moviments_predictius.csv` | Moviment reduït a concepte, mes, signe i estat d'aptitud. Inclou duplicats i exclusions. |
+| `LL-09_cicles_regims.csv` | Concepte i any natural. Estat del cicle, fraccions observades i cobertura. El total ordinari s'emet per cicles observats complets. La clau de règim combina interval i primer mes de fase. |
+| `LL-10_periodicitat_fase.csv` | Versió de quota amb àlies. Interval configurat, patró recent, procedència, suport i motiu. |
+| `LL-11_candidats_import.csv` | Càrrec i candidat. Mes de base i de cobrament, import candidat, suport, mínim i aptitud d'aplicació. |
+| `LL-12_avaluacio_mensual.csv` | Escenari, origen, concepte, model, H i mes objectiu. Tall R1 d'entrenament i del real, errors, residual, ocurrència i desplaçament. |
+| `LL-13_metriques_models.csv` | Mètriques individuals mensuals i acumulades per concepte, H i règim observat. Inclou el grup `tots`. |
+| `LL-14_comparacions_aparellades.csv` | Comparacions a les mateixes claus i sobre el suport compartit de cada parell i mesura. |
+| `LL-15_acumulats_avaluacio.csv` | Per emissió, concepte, model i finestra 3, 6 o 12. Imports complets, error, residual i mesos disponibles en predicció i real. |
+| `LL-16_causes_cobertura.csv` | Recompte d'estats i causes d'absència en històric, fase, emissió i avaluació. |
+
+El ZIP d'estimacions manté LL-01–06 i afegeix procedència de calendari a LL-01–04. El manifest registra els paràmetres efectius, els mínims i les empremtes de fonts i codi. S'exporten mesos i àlies a les noves taules, sense dies ni identificadors originals del registre, textos lliures o rutes. Els imports diagnòstics continuen sent privats. Deseu els CSV i ZIPs fora del repositori.
+
+### Protocol real de comparació abans de seleccionar model
+
+1. Comenceu amb el diagnòstic d'emissió i reviseu LL-07–11. Identifiqueu el nombre de cicles complets per règim, les fraccions amb cobertura, els canvis aparentment anuals o fraccionats i els casos que requereixen confirmar la naturalesa o la completesa. Mantingueu els casos ambigus visibles.
+2. Trieu els orígens de desenvolupament després d'inventariar la cobertura. Cada origen és el dia 1, reutilitza R1 i emet H1–H12. La data d'avaluació fixa un tall R1 independent per als reals. La completesa declarada s'aplica al real, i la mostra d'entrenament es reconstrueix únicament amb el registre admès a cada origen. En l'escenari as-of escàs, l'exercici retrospectiu informa sobre l'aptitud del patró sota la periodicitat actual. Les emissions conservades prospectivament aportaran evidència contractual i de registre al seu origen.
+3. Separeu l'ocurrència del flux bancari i de l'import ordinari. LL-12 conserva el flux net total disponible i l'import ordinari quan l'atribució és unívoca. L'ocurrència compara la presència de càrrec ordinari mensual. El desplaçament és mes real menys mes previst, amb coincidències exactes i parells unívocs de fals positiu i fals negatiu a un mes dins la mateixa emissió. L'import condicional requereix càrrec a tots dos costats. El residual és real menys predicció. El biaix és predicció menys real.
+4. Compareu MAE, RMSE i biaix sobre les mateixes claus, amb recompte potencial, previst, real i aparellat. LL-14 torna a calcular les mètriques dins de la intersecció de cada parell. Els acumulats exigeixen tots els mesos per costat. Reviseu el denominador per règim i nombre de cicles diferents. Els orígens solapats poden compartir rebuts i reals.
+5. Si el suport és escàs, mantingueu l'últim rebut com a referència provisional i preserveu emissions prospectives fins a disposar de més cicles. Compareu la mediana i l'últim cicle quan hi hagi suport en més d'un cicle objectiu. Considereu la tendència només com a experiment i demaneu evidència repetida fora de l'entrenament abans de seleccionar-la. Fixeu una reserva prospectiva en una actuació posterior, després d'inventariar el suport i congelar els candidats i criteris.
