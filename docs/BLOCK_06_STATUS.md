@@ -1,10 +1,16 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T22.1) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T22.1 i T23) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T23 — Diagnòstic de la resta de Fixe
+
+Implementat el diagnòstic independent sobre CSV original de DATA, amb categories i conceptes dinàmics, història i R1, refinaments en 12/24/36 mesos, cobertura i totals signats, incidències i possibles canvis de règim. FX-09 exposa els motius i l'evidència disponibles per a la classificació preliminar. L'exportació reproduïble inclou FX-01–10 i el manifest. DEC-059 fixa la semàntica i el següent pas. [Inventari, gra de taules i execució local](FIXE_DIAGNOSTIC.md)
+
+**Evidència.** Validació sintètica amb `ferms`, 17 proves focals i 409 de la suite analítica del Bloc 6. L'aplicació sobre l'arxiu privat i la selecció temporal posterior dels candidats queden obertes. [Tandes de proves](WORK_LOG.md#2026-12-11--fin-b06-t23--diagnòstic-de-la-resta-de-fixe)
 
 ## FIN-B06-T22.1 — Robustesa temporal del registre
 

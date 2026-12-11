@@ -670,3 +670,10 @@ $base = Join-Path ([System.IO.Path]::GetTempPath()) ('fin-b06-t145-analitica-' +
 
 - Partida `01a882ca032ae9d66aafb56fbf037d4d03054b66` a `feature/forecasting`, amb deu canvis previs del Bloc 7 i 41,30 GiB lliures a C:. DEC-058 documenta el defecte de Lloguer, el tractament de Serveis i l'impacte condicional en el contracte d'entrada i les puntuacions. Els experiments reals continuen arxivats amb la seva procedència.
 - **Proves amb `ferms`.** `test_previsio_lloguer.py`, `test_estimacions_lloguer.py`, `test_previsio_serveis.py`, `test_avaluacio_reserva_serveis.py` i `test_normalitzacio_moviments.py`, 78 superades en 43,49 s, amb l'avís d'AnyIO/pytest. L'intent restringit va topar amb permisos del temporal de pytest. La repetició es va executar amb permisos normals de Windows i un temporal exclusiu.
+
+## 2026-12-11 — FIN-B06-T23 — Diagnòstic de la resta de Fixe
+
+- T23 incorpora l'inventari dinàmic, els perfils descriptius reutilitzables, la cobertura per mes i el ZIP reproduïble FX-01–10. Estalvi conserva el seu recompte propi. La font contractual és opcional i la correspondència dels àlies es resol localment. [Inventari, comanda i criteris](FIXE_DIAGNOSTIC.md)
+- **Focals T23.** `test_diagnostic_fixe.py`, 17 superades amb `ferms` en 1,96 s, codi 0 i l'avís d'AnyIO/pytest. Inclouen el ZIP reproduïble, àlies i resolució privada, quotes, estacionalitat, canvis de fase i cobertura parcial. L'AST dels tres fitxers Python i la sintaxi dels tres blocs PowerShell de la guia també s'han verificat.
+- **Suite analítica.** 409 proves superades en 474,85 s amb `ferms`, codi 0 i els avisos coneguts d'AnyIO/pytest i PyMuPDF. S'ha usat la llista de 25 mòduls de T22 amb les regressions noves de Serveis de T22.1. Els focals de Lloguer i T23 s'han executat en tandes separades. Les suites d'`app_next` i transversal queden fora d'aquesta passada. El disc C: tenia 41,29 GiB abans i 41,26 GiB després de la suite.
+- No s'ha accedit a fonts privades ni repetit experiments reals. El pas següent és obtenir el diagnòstic privat i fixar suport, talls i referències per comparar candidats per categoria. [Pas següent](FIXE_DIAGNOSTIC.md#pas-següent)

@@ -7,7 +7,7 @@ El Bloc 6 global continua obert. La primera versió operativa de Serveis queda t
 1. Infraestructura predictiva comuna amb objectius, dates de disponibilitat, backtesting i traçabilitat reutilitzables.
 2. Primera versió operativa de Serveis completada. T11.2 aporta evidència descriptiva de sis mesos i DEC-054 conserva els baselines i la incertesa.
 3. Primera versió operativa de Lloguer tancada segons DEC-057, amb l'emissió T20.1 per a 2027 i la comparació retrospectiva T21.1 comunicades pel propietari i revisades externament. Pendent puntuar emissions prospectives i coordinar la integració amb el Bloc 7.
-4. Consolidació predictiva de la resta de categories de Fixe.
+4. Diagnòstic local T23 implementat. Diagnòstic privat i consolidació predictiva de la resta de categories de Fixe pendents.
 5. Caracterització i predicció de totes les categories d'Oci. Estudiar recurrència, freqüència i magnitud, estacionalitat, tendències, canvis estructurals, despesa esporàdica o extraordinària i despesa planificada.
 6. Predicció d'ingressos.
 7. Predicció financera conjunta del balanç, benefici acumulat i capacitat d'estalvi.
@@ -43,9 +43,7 @@ L'inventari estàtic confirma dues categories amb motor propi, `Lloguer` (hipote
 | `previsio_serveis.py` i `avaluacio_lloguer.py` | Claus per origen i mes, inventari de suport, mètriques d'ocurrència i d'import i comparació aparellada sobre objectius i finestres complets. |
 | `exportacio_diagnostics.py` i `diagnostic_lloguer.py` | Exportació ZIP local, empremtes, inventari de taules i reducció de camps d'identificació. |
 
-El següent lliurable proposat és un diagnòstic agregat a partir d'un CSV local explícitament autoritzat. Filtreu `Tipus=Fixe` i aparteu les sèries cobertes pels motors de Lloguer i Serveis. Inventarieu per categoria i concepte, amb àlies quan calgui, i conserveu una fila de casos sense etiqueta o amb classificació ambigua. Registreu la cobertura observable i els mesos exclosos, incidències de signe, possibles duplicats i classificacions dubtoses. Deduïu zeros només de mesos complets. Per sèrie, calculeu recomptes de moviments i mesos coberts i actius, distribució agregada dels imports i separacions entre càrrecs. Senyaleu cadències repetides, canvis persistents de fase, freqüència o nivell, i càrrecs irregulars i extraordinaris candidats, amb els mesos i cicles diferents que donen suport a cada senyal. Les marques són indicis per confirmar amb el propietari abans de triar què es pot calendaritzar, estimar o tractar com a escenari.
-
-El resultat es pot conservar com a ZIP privat amb taules agregades d'inventari, cobertura, recurrències i incidències, més manifest d'origen, tall, paràmetres i empremtes. Ometeu dies de cobrament, moviments individuals, textos lliures i referències de comptes. Reviseu l'assignació de cada sèrie abans d'estendre l'abast de Fixe al compositor. Aquesta fase defineix l'inventari descriptiu previ als predictors i conserva l'ordre del full de ruta fins a pressupostos i escenaris.
+T23 implementa el diagnòstic agregat amb CSV original local, dues vistes, història recent, recurrències, incidències i classificació amb evidència. Reutilitza l'exportació atòmica i emet el ZIP privat FX-01–10 amb manifest. El pas següent és obtenir l'inventari privat, revisar l'assignació i l'aptitud de les sèries i preparar una comparació de candidats per categoria amb orígens mòbils abans d'estendre el compositor. [Diagnòstic i execució de T23](FIXE_DIAGNOSTIC.md)
 
 ## FIN-B06-T16 — Via predictiva operativa (2026-12-10)
 

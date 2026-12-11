@@ -2,10 +2,11 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T22.1, a partir de `01a882c`.
+**Darrer treball del bloc 6** — FIN-B06-T23 i FIN-B06-T22.1. Checkpoint temporal `55d4aaa`, a partir de `01a882c`.
 
 ## Current state
 
+- **T23.** Diagnòstic local de la resta de Fixe amb vistes història i R1, finestres 12/24/36 m, cobertura explícita, classificació amb evidència i ZIP FX-01–10. Codex ha superat 17 proves focals i 409 proves de la suite analítica amb `ferms`. L'inventari amb DATA privat i la tria de candidats queden pendents. [Ordre PowerShell, taules i límits](FIXE_DIAGNOSTIC.md)
 - **T22.1.** Captura, disponibilitat i cobertura del registre es validen per separat. Els resultats previs es conserven com a emissions arxivades i la suficiència de les seves metadades continua sense verificació. 78 proves focals i de compatibilitat de Codex amb `ferms`. [DEC-058](TECHNICAL_DECISIONS.md#dec-058--coherència-temporal-del-registre-fin-b06-t221)
 - **T21.2 i T22.** Primera versió operativa de Lloguer tancada sota DEC-057. Hipoteca i reformes per calendari contractual, Comunitat per quota vigent, IBI i assegurança amb `ultim_rebut` comparable. T20.1 per a 2027 i T21.1 retrospectiva són execucions privades comunicades pel propietari i revisades externament. La puntuació prospectiva i l'evidència per a intervals nominals queden obertes. [Models, protocol i contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t212-i-t22--selecció-i-tancament-operatiu)
 - **Proves T22 de Codex amb `ferms`.** 50 focals de Lloguer i 407 de la suite analítica del Bloc 6 amb regressions de Serveis, totes amb codi 0. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t212-i-t22--tancament-operatiu-de-lloguer)
@@ -35,7 +36,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-Començar la resta de Fixe amb un diagnòstic local agregat de categories, recurrències, canvis de règim i irregulars. Conservar els ZIPs originals de T20.1 i T11.4 per puntuar-los quan els reals siguin admissibles. La integració visual i l'accés directe a fonts requereixen coordinació amb el Bloc 7. EXP-30 continua disponible per a l'auditoria focal de Gas. [Inventari i diagnòstic proposat](PROJECT_STATUS.md#fase-següent--inventari-de-la-resta-de-fixe)
+Executar T23 localment sobre el CSV privat per obtenir l'inventari de categories, l'aptitud i el pes. A partir del diagnòstic, preparar la comparació temporal de candidats per a la resta de Fixe. Conservar els ZIPs originals de T20.1 i T11.4 per puntuar-los quan els reals siguin admissibles. La integració visual i l'accés directe a fonts requereixen coordinació amb el Bloc 7. EXP-30 continua disponible per a l'auditoria focal de Gas. [Diagnòstic i selecció següent](FIXE_DIAGNOSTIC.md)
 
 ## References
 
