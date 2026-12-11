@@ -8,6 +8,7 @@ from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
+import re
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZipFile
 
@@ -18,7 +19,6 @@ from diagnostic_lloguer import _manifest_export, _projectar_export
 from diagnostic_previsio_operativa import _read_invoices, _read_t09
 from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
 from historic_lloguer import finestra_cobertura
-from models_explicatius import carregar_moviments_csv_estructurat
 from normalitzacio_moviments import preparar_moviments_economics
 from previsio_fixe import CATEGORIES, _import, compondre_fixe
 from previsio_lloguer import predir_lloguer
@@ -27,6 +27,7 @@ from temporalitat_registre import ContradiccioTemporal, limit_captura, validar_c
 
 
 ROOT = Path(__file__).resolve().parent
+IMPORT_REGISTRE = re.compile(r"[+-]?[0-9]+(?:[.,][0-9]{1,2})?")
 TAULES_CONTRAST = {
     "lloguer": {
         "LL-02_previsio_concepte": "concepte",
@@ -41,13 +42,31 @@ TAULES_CONTRAST = {
 
 def _llegir_moviments(contingut):
     with StringIO(contingut.decode("utf-8-sig"), newline="") as flux:
-        capcalera = next(csv.reader(flux, delimiter=";"), [])
-        flux.seek(0)
-        if CAMPS_MOVIMENTS <= set(capcalera):
-            if len(capcalera) != len(set(capcalera)):
-                raise ValueError("Cal una capçalera sense duplicitats")
-            return carregar_moviments_csv_estructurat(contingut)
-        return llegir_files_csv(flux)
+        for separador in (",", ";"):
+            flux.seek(0)
+            lector = csv.reader(flux, delimiter=separador, strict=True)
+            try:
+                capcalera = next(lector, [])
+            except csv.Error:
+                continue
+            if CAMPS_MOVIMENTS <= set(capcalera):
+                break
+        else:
+            raise ValueError("Cal la capçalera del registre original de DATA")
+        if len(capcalera) != len(set(capcalera)):
+            raise ValueError("Cal una capçalera sense duplicitats")
+        files = [fila for fila in lector if fila]
+        if any(len(fila) != len(capcalera) for fila in files):
+            raise ValueError("Longitud incorrecta en una fila del registre")
+        return pd.DataFrame(files, columns=capcalera)
+
+
+def _moviments_serveis(registre):
+    imports = registre["Import"].str.strip()
+    admissibles = imports.str.fullmatch(IMPORT_REGISTRE) | imports.eq("")
+    # El normalitzador de Serveis distingeix text invàlid de cel·la buida.
+    imports = imports.where(admissibles, "import_invalid").str.replace(",", ".", regex=False)
+    return registre.rename(columns={"disponible_des_de": "data_disponibilitat"}).assign(Import=imports)
 
 
 def _inventari(moviments, configuracio, origen, captura, disponible):
@@ -189,7 +208,7 @@ def _emetre(args, destinacio):
         cobertura_fins=args.cobertura_fins, signe_sortida=args.signe_registre_lloguer,
     )
     serveis = predir_serveis(
-        registre.rename(columns={"disponible_des_de": "data_disponibilitat"}), **comuns,
+        _moviments_serveis(registre), **comuns,
         snapshot_data_captura=captura, snapshot_disponible_des_de=disponible, completesa=complet,
         correccions=tuple(EvidenciaCorreccio(**fila) for fila in dades.get("correccions", [])),
         font_moviments="moviments_csv", mostra_t09=mostra, factures=factures,
@@ -271,7 +290,7 @@ def main(argv=None):
         parser.exit(2, f"Diagnòstic aturat. Contradicció temporal: {error}.\n")
     except FileExistsError:
         parser.exit(2, "Diagnòstic aturat. Trieu un ZIP de sortida nou.\n")
-    except (ValueError, KeyError, TypeError, ArithmeticError, OSError, BadZipFile) as error:
+    except (ValueError, KeyError, TypeError, ArithmeticError, OSError, BadZipFile, csv.Error) as error:
         parser.exit(2, f"Diagnòstic aturat. Reviseu fitxers i paràmetres ({type(error).__name__}).\n")
     print(f"Fixe R1. Mesos complets: {fixe.mensual['estat'].eq('complet').sum()}/{len(fixe.mensual)}.")
     print(f"Categories sense motor: {len(fixe.categories_no_cobertes)}.")

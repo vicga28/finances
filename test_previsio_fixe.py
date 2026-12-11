@@ -12,8 +12,9 @@ import pytest
 
 from configuracio_obligacions import configurar_obligacions
 from diagnostic_lloguer import main as emitir_lloguer
-from diagnostic_previsio_fixe import _contrastar, _inventari, main
+from diagnostic_previsio_fixe import _contrastar, _inventari, _llegir_moviments, _moviments_serveis, main
 from diagnostic_previsio_operativa import main as emitir_serveis
+from normalitzacio_moviments import preparar_moviments_economics
 from previsio_fixe import compondre_fixe
 from previsio_lloguer import predir_lloguer
 from previsio_serveis import predir_serveis
@@ -140,6 +141,72 @@ def test_horitzo_curt_conserva_subtotals_de_finestres(fonts):
     assert fixe.acumulats.estat.tolist() == ["complet", "parcial", "parcial"]
     assert fixe.acumulats.mesos_projectats.tolist() == [3, 3, 3]
     assert fixe.acumulats.subtotal_conegut_eur.nunique() == 1
+
+
+def test_cli_equivalencia_dialects_i_imports_positius(tmp_path, fonts):
+    registre, quotes = fonts
+    registre = pd.concat([registre, pd.DataFrame([
+        {**_movement("2024-12", "EVO Banc", -42), "Categoria": "Lloguer"},
+    ])], ignore_index=True)
+    registre["Import"] = registre["Import"].where(registre["Import"].lt(0), registre["Import"] + 0.25)
+    registre["data_disponibilitat"] = pd.to_datetime(registre[["Any", "Mes", "Dia"]].set_axis(
+        ["year", "month", "day"], axis=1,
+    )).dt.strftime("%Y-%m-%d")
+    obligacions = tmp_path / "obligacions.csv"
+    quotes.to_csv(obligacions, index=False)
+    comuns = ["--origen", ORIGEN, "--horitzo", "12", "--obligacions", str(obligacions), "--data-snapshot", ORIGEN]
+    original = tmp_path / "lloguer.csv"
+    registre.rename(columns={"data_disponibilitat": "disponible_des_de"}).to_csv(
+        original, index=False, sep=",", decimal=",",
+    )
+    lloguer_solitari = tmp_path / "lloguer.zip"
+    emitir_lloguer(["--moviments", str(original), "--id-snapshot", "sintetic", "--mode", "estimacions",
+                    "--sortida", str(lloguer_solitari), "--signe-sortida", "-1", *comuns])
+    with ZipFile(lloguer_solitari) as arxiu:
+        taules_lloguer = {nom: arxiu.read(nom) for nom in arxiu.namelist() if nom.startswith("LL-")}
+    assert len(taules_lloguer) == 16
+
+    referencia = None
+    for index, (separador, decimal) in enumerate([(",", ","), (";", ","), (",", "."), (";", ".")]):
+        font, sortida = tmp_path / f"data-{index}.csv", tmp_path / f"fixe-{index}.zip"
+        registre.to_csv(font, index=False, sep=separador, decimal=decimal)
+        main(["--moviments", str(font), "--sortida", str(sortida), "--signe-registre-lloguer", "-1", *comuns])
+        with ZipFile(sortida) as arxiu:
+            mensual = pd.read_csv(arxiu.open("OP-01_prediccions_servei.csv"))
+            entrenament = mensual.groupby("servei")["n_observacions_entrenament_import"].max()
+            assert len(entrenament) == 4 and entrenament.gt(0).all(), entrenament.to_dict()
+            assert mensual.prediccio_eur.gt(0).sum() == 36
+            assert mensual.tipus_prediccio.eq("zero_estructural").sum() == 12
+            assert pd.read_csv(arxiu.open("FXP-01_mensual.csv")).estat.eq("complet").all()
+            assert {nom: arxiu.read(nom) for nom in taules_lloguer} == taules_lloguer
+            taules = {nom: arxiu.read(nom) for nom in arxiu.namelist() if nom.startswith(("OP-", "FXP-"))}
+            if referencia is None:
+                referencia = taules
+            else:
+                assert taules == referencia
+
+
+@pytest.mark.parametrize("separador", [",", ";"])
+def test_imports_conserven_original_signe_i_distingeixen_absents_d_invalids(separador):
+    valids = ["-21,05", "+18.99", "0,00", "1000", " -10 "]
+    absents = ["", "  "]
+    invalids = ["1,234", "1.234", "1.234,56", "1,234.56", "1 234,56", "4e2", "NaN", "inf", "error"]
+    originals = [*valids, *absents, *invalids]
+    data = pd.DataFrame([_movement("2024-12", "Aigua", import_) for import_ in originals]).assign(
+        disponible_des_de="2024-12-07",
+    )
+    registre = _llegir_moviments(data.to_csv(index=False, sep=separador).encode("utf-8-sig"))
+    serveis = _moviments_serveis(registre)
+    preparats = preparar_moviments_economics(serveis)
+    camps = preparats.attrs["columnes_diagnostiques"]
+    assert registre["Import"].tolist() == originals
+    assert serveis["data_disponibilitat"].equals(registre["disponible_des_de"])
+    assert serveis["Dia"].equals(registre["Dia"])
+    assert preparats[camps["import"]].iloc[:len(valids)].tolist() == [-21.05, 18.99, 0, 1000, -10]
+    assert preparats[camps["estat_import"]].tolist() == [
+        *["valid"] * len(valids), *["absent"] * len(absents), *["invalid"] * len(invalids),
+    ]
+    assert preparats[camps["import"]].iloc[len(valids):].isna().all()
 
 
 def test_cli_reprodueix_i_preserva_les_emissions_arxivades(tmp_path, fonts):

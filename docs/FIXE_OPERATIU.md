@@ -12,6 +12,8 @@ El total exigeix import disponible de les dues categories i abast verificat. Un 
 
 Des de PowerShell, feu servir el CSV original de DATA en el format dels diagnòstics existents (UTF-8 separat per comes o per punt i coma) i el CSV privat d'obligacions separat per comes. Les rutes són locals. El directori privat de sortida ha d'existir, estar fora del repositori i admetre enllaços durs (per exemple, NTFS). Trieu un nom lliure. Es pot executar l'ordre amb el JSON habitual de Serveis i el ZIP complet T09.1 per reproduir la traça i els intervals individuals quan hi ha suport compatible.
 
+Des de T24.2, els dos separadors de CSV conserven les cel·les originals per a Lloguer. L'adaptador de Serveis admet imports signats en euros amb coma o punt i un màxim de dos decimals, sense separadors de milers. En un CSV separat per comes, un import amb coma decimal ha d'anar entre cometes. Una cel·la buida segueix absent i un format ambigu es marca com a invàlid.
+
 ```powershell
 Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
 $py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'

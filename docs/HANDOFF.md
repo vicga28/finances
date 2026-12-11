@@ -2,11 +2,12 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T24, a partir de `b898f1c`.
+**Darrer treball del bloc 6** — FIN-B06-T24.2, a partir de `320cbde`.
 
 ## Current state
 
-- **T24.** Compositor R1 de Lloguer i Serveis amb total o subtotal mensual, acumulats H3/H6/H12, alerta de categories sense motor, traça independent i contrast amb els ZIPs originals. Validat sintèticament amb `ferms`. El tancament operatiu queda condicionat a l'emissió conjunta privada i al contrast dels punts. [Ordre PowerShell i criteris](FIXE_OPERATIU.md)
+- **T24.2.** T24.1 va reproduir les 16 taules de Lloguer byte a byte amb T20.1. Segons el propietari, a Serveis faltaven els 36 punts positius. La causa s'ha reproduït i corregit sintèticament a l'adaptador CSV de Fixe. Pendent repetir la validació conjunta privada. [Incidència i proves](BLOCK_06_STATUS.md#fin-b06-t242--adaptació-dels-imports-del-csv)
+- **T24.** Compositor R1 de Lloguer i Serveis amb total o subtotal mensual, acumulats H3/H6/H12, alerta de categories sense motor, traça independent i contrast amb els ZIPs originals. [Ordre PowerShell i criteris](FIXE_OPERATIU.md)
 - **T23.1.** El propietari confirma que Lloguer i Serveis cobreixen el 100% de Fixe a l'històric fins a octubre de 2026 i als darrers 12 mesos admissibles. T23 queda com a infraestructura descriptiva reutilitzable i es tanca l'ampliació de FX-01–10 per a Fixe. [Diagnòstic descriptiu](FIXE_DIAGNOSTIC.md)
 - **T22.1.** Captura, disponibilitat i cobertura del registre es validen per separat. Els resultats previs es conserven com a emissions arxivades i la suficiència de les seves metadades continua sense verificació. 78 proves focals i de compatibilitat de Codex amb `ferms`. [DEC-058](TECHNICAL_DECISIONS.md#dec-058--coherència-temporal-del-registre-fin-b06-t221)
 - **T21.2 i T22.** Primera versió operativa de Lloguer tancada sota DEC-057. Hipoteca i reformes per calendari contractual, Comunitat per quota vigent, IBI i assegurança amb `ultim_rebut` comparable. T20.1 per a 2027 i T21.1 retrospectiva són execucions privades comunicades pel propietari i revisades externament. La puntuació prospectiva i l'evidència per a intervals nominals queden obertes. [Models, protocol i contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t212-i-t22--selecció-i-tancament-operatiu)
@@ -37,7 +38,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-Validar T24 localment amb les fonts privades i els ZIPs originals de T20.1 i T11.4. Conservar aquestes emissions per puntuar-les quan els reals siguin admissibles. El següent desenvolupament és l'inventari d'Oci per categories, conceptes, imports i pes econòmic. La caracterització i la selecció de models dependran del resultat de l'inventari. La integració visual i l'accés directe a fonts requereixen coordinació amb el Bloc 7. [Previsió conjunta de Fixe](FIXE_OPERATIU.md)
+Repetir l'emissió conjunta privada amb T24.2 en un ZIP nou i contrastar els punts amb T20.1 i T11.4. Conservar aquestes emissions per puntuar-les quan els reals siguin admissibles. El següent desenvolupament és l'inventari d'Oci per categories, conceptes, imports i pes econòmic. La caracterització i la selecció de models dependran del resultat de l'inventari. La integració visual i l'accés directe a fonts requereixen coordinació amb el Bloc 7. [Previsió conjunta de Fixe](FIXE_OPERATIU.md)
 
 ## References
 
