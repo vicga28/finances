@@ -1,4 +1,69 @@
-# Avaluació predictiva d'Oci — FIN-B06-T26 i T26.2
+# Avaluació i primera previsió operativa d'Oci
+
+## FIN-B06-T27 — Selecció operativa provisional
+
+La revisió externa comunicada pel propietari confirma que T26.3 conserva les fonts i els paràmetres de T26.1, amb claus úniques i cap registre d'Oci sense mes. La correcció recupera els 32 mesos de desenvolupament amb real conjunt complet i les 30, 27 i 21 finestres de 3, 6 i 12 mesos. La validació de maig–octubre de 2026 disposa de sis reals mensuals complets. Els moviments originals vàlids es conserven, llevat de duplicats acreditats.
+
+| Categoria | Predictor | Alternativa |
+|---|---|---|
+| Altres | `mitjana_12` | |
+| Beguda | `mediana_12` | |
+| Compres | `mediana_12` | |
+| Entrades | `mitjana_12` | |
+| Restaurant | `mediana_12` | |
+| Subscripcions | `mateix_mes_any_anterior` | `mitjana_12` si falta el punt estacional |
+| Supermercat | `mitjana_3` | |
+| Tabac | `mitjana_12` | |
+| Transferencies | `zero_inactiu` | `mediana_12` si manca inactivitat acreditada |
+| Transport | `mediana_12` | |
+| Viatges | `mitjana_12` | |
+
+La reconstrucció externa de la tria amb OCI-P04 compara els mateixos casos amb la `mitjana_12` conjunta. En desenvolupament, el MAE baixa un 17,4% a H1 (18 casos), un 33,2% a H3 (16), un 40,6% a H6 (13) i un 45,0% a H12 (7). Persisteix el biaix positiu del conjunt. Les finestres acumulades d'orígens consecutius comparteixen mesos i els casos aparellats de l'horitzó anual són escassos. La validació inspeccionada mostra una millora mensual marginal (6 casos), un lleu empitjorament trimestral (4) i una millora semestral (1). La tria queda fixada provisionalment sense reajustar-la amb aquesta validació.
+
+Per a Viatges es prefereix la finestra recent de 12 mesos naturals amb un valor admissible a cada mes segons OCI-P04. La mitjana històrica obté bons errors acumulats amb suport variable i barreja observacions amb mesos complets. Si la finestra recent inclou subtotals observats amb completesa desconeguda, l'emissió n'indica el nombre de mesos. Un buit sense cobertura segueix bloquejant el predictor.
+
+### Emissió i contrast en un ZIP privat
+
+`previsio_oci.predir_oci()` rep una font preparada amb `preparar_font_oci()` i una data d'origen explícita. R1 fixa el tall nominal dos mesos abans del mes d'origen, i H1 és el mes següent a l'origen. Els punts són en EUR amb sortides positives netes. L'export amb `diagnostic_oci.py --origen-operatiu` usa el mateix CSV i la mateixa evidència per a la previsió i el contrast. El contrast reconstrueix els predictors per categoria a cada origen, conserva les cohorts i l'abast comparable d'OCI-P04, i calcula errors aparellats amb la referència `mitjana_12`.
+
+| Fitxer | Contingut |
+|---|---|
+| OCI-OP01 | Punts H1–H12 per categoria i conjunt. Mostra el model assignat, l'efectiu, l'alternativa provada i aplicada, l'estat i el suport mensual. |
+| OCI-OP02 | Acumulats des d'H1 a H3, H6 i H12, amb punts esperats i disponibles. |
+| OCI-OP03 | Cobertura històrica, aptitud i incidències a l'origen. Per a Transferencies inclou la separació acreditada dels imports observats admissibles dels darrers 12 mesos. |
+| OCI-P03 | Contrast conjunt compacte de `composicio_operativa` i `mitjana_12` a H1 i als acumulats H3, H6 i H12, per cohort. Inclou denominadors, biaix i errors aparellats. |
+| `manifest.json` | Paràmetres, cobertura, tall, font i codi amb SHA-256, procedència i inventari de les taules. |
+
+El total mensual exigeix un predictor amb valor per a cada categoria visible sota R1. Una categoria sense assignació queda identificada i el total és absent, amb subtotal dels punts disponibles. Els acumulats segueixen la mateixa regla per a tots els punts de la finestra. El total complet de la projecció es refereix a l'abast visible a l'origen. La cobertura del suport es mostra independentment. A Transferencies, dotze mesos consecutius coberts i sense moviments, amb història anterior, permeten el zero per inactivitat. Un moviment al tram recent després d'un silenci acreditat pot assenyalar una reactivació. La mediana pot donar un zero estimat i el flux continua dins de DATA. A Altres, una finalització acreditada permet mostrar el candidat ajustat en una columna separada. Els objectius i les possibles reaparicions només són senyals datats i la tria operativa continua fixa. No cal una fulla nova.
+
+### Ordre PowerShell per a T27
+
+Reutilitzeu les dades i els paràmetres de T26.3 per reproduir el contrast. L'origen de l'emissió futura és independent de la referència de puntuació. Feu servir un directori privat existent fora del repositori que admeti enllaços durs. Els arguments opcionals d'exclusió, rang d'orígens, disponibilitat de còpia i anonimització de T26 continuen disponibles.
+
+```powershell
+Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$csv = Read-Host 'Ruta del CSV original de DATA'
+$privat = Read-Host 'Directori privat existent fora del repositori'
+$captura = Read-Host 'Data de captura del CSV (AAAA-MM-DD)'
+$referencia = Read-Host 'Data de puntuació usada a T26.3 (AAAA-MM-DD)'
+$origen = Read-Host 'Origen de la previsió (AAAA-MM-DD)'
+$signe = Read-Host 'Signe de les sortides al CSV (1 o -1)'
+$realInici = Read-Host 'Primer mes complet per puntuar (AAAA-MM, o Retorn)'
+$realFi = Read-Host 'Darrer mes complet per puntuar (AAAA-MM, o Retorn)'
+$r1Inici = Read-Host 'Primer mes complet reconstruïble amb R1 (AAAA-MM, o Retorn)'
+$r1Fi = Read-Host 'Darrer mes complet reconstruïble amb R1 (AAAA-MM, o Retorn)'
+$evidencia = Read-Host 'Ruta del JSON privat opcional (o Retorn)'
+if (($realInici -xor $realFi) -or ($r1Inici -xor $r1Fi)) { throw 'Calen els dos extrems de cada rang de cobertura.' }
+$opcions = @()
+if ($realInici) { $opcions += @('--cobertura-des-de', $realInici, '--cobertura-fins', $realFi) }
+if ($r1Inici) { $opcions += @('--cobertura-r1-des-de', $r1Inici, '--cobertura-r1-fins', $r1Fi) }
+if ($evidencia) { $opcions += @('--evidencia', $evidencia) }
+& $py -B .\diagnostic_oci.py --moviments $csv --data-captura $captura --referencia $referencia `
+  --origen-operatiu $origen --signe-sortida $signe --sortida (Join-Path $privat 'T27-oci.zip') @opcions
+```
+
+### Avaluació de candidats T26–T26.3
 
 ## Abast i contracte
 
@@ -71,7 +136,7 @@ if ($r1Inici -or $r1Fi) { $opcionsOci += @('--cobertura-r1-des-de', $r1Inici, '-
 & $py -B .\diagnostic_oci.py --moviments $csvOci --data-captura $captura --referencia $referencia --signe-sortida $signe --sortida (Join-Path $privat 'T26.2-oci.zip') @opcionsOci
 ```
 
-`--excloure-mes AAAA-MM` retira un real i `--excloure-mes-r1 AAAA-MM` retira un mes de l'entrenament reconstruït. Es poden repetir. `--origen-des-de` i `--origen-fins` permeten acotar els orígens. Si hi ha un ZIP amb el mateix nom, trieu un nom lliure. La selecció definitiva de candidats es farà després de revisar l'execució real.
+`--excloure-mes AAAA-MM` retira un real i `--excloure-mes-r1 AAAA-MM` retira un mes de l'entrenament reconstruït. Es poden repetir. `--origen-des-de` i `--origen-fins` permeten acotar els orígens. Si hi ha un ZIP amb el mateix nom, trieu un nom lliure.
 
 ### Evidència privada opcional
 

@@ -1,10 +1,16 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T26.2) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T27) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T26.3 i T27 — Primera versió operativa d'Oci
+
+La revisió externa comunicada pel propietari confirma la recuperació dels 32 mesos de desenvolupament amb real conjunt complet, de les 30, 27 i 21 finestres acumulades i dels sis reals mensuals complets de la validació. Va reconstruir la tria amb OCI-P04 i va observar una reducció del MAE aparellat en desenvolupament del 17,4% a H1 i del 33,2%, 40,6% i 45,0% als acumulats, amb 18, 16, 13 i 7 casos. Persisteix el biaix positiu del conjunt. La finestra inspeccionada ofereix resultats mixtos i s'ha mantingut al marge de l'ajust de la selecció.
+
+T27 emet punts R1 per a dotze mesos amb els predictors i les dues alternatives explícites, i exposa aptitud, procedència, zeros estimats i inactivitat. Una categoria sense predictor deixa el conjunt parcial o absent segons els punts disponibles. El ZIP local combina OCI-OP01–03 amb un subconjunt d'OCI-P03 i el manifest. La implementació es valida amb fonts sintètiques. L'emissió futura i la repetició del contrast amb fonts privades queden pendents del propietari. [Selecció provisional i procediment](OCI_PREDICTIU.md#fin-b06-t27--selecció-operativa-provisional)
 
 ## FIN-B06-T26.2 — Coincidències, Subscripcions i composició d'Oci
 

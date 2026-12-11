@@ -1,4 +1,4 @@
-"""Avaluació local dels candidats d'Oci amb un CSV original de DATA."""
+"""Avaluació i emissió local d'Oci amb un CSV original de DATA."""
 
 import argparse
 from collections import defaultdict
@@ -17,29 +17,31 @@ import pandas as pd
 
 from configuracio_obligacions import clau_etiqueta, data_iso, mes_iso
 from diagnostic_descriptiu import PARAMETRES, proporcio
-from diagnostic_fixe import _alias, _categoria
 from diagnostic_previsio_fixe import _llegir_moviments
 from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
 from historic_lloguer import finestra_cobertura
 from previsio_oci import (
-    BASE, CADENCIES, CALENDARI, ESPECIFICS, FINESTRES, MODELS, SILENCI, ZERO,
-    acreditar_duplicats, agrupar, candidats, classificar_transferencies, coincidencies,
-    llegir_evidencia, preparar, resum_mes,
+    ALTERNATIVES_OPERATIVES, BASE, CADENCIES, CALENDARI, COMPLET, CONJUNT, ESPECIFICS, FINESTRES, HORITZO,
+    MODELS, SELECCIO_OPERATIVA, SILENCI, ZERO, agrupar, candidats, classificar_transferencies,
+    coincidencies, configurar_cobertura_r1, context_origen, identificar_categories, precisio_oci,
+    predir_oci, preparar_font_oci, resum_mes, seleccionar_punt_operatiu,
 )
-from temporalitat_registre import ContradiccioTemporal, limit_captura, validar_cobertura
+from temporalitat_registre import ContradiccioTemporal, validar_cobertura
 
 
 ROOT = Path(__file__).resolve().parent
 FI_DESENVOLUPAMENT = pd.Period("2026-02", freq="M")
 INICI_VALIDACIO = pd.Period("2026-05", freq="M")
 FI_VALIDACIO = pd.Period("2026-10", freq="M")
-CONJUNT = "conjunt_oci"
 COMPOSICIO = "composicio_categories"
-COMPLET = {"complet_observat", "zero_acreditat"}
+COMPOSICIO_OPERATIVA = "composicio_operativa"
 TAULA_P01 = "OCI-P01_cobertura_aptitud"
 TAULA_P02 = "OCI-P02_metriques_mensuals"
 TAULA_P03 = "OCI-P03_acumulats_i_conjunt"
 TAULA_P04 = "OCI-P04_prediccions_i_reals"
+TAULA_OP01 = "OCI-OP01_prediccions_mensuals"
+TAULA_OP02 = "OCI-OP02_acumulats"
+TAULA_OP03 = "OCI-OP03_cobertura_aptitud"
 CAMPS_METRIQUES = (
     "tipus_finestra", "fase", "gra", "id_categoria", "categoria", "horitzo", "model",
     "n_casos", "n_prediccions", "n_reals", "n_avaluats", "cobertura_prediccio", "cobertura_real",
@@ -110,6 +112,8 @@ def _referencia_model(model):
 
 
 def _rol_model(gra, model):
+    if model == COMPOSICIO_OPERATIVA:
+        return model
     if model == COMPOSICIO:
         return "composicio_explicita"
     if gra == "conjunt" and model in ESPECIFICS:
@@ -130,81 +134,70 @@ def _seleccio_models(dades, etiquetes):
     return models
 
 
-def _calcular(files, etiquetes, clau_alias, args, limit, disponible, fets, cobertures, seleccio, *, conservador=False):
+def _calcular(font, clau_alias, args, seleccio, *, conservador=False, operatiu=False):
     referencia = data_iso(args.referencia)
     if referencia is None:
         raise ValueError("cal la data de referència")
     rang_real = finestra_cobertura(args.cobertura_des_de, args.cobertura_fins)
-    validar_cobertura(rang_real[1], min(referencia, limit))
-    rang_proxy = finestra_cobertura(args.cobertura_r1_des_de, args.cobertura_r1_fins)
-    validar_cobertura(rang_proxy[1], limit)
+    validar_cobertura(rang_real[1], min(referencia, font.captura))
+    rang_proxy, exclosos_r1, mode = configurar_cobertura_r1(
+        font, args.cobertura_r1_des_de, args.cobertura_r1_fins, args.excloure_mes_r1,
+    )
     exclosos = {mes_iso(mes) for mes in args.excloure_mes}
-    exclosos_r1 = {mes_iso(mes) for mes in args.excloure_mes_r1}
-    if None in exclosos | exclosos_r1:
+    if None in exclosos:
         raise ValueError("cal un mes d'exclusió")
-    if rang_proxy[0] is not None and cobertures:
-        raise ValueError("trieu cobertura R1 reconstruïda o declaracions acreditades")
 
-    tall_real = min(pd.Period(referencia, freq="M") - 2, pd.Period(limit, freq="M") - 1)
-    reals = agrupar(files, referencia, tall_real, puntuacio=True)
+    tall_real = min(pd.Period(referencia, freq="M") - 2, pd.Period(font.captura, freq="M") - 1)
+    reals = agrupar(font.files, referencia, tall_real, puntuacio=True)
     inici = mes_iso(args.origen_des_de)
     if inici is None:
-        primer = min((fila.mes for fila in files if pd.notna(fila.mes)), default=FI_DESENVOLUPAMENT)
+        primer = min((fila.mes for fila in font.files if pd.notna(fila.mes)), default=FI_DESENVOLUPAMENT)
         inici = min(primer + 2, FI_DESENVOLUPAMENT)
     final = mes_iso(args.origen_fins)
     if final is None or inici > final or final >= FI_VALIDACIO:
         raise ValueError("rang d'orígens invàlid")
 
-    identificadors = {
-        clau: ("categoria", _alias(clau_alias, clau),
-               _categoria(valors, _alias(clau_alias, clau), args.anonimitzar_categories))
-        for clau, valors in etiquetes.items()
-    }
+    identificadors = identificar_categories(font.etiquetes, clau_alias, args.anonimitzar_categories)
     conjunt = ("conjunt", CONJUNT, "Oci")
-    per_ambit = {
+    per_ambit = {} if operatiu else {
         identificador: ((BASE,) if conservador else tuple(m for m in MODELS if ESPECIFICS.get(m, categoria) == categoria))
         for categoria, identificador in identificadors.items()
     }
-    per_ambit[conjunt] = (BASE,) if conservador else (*MODELS, COMPOSICIO) if seleccio else MODELS
-    fets_reals = [fet for fet in fets if fet.disponible <= referencia]
+    per_ambit[conjunt] = ((BASE, COMPOSICIO_OPERATIVA) if operatiu else (BASE,) if conservador
+                         else (*MODELS, COMPOSICIO) if seleccio else MODELS)
+    fets_reals = [fet for fet in font.fets if fet.disponible <= referencia]
     casos_mensuals, casos_acumulats = defaultdict(list), defaultdict(list)
     cobertura, detall = [], []
     calendaris = pd.period_range(inici, final, freq="M")
     for origen in calendaris:
         data_origen = origen.start_time.date()
-        tall = origen - 2
-        font_visible = disponible is None or disponible <= data_origen
-        entrenament = agrupar(files, data_origen, tall) if font_visible else {}
-        declaracions = [(a, b) for a, b, d in cobertures if d <= data_origen]
-        if rang_proxy[0] is not None:
-            declaracions.append(rang_proxy)
-        mesos_coberts = {
-            mes for a, b in declaracions for mes in pd.period_range(a, min(b, tall), freq="M")
-        } - exclosos_r1
-        fets_visibles = [fet for fet in fets if fet.disponible <= data_origen]
-        objectius = {h: origen + h for h in range(1, 13) if _fase(origen + h)}
+        context = context_origen(font, data_origen, rang_proxy, exclosos_r1)
+        tall, entrenament, fets_visibles = context.tall, context.entrenament, context.fets_visibles
+        objectius = {h: origen + h for h in range(1, HORITZO + 1) if _fase(origen + h)}
         prediccions, subtotals_calendari = {}, {}
         for categoria, per_mes in entrenament.items():
-            entrenables = {mes: fs for mes, fs in per_mes.items() if mes not in exclosos_r1}
-            punts, subtotals, suport = candidats(categoria, entrenables, mesos_coberts, tall, objectius.values(),
-                                                fets_visibles, conservador=conservador)
+            punts, subtotals, suport, _ = candidats(categoria, per_mes, context.mesos_coberts, tall, objectius.values(),
+                                                   fets_visibles, conservador=conservador)
             prediccions[categoria] = punts
+            if operatiu:
+                continue
             subtotals_calendari[categoria] = subtotals
             cobertura.append(dict(
                 zip(("gra", "id_categoria", "categoria"), identificadors[categoria]), origen=data_origen,
                 tall_nominal_r1=tall, **suport,
                 **{f"punts_{model}": sum(punt[model] is not None for punt in punts.values()) for model in MODELS},
             ))
-        cobertura.append({
-            "gra": conjunt[0], "id_categoria": conjunt[1], "categoria": conjunt[2], "origen": data_origen,
-            "tall_nominal_r1": tall, "font_visible": font_visible, "categories_visibles": len(entrenament),
-        })
+        if not operatiu:
+            cobertura.append({
+                "gra": conjunt[0], "id_categoria": conjunt[1], "categoria": conjunt[2], "origen": data_origen,
+                "tall_nominal_r1": tall, "font_visible": context.font_visible, "categories_visibles": len(entrenament),
+            })
 
         per_origen = defaultdict(dict)
         for h, mes in objectius.items():
             observades = {c for c, mesos in reals.items() if mesos.get(mes) or mesos.get(None)}
             categories = sorted(entrenament.keys() | observades)
-            if disponible is not None and disponible > referencia:
+            if font.disponible is not None and font.disponible > referencia:
                 estat_cobertura = "font_no_disponible"
             elif mes > tall_real:
                 estat_cobertura = "pendent_r1_o_captura"
@@ -223,8 +216,10 @@ def _calcular(files, etiquetes, clau_alias, args, limit, disponible, fets, cober
                 valor, estat = resum_mes(grup, cobert, bool(per_mes.get(None)), referencia, conservador=conservador)
                 real = valor if estat in COMPLET else None
                 valors_reals[categoria] = real
+                if operatiu:
+                    continue
                 punts = prediccions.get(categoria, {}).get(mes, {})
-                transferencies = (classificar_transferencies(grup, fets_reals, real, limit <= referencia)
+                transferencies = (classificar_transferencies(grup, fets_reals, real, font.captura <= referencia)
                                   if categoria == "transferencies" else (None, None, None))
                 per_origen[identificadors[categoria]][h] = (
                     CasMensual(punts, real, estat, coneguda=categoria in entrenament, transferencies=transferencies,
@@ -234,7 +229,7 @@ def _calcular(files, etiquetes, clau_alias, args, limit, disponible, fets, cober
                 )
             punts_conjunt = {}
             for model in per_ambit[conjunt]:
-                if model == COMPOSICIO:
+                if model in {COMPOSICIO, COMPOSICIO_OPERATIVA}:
                     continue
                 # La referència fora de categoria és part de la variant conjunta, no un candidat duplicat.
                 punts_conjunt[model] = _sumar(
@@ -245,6 +240,10 @@ def _calcular(files, etiquetes, clau_alias, args, limit, disponible, fets, cober
                 punts_conjunt[COMPOSICIO] = _sumar(
                     prediccions[c][mes].get(seleccio.get(c)) for c in entrenament
                 ) if "" not in entrenament else None
+            if operatiu:
+                punts_conjunt[COMPOSICIO_OPERATIVA] = _sumar(
+                    seleccionar_punt_operatiu(c, prediccions[c][mes]).valor for c in sorted(entrenament)
+                )
             total = _sumar(valors_reals.values()) if "" not in categories else None
             per_origen[conjunt][h] = (
                 CasMensual(punts_conjunt, total, "complet_observat" if total is not None else "conjunt_incomplet",
@@ -270,16 +269,17 @@ def _calcular(files, etiquetes, clau_alias, args, limit, disponible, fets, cober
                         estat_prediccio = "prediccio_no_disponible"
                     else:
                         estat_prediccio = "categoria_no_visible"
-                    if not conservador:
+                    if not conservador and not operatiu:
                         detall.append((
                             _fase(mes), gra, ident, nom, data_origen, tall, mes, h, model, punt, cas.real,
                             estat_prediccio, cas.estat_real, estat_cobertura, cas.abast, *cas.transferencies,
                             "objectiu_pressupostari" in plans, "possible_reaparicio" in plans, cas.coincidencies,
                             cas.subtotal_calendari if model == CALENDARI else None, _rol_model(gra, model),
                         ))
-                    casos_mensuals["mensual", _fase(mes), identitat, h, model].append(
-                        (punt, cas.real, cas.punts.get(_referencia_model(model)), cas.abast)
-                    )
+                    if not operatiu or h == 1:
+                        casos_mensuals["mensual", _fase(mes), identitat, h, model].append(
+                            (punt, cas.real, cas.punts.get(_referencia_model(model)), cas.abast)
+                        )
             for h in FINESTRES:
                 hs = range(1, h + 1)
                 if not all(pas in objectius for pas in hs) or len({_fase(objectius[pas]) for pas in hs}) != 1:
@@ -302,16 +302,19 @@ def _calcular(files, etiquetes, clau_alias, args, limit, disponible, fets, cober
         "objectiu_pressupostari_vigent", "possible_reaparicio_vigent",
         "coincidencies_no_acreditades", "subtotal_calendari_eur", "rol_model",
     ))
-    return {
-        TAULA_P01: pd.DataFrame(cobertura),
-        TAULA_P02: mensuals.loc[mensuals["gra"].eq("categoria")],
+    taules = {
         TAULA_P03: pd.concat([mensuals.loc[mensuals["gra"].eq("conjunt")], acumulats], ignore_index=True),
-        TAULA_P04: detall,
-    }, {
+    }
+    if not operatiu:
+        taules = {
+            TAULA_P01: pd.DataFrame(cobertura),
+            TAULA_P02: mensuals.loc[mensuals["gra"].eq("categoria")],
+            **taules, TAULA_P04: detall,
+        }
+    return taules, {
         "origen_des_de_efectiu": str(inici), "tall_real_r1_efectiu": str(tall_real),
-        "cobertura_origens_mode": "proxy_R1" if rang_proxy[0] is not None else "acreditada_per_data"
-        if cobertures else "sense_declaracio",
-        "files_oci_sense_mes": sum(pd.isna(fila.mes) for fila in files),
+        "cobertura_origens_mode": mode,
+        "files_oci_sense_mes": sum(pd.isna(fila.mes) for fila in font.files),
         "models_composicio": {identificadors[c][1]: model for c, model in sorted(seleccio.items())},
     }
 
@@ -343,32 +346,36 @@ def _sensibilitat(principal, conservador):
     return resultat
 
 
-def avaluar(moviments, args, clau_alias, evidencia=None, models_categories=None):
-    captura = data_iso(args.data_captura)
-    disponible = data_iso(args.snapshot_disponible_des_de)
-    limit = limit_captura(captura, disponible)
-    if limit is None:
-        raise ValueError("cal la data de captura")
-    files, etiquetes = preparar(moviments, limit, args.signe_sortida)
-    evidencia = evidencia if evidencia is not None else {}
-    fets, cobertures = llegir_evidencia(evidencia, limit)
-    if "duplicats" in evidencia:
-        files = acreditar_duplicats(files, evidencia["duplicats"], clau_alias)
-    seleccio = _seleccio_models(models_categories, etiquetes) if models_categories is not None else {}
-    # Manté exactes les sumes de les cel·les amb escales diferents i reserva marge per a divisions.
-    imports = [fila.import_eur for fila in files if fila.import_eur is not None]
-    enters = max((valor.adjusted() + 1 for valor in imports if valor), default=0)
-    decimals = max((-valor.as_tuple().exponent for valor in imports), default=0)
+def avaluar(moviments, args, clau_alias, evidencia=None, models_categories=None, *, origen_operatiu=None):
+    font = preparar_font_oci(moviments, args.data_captura, args.snapshot_disponible_des_de, args.signe_sortida,
+                            clau_alias, evidencia)
+    duplicats = sum(fila.duplicat_des_de is not None for fila in font.files)
+    if origen_operatiu is not None:
+        if models_categories is not None:
+            raise ValueError("la composició operativa té una selecció fixa")
+        previsio = predir_oci(font, origen=origen_operatiu, clau_alias=clau_alias,
+                              cobertura_r1_des_de=args.cobertura_r1_des_de, cobertura_r1_fins=args.cobertura_r1_fins,
+                              excloure_mes_r1=args.excloure_mes_r1, anonimitzar_categories=args.anonimitzar_categories)
+        with localcontext() as context:
+            context.prec = precisio_oci(font.files)
+            contrast, resum = _calcular(font, clau_alias, args, {}, operatiu=True)
+        return {
+            TAULA_OP01: previsio.mensual, TAULA_OP02: previsio.acumulats, TAULA_OP03: previsio.cobertura, **contrast,
+        }, {**resum, "emissio_operativa": previsio.configuracio, "duplicats_declarats": duplicats,
+            "seleccio_operativa": SELECCIO_OPERATIVA, "alternatives_operatives": ALTERNATIVES_OPERATIVES,
+            "contrast_referencia": BASE}
+
+    seleccio = _seleccio_models(models_categories, font.etiquetes) if models_categories is not None else {}
     with localcontext() as context:
-        context.prec = max(34, enters + decimals + len(str(len(files))) + 24)
-        params = (files, etiquetes, clau_alias, args, limit, disponible, fets, cobertures, seleccio)
+        context.prec = precisio_oci(font.files)
+        params = (font, clau_alias, args, seleccio)
         taules, resum = _calcular(*params)
         sensibilitat = []
-        if coincidencies(files):
+        if coincidencies(font.files):
             conservador, _ = _calcular(*params, conservador=True)
             sensibilitat = _sensibilitat(taules, conservador)
         resum["sensibilitat_coincidencies"] = {"model": BASE, "resums_amb_canvis": sensibilitat}
-        resum["duplicats_declarats"] = sum(fila.duplicat_des_de is not None for fila in files)
+        resum["duplicats_declarats"] = duplicats
         return taules, resum
 
 
@@ -387,7 +394,9 @@ def main(argv=None):
     parser.add_argument("--signe-sortida", type=int, choices=(-1, 1), default=1)
     parser.add_argument("--anonimitzar-categories", action="store_true")
     parser.add_argument("--evidencia", type=Path)
-    parser.add_argument("--models-categories", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--models-categories", type=Path)
+    mode.add_argument("--origen-operatiu", metavar="AAAA-MM-DD", help="emet H1–H12 i el contrast conjunt compacte")
     args = parser.parse_args(argv)
     try:
         destinacio = comprovar_destinacio_zip(args.sortida, ROOT)
@@ -408,24 +417,29 @@ def main(argv=None):
             seleccio = json.loads(privat.decode("utf-8-sig"))
             if seleccio is None:
                 raise ValueError("cal un mapa de categories i models")
-        taules, resum = avaluar(_llegir_moviments(contingut), args, empremta.digest(), evidencia, seleccio)
+        taules, resum = avaluar(_llegir_moviments(contingut), args, empremta.digest(), evidencia, seleccio,
+                              origen_operatiu=args.origen_operatiu)
+        operatiu = args.origen_operatiu is not None
         moduls = (
             "diagnostic_oci.py", "previsio_oci.py", "diagnostic_previsio_fixe.py", "diagnostic_fixe.py",
             "exportacio_diagnostics.py", "temporalitat_registre.py", "configuracio_obligacions.py",
             "normalitzacio_moviments.py", "diagnostic_descriptiu.py", "historic_lloguer.py",
         )
         manifest = {
-            "tasca": "FIN-B06-T26.2", "versio_export": 2, "politica": "R1",
+            "tasca": "FIN-B06-T27" if operatiu else "FIN-B06-T26.2",
+            "versio_export": 3 if operatiu else 2, "politica": "R1",
             "font": "registre_original_DATA", "unitat": "EUR_sortides_positives_net",
             "parametres": {k: v for k, v in vars(args).items()
-                           if k not in {"moviments", "sortida", "evidencia", "models_categories"}},
+                           if k not in {"moviments", "sortida", "evidencia", "models_categories"}
+                           and (k != "origen_operatiu" or operatiu)},
             "sha256_fonts": fonts, "sha256_codi": {nom: sha256((ROOT / nom).read_bytes()).hexdigest() for nom in moduls},
             "versions": {"python": platform.python_version(), "pandas": pd.__version__},
             "desenvolupament_fins": str(FI_DESENVOLUPAMENT),
             "validacio_temporal_inspeccionada": [str(INICI_VALIDACIO), str(FI_VALIDACIO)],
             "disponibilitat_sense_data_individual": "proxy_R1",
             "models": MODELS, "ambit_models_especifics": ESPECIFICS,
-            "models_comparacio_aparellada": {model: _referencia_model(model) for model in MODELS},
+            "models_comparacio_aparellada": ({COMPOSICIO_OPERATIVA: BASE} if operatiu
+                                            else {model: _referencia_model(model) for model in MODELS}),
             "finestres": FINESTRES,
             "cadencies_subscripcions": CADENCIES, "mesos_zero_inactiu": SILENCI,
             "parametres_extraordinaris": {k: v for k, v in PARAMETRES.items() if "atipic" in k},
@@ -444,7 +458,8 @@ def main(argv=None):
         parser.exit(2, "Diagnòstic aturat. Trieu un ZIP de sortida nou.\n")
     except (ValueError, KeyError, TypeError, ArithmeticError, OSError, csv.Error) as error:
         parser.exit(2, f"Diagnòstic aturat. Reviseu fitxers i paràmetres ({type(error).__name__}).\n")
-    print("Avaluació R1 d'Oci exportada al ZIP privat.")
+    print("Emissió i contrast R1 d'Oci exportats al ZIP privat." if operatiu
+          else "Avaluació R1 d'Oci exportada al ZIP privat.")
 
 
 if __name__ == "__main__":
