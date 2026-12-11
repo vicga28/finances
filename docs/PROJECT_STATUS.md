@@ -5,7 +5,7 @@
 El propietari confirma que el sistema predictiu ha d'incloure totes les categories de la tipologia Oci. La consolidació de Serveis és una fita del Bloc 6. El Bloc 6 global continua obert. T17.1 dona evidència de desenvolupament a favor de conservar els baselines de Serveis. T09.1 aporta l'auditoria i la cobertura fins al 28/02/2026. T10 consolida el motor operatiu amb les limitacions estadístiques i prepara el contracte de consum i la simulació de T11.
 
 1. Infraestructura predictiva comuna amb objectius, dates de disponibilitat, backtesting i traçabilitat reutilitzables.
-2. Consolidació predictiva de Serveis amb l'auditoria T09.1, completesa R0/R1 i incertesa T10. Simulació local i congelació de configuració abans de l'avaluació final.
+2. Consolidació predictiva de Serveis amb l'auditoria T09.1, incertesa T10 i simulació de desenvolupament T10.1 superada segons el propietari. T11.1 congela el protocol R1 i prepara T11.2, l'avaluació temporal real pendent.
 3. Revisió del treball existent sobre Lloguer i del seu estat abans d'obrir noves actuacions.
 4. Consolidació predictiva de totes les categories de Fixe.
 5. Caracterització i predicció de totes les categories d'Oci. Estudiar recurrència, freqüència i magnitud, estacionalitat, tendències, canvis estructurals, despesa esporàdica o extraordinària i despesa planificada.

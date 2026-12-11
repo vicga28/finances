@@ -143,12 +143,13 @@ def predir_serveis(
     moviments: pd.DataFrame, *, origen, horitzo=12, politica="R1", font_moviments="moviments",
     snapshot_disponible_des_de=None, completesa: CompletesaMoviments | None = None,
     correccions: tuple[EvidenciaCorreccio, ...] = (), mostra_t09: MostraT09 | None = None,
-    factures: pd.DataFrame | None = None, font_factures="factures",
+    factures: pd.DataFrame | None = None, font_factures="factures", mesos_exclosos=(),
 ) -> PrevisioServeis:
     """Calcula imports de registre futurs. Les fonts passades són les autoritzades.
 
     Si els moviments tenen data_disponibilitat, només s'admeten les files amb
     data acreditada a l'origen. Altrament s'usa la completesa mensual com a proxy.
+    `mesos_exclosos` permet retirar suport conegut sense acreditar-ne la completesa.
     """
     origin = _data(origen)
     origin_month = _mes(origin)
@@ -164,14 +165,14 @@ def predir_serveis(
     history_end = nominal_end
     snapshot = _data(snapshot_disponible_des_de) if snapshot_disponible_des_de is not None else pd.NaT
     completeness_date = pd.NaT
-    gaps = set()
+    gaps = {_mes(month) for month in mesos_exclosos}
     if completesa is not None and _data(completesa.disponible_des_de) <= origin:
         completeness_date = _data(completesa.disponible_des_de)
         covered = _mes(completesa.fins_mes)
         if not completesa.evidencia.strip() or completeness_date < covered + pd.offsets.MonthBegin():
             raise ValueError("La completesa d'un mes exigeix evidència posterior al seu tancament")
         history_end = min(history_end, covered)
-        gaps = {_mes(month) for month in completesa.mesos_exclosos}
+        gaps.update(_mes(month) for month in completesa.mesos_exclosos)
     if pd.notna(snapshot) and snapshot <= origin:
         history_end = min(history_end, _mes(snapshot) - pd.offsets.MonthBegin())
     gaps = {month for month in gaps if DATA_INICI_PRIORITARI <= month <= nominal_end}

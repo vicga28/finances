@@ -71,6 +71,108 @@ El JSON admet les claus opcionals `snapshot_disponible_des_de`, `completesa` i `
 
 ### Congelació per a l'avaluació final
 
-1. Deseu en privat el SHA de `git rev-parse HEAD`, la versió de Python de `ferms`, la comanda i el manifest del diagnòstic de desenvolupament. El manifest inclou l'origen, l'horitzó, la política, la via, els models, el protocol, l'ID T09 i l'empremta EXP-36 quan correspon.
-2. Conserveu en un inventari privat les empremtes `Get-FileHash -Algorithm SHA256` dels CSV, ZIP i fitxers opcionals autoritzats, amb les dates de disponibilitat. Fixeu els orígens, la definició del real, el tractament de l'absència, les mètriques i els desglossaments abans de llegir resultats de la reserva. Registreu qualsevol desviació.
-3. En una actuació posterior autoritzada, mantingueu separats entrenament, calibratge i puntuació. La reserva de maig a octubre de 2026 és una avaluació temporal limitada i parcialment inspeccionada en fases anteriors. L'etiqueta de l'avaluació ha de reflectir aquesta exposició prèvia i el seu abast de sis mesos.
+FIN-B06-T11.1 congela el contracte del checkpoint `b5d0b9b69168c052e1b10aedc8599ec81c841ef4`. S'usen la via registre original, els quatre models de la primera taula, l'històric prioritari des de juliol de 2023 i la finestra d'ocurrència de 12 mesos de T10. R1 és la política principal. R0 requeriria una anàlisi secundària separada i evidència admissible del mes immediatament anterior per origen. Les correccions es mantenen fora de la via congelada. Aquesta execució usa l'opció de T10 sense font documental de context contractual elèctric.
+
+El calibratge usa només `EXP-36_residuals.csv` del ZIP complet de T09.1 amb ID `fin-b06-c96c45489d794247` i tall 28/02/2026. La comanda comprova el protocol del manifest, l'ID i el SHA-256 dels bytes d'EXP-36 contra el valor independent del manifest de desenvolupament validat a T10.1. El motor conserva les regles de DEC-051 i DEC-052 sobre elegibilitat as-of, cohorts, llindars, finestres disjuntes i nivells 80% i 95%. Un buit o retall que afecti el suport admès, o l'ús de dates de disponibilitat per fila, pot fer incompatible el calibratge de T09. En aquest cas es veurà el motiu amb els límits buits a OP-04. Els punts segueixen el seu contracte as-of. Els residuals de la reserva queden a la puntuació.
+
+| Modalitat | Origen | Horitzó | Objectiu | Darrer mes nominal R1 |
+|---|---|---|---|---|
+| A, fixa | 01/04/2026 | H1–H6 | maig–octubre 2026 | febrer 2026 |
+| B, actualitzada | 01/04/2026 | H1 | maig 2026 | febrer 2026 |
+| B, actualitzada | 01/05/2026 | H1 | juny 2026 | març 2026 |
+| B, actualitzada | 01/06/2026 | H1 | juliol 2026 | abril 2026 |
+| B, actualitzada | 01/07/2026 | H1 | agost 2026 | maig 2026 |
+| B, actualitzada | 01/08/2026 | H1 | setembre 2026 | juny 2026 |
+| B, actualitzada | 01/09/2026 | H1 | octubre 2026 | juliol 2026 |
+
+El tall nominal aplica al mes de registre i la disponibilitat de cada fila o snapshot, quan es coneix, pot restringir-lo. Declareu la cobertura històrica real i tots els buits coneguts. Les exclusions de cobertura són conservadores i poden reflectir buits que s'han pogut identificar retrospectivament. Només s'atribueix completesa o disponibilitat històrica explícita a un origen quan l'evidència estava disponible aleshores. Sense evidència per fila o snapshot, R1 aproxima la visibilitat del registre. Març i abril de 2026 poden alimentar B quan passen el tall. Maig, juny i juliol també poden alimentar B un cop admissibles. Aquests moviments no intervenen en el calibratge, la tria de models ni l'ajust de paràmetres.
+
+#### Puntuació predefinida
+
+- La clau mensual de previsió és modalitat, origen, horitzó, servei o conjunt i mes objectiu. La clau del real i de l'aparellament A–B és servei o conjunt i mes objectiu. L'acumulat usa modalitat, sèrie i finestra inclusiva maig–octubre. Els rangs usen modalitat, sèrie, retard, tipus de finestra, horitzó, origen, inici, fi i nivell.
+- El real original és la suma en EUR de les sortides vàlides del servei canònic pel mes de registre, sense compensar entrades i amb la normalització de l'històric de T09. Només entra un mes complet declarat pel propietari que ja sigui complet a la data de la font de puntuació segons R1. Octubre esdevé admissible l'01/12/2026. Confirmeu la completesa abans d'incloure un mes, també quan no hi ha moviments. Una fila de Serveis amb import, sentit, data o disponibilitat inconsistent deixa absent el real afectat. Si no es pot ubicar el mes de la fila, el servei queda sense real a la finestra. El procés exclou files datades fora dels objectius puntuats.
+- Un zero estructural és un punt disponible. Un mes complet sense sortides vàlides i sense incidències és un real de zero. Les absències queden buides. El conjunt mensual requereix quatre serveis disponibles per costat. Els acumulats exigeixen sis mesos complets per costat, amb els quatre serveis a cada mes per al conjunt. B suma sis punts H1 emesos separadament. Els camps de recompte mostren el suport quan un total queda buit. OP-02 pot mostrar un import parcial identificat en un camp separat.
+- Per modalitat i sèrie es compten sis objectius, els punts i reals disponibles i l'encreuament avaluable. El resum dona MAE, RMSE i biaix en EUR sobre el suport propi i sobre la intersecció comuna A–B. El residual és real menys predicció. El biaix i els errors mensuals aparellats i semestrals són predicció menys real. La diferència aparellada d'error absolut és B menys A, positiva quan B té més error. L'acumulat reporta un error amb signe per sèrie i modalitat si els dos totals són complets.
+- Els límits es generen abans de carregar el CSV de reals. Es puntuen rangs mensuals d'A i B i, quan existeixen, rangs semestrals emesos a l'origen d'A. B no té un rang semestral emès conjuntament. S'inclouen els extrems en el recompte de dins. Es compten les cues per separat. La cobertura observada divideix els encerts pels casos amb rang i real. El resum dona amplada mitjana i mediana dels rangs disponibles i conserva els casos sense rang. Agrupa per modalitat, sèrie, tipus de finestra, nivell i estat del rang. El valor `horitzo=0` indica l'agrupació dels sis leads mensuals d'A o dels sis H1 de B. El detall conserva els horitzons originals. No se sumen marges mensuals per construir rangs semestrals.
+- Els sis objectius són els mateixos per a les dues modalitats. La reserva va ser parcialment inspeccionada en fases prèvies. Els resultats descriuran aquests mesos i tenen dependència temporal possible. La mostra no acredita cobertura nominal, validació externa independent ni exactitud anual.
+
+#### ZIP de T11.2
+
+| CSV | Contingut |
+|---|---|
+| `OP-01_prediccions_servei` | Punts, estats, models, finestres, suport i tall admissible per modalitat. |
+| `OP-02_conjunt_mensual` | Punts, suport i imports parcials identificats del conjunt. |
+| `OP-04_incertesa` | Límits o motiu d'absència i traça de calibratge. |
+| `OP-06_fonts` | Àlies fixos, estat de disponibilitat i dates de tall per origen. |
+| `EF-01_puntuacio_mensual` | Punt, real, motiu d'absència, components reals i residual per modalitat i objectiu. |
+| `EF-02_metriques_mensuals` | Cobertura, MAE, RMSE i biaix mensuals en suport propi i aparellat. |
+| `EF-03_acumulat_semestral` | Totals individuals i conjunts, recomptes i error si el suport és complet. |
+| `EF-04_comparacio_aparellada` | Punts i real sobre la mateixa clau, elegibilitat i diferència d'error absolut. |
+| `EF-05_puntuacio_intervals` | Real, amplada, avaluabilitat, encert i cua per rang demanat. |
+| `EF-06_resum_intervals` | Denominadors, cobertura, amplades i cues per modalitat, sèrie, tipus, nivell i estat. |
+
+`manifest.json` identifica les taules i els recomptes, el calendari, el protocol, l'ID i el SHA-256 d'EXP-36, el checkpoint de referència, les versions i les empremtes del codi. El ZIP conté imports agregats per mes i sèrie. Conté àlies fixos i omet rutes privades, conceptes, notes, justificacions lliures, files originals i el fitxer EXP-36.
+
+#### Preparació local de les fonts i execució de T11.2
+
+El propietari farà aquesta operació local quan autoritzi T11.2. Prepareu dos exports CSV originals de registre, amb separador `;` i camps `Any, Mes, Dia, Tipus, Categoria, Concepte, Import`. L'històric ha d'incloure la cobertura de què disposeu des de juliol de 2023 fins al darrer mes admès. La font separada de puntuació ha de representar el registre disponible a la seva `data_referencia`. Pot incloure altres mesos, que queden fora de la puntuació. Preserveu la columna opcional `data_disponibilitat` si és acreditada. Conserveu localment el ZIP complet T09.1 i el SHA-256 `sha256_exp36` del manifest T10.1 validat. L'empremta no s'ha d'obtenir del mateix fitxer que es vol verificar.
+
+Deseu un JSON privat de cobertura amb l'esquema següent. Substituïu les dates d'exemple per dates confirmades, indiqueu tots els buits dins de l'històric i afegiu a `mesos_complets` exclusivament els reals de la reserva que pugueu acreditar. La llista buida deixa tots els reals absents.
+
+```json
+{
+  "entrenament": {
+    "inici_mes": "2023-07",
+    "fi_mes": "2026-07",
+    "mesos_exclosos": []
+  },
+  "puntuacio": {
+    "data_referencia": "2026-12-01",
+    "mesos_complets": []
+  }
+}
+```
+
+`entrenament.per_origen` és opcional. Cada clau és un dels sis orígens (`AAAA-MM-DD`). El seu objecte admet `snapshot_disponible_des_de` i `completesa` amb els camps descrits per a `predir`. Declareu-los només amb evidència efectiva. Les exclusions generals s'apliquen dins de cada tall encara que no hi hagi un document de completesa per a l'origen.
+
+Executeu aquest bloc per seleccionar les fonts i desar l'inventari amb les seves rutes i empremtes. Mantingueu l'inventari i el ZIP al directori privat, fora del repositori.
+
+```powershell
+Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$fonts = [ordered]@{
+    entrenament = (Resolve-Path -LiteralPath (Read-Host 'CSV original per entrenar')).ProviderPath
+    puntuacio = (Resolve-Path -LiteralPath (Read-Host 'CSV original separat per puntuar')).ProviderPath
+    calibratge = (Resolve-Path -LiteralPath (Read-Host 'ZIP complet de T09.1')).ProviderPath
+    cobertura = (Resolve-Path -LiteralPath (Read-Host 'JSON privat de cobertura')).ProviderPath
+}
+$shaExp36 = (Read-Host 'Valor sha256_exp36 del manifest validat de T10.1').Trim().ToLowerInvariant()
+if ($shaExp36 -notmatch '^[0-9a-f]{64}$') { throw 'Cal el SHA-256 complet de la taula EXP-36' }
+$privat = (Resolve-Path -LiteralPath (Read-Host 'Directori privat existent fora del repositori')).ProviderPath
+$repo = (Get-Location).ProviderPath.TrimEnd('\')
+if ($privat.TrimEnd('\') -eq $repo -or $privat.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Seleccioneu un directori privat fora del repositori'
+}
+$zip = Join-Path $privat 'T11.2-serveis.zip'
+$inventari = [ordered]@{
+    tasca = 'FIN-B06-T11.2'
+    git_head = (git rev-parse HEAD)
+    python = (& $py --version)
+    experiment_t09 = 'fin-b06-c96c45489d794247'
+    sha256_exp36_validat_t10_1 = $shaExp36
+    politica = 'R1'
+    via = 'registre_original'
+    cobertura = (Get-Content -Raw -Encoding UTF8 -LiteralPath $fonts.cobertura | ConvertFrom-Json)
+    fonts = @($fonts.GetEnumerator() | ForEach-Object {
+        [ordered]@{ funcio = $_.Key; ruta = $_.Value; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.Value).Hash }
+    })
+    sortida = $zip
+}
+$inventari | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $privat 'T11.2-inventari-privat.json')
+```
+
+Des de la mateixa sessió, amb les fonts inventariades intactes, una ordre genera i puntua les dues modalitats:
+
+```powershell
+& $py -B .\diagnostic_previsio_operativa.py avaluar-reserva --moviments $fonts.entrenament --reals $fonts.puntuacio --calibratge-t09 $fonts.calibratge --sha256-exp36 $shaExp36 --cobertura $fonts.cobertura --sortida $zip
+```

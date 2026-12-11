@@ -2,9 +2,11 @@
 
 import argparse
 import hashlib
+from importlib.metadata import version
 from io import BytesIO
 import json
 import os
+import platform
 import shutil
 import tempfile
 import time
@@ -506,7 +508,7 @@ def _check_economic_reference(path, detail):
             "sha256_exp28": hashlib.sha256(payload).hexdigest()}
 
 
-def _read_t09(path):
+def _read_t09(path, *, protocol_complet=False):
     with ZipFile(path) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         protocol = manifest.get("incertesa", {})
@@ -515,6 +517,10 @@ def _read_t09(path):
                 or protocol.get("via_calibratge") != PROTOCOL["via_calibratge"]
                 or protocol.get("versio") != PROTOCOL["versio"]):
             raise ValueError("Cal un ZIP complet de desenvolupament T09 de la via original")
+        if protocol_complet:
+            expected = json.loads(json.dumps(PROTOCOL))
+            if any(protocol.get(key) != value for key, value in expected.items()):
+                raise ValueError("El manifest T09 difereix del protocol de calibratge congelat")
         payload = archive.read("EXP-36_residuals.csv")
     cases = pd.read_csv(BytesIO(payload), float_precision="round_trip")
     return MostraT09(cases, manifest["experiment_id"], TALL), hashlib.sha256(payload).hexdigest()
@@ -554,6 +560,41 @@ def _predir(opts):
         "mode": "desenvolupament" if opts.desenvolupament else "operatiu",
         "configuracio": forecast.configuracio,
         "sha256_exp36": fingerprint if forecast.configuracio["t09_utilitzable"] else None,
+    }
+
+
+def _avaluar_reserva(opts):
+    from avaluacio_reserva_serveis import EXPERIMENT_T09, generar_previsions, puntuar_previsions
+
+    sample, fingerprint = _read_t09(opts.calibratge_t09, protocol_complet=True)
+    if sample.experiment_id != EXPERIMENT_T09 or fingerprint != opts.sha256_exp36.lower():
+        raise ValueError("EXP-36 no coincideix amb l'experiment i el SHA-256 congelats de T09.1/T10.1")
+    coverage = json.loads(opts.cobertura.read_text(encoding="utf-8-sig"))
+    if not isinstance(coverage, dict) or coverage.keys() != {"entrenament", "puntuacio"}:
+        raise ValueError("Cal separar les declaracions d'entrenament i de puntuació")
+
+    movements = _read_movements(opts.moviments)
+    tables, configuration = generar_previsions(movements, sample, coverage["entrenament"])
+    actual = _read_movements(opts.reals)
+    if any(str(column).startswith("_fase24_") for column in actual):
+        raise ValueError("La font de puntuació ha de ser el registre original")
+    tables.update(puntuar_previsions(tables, actual, coverage["puntuacio"]))
+
+    base = Path(__file__).resolve().parent
+    code = (
+        "avaluacio_reserva_serveis.py", "diagnostic_previsio_operativa.py", "previsio_serveis.py",
+        "prediccio_pagaments.py", "historic_pagaments.py", "normalitzacio_moviments.py", "normalitzacio.py",
+        "models_explicatius.py", "calibratge_operatiu_serveis.py", "incertesa_serveis.py", "incertesa_predictiva.py",
+        "incertesa_pagaments.py",
+        "conciliacio_economica.py", "candidats_economics_operatius.py", "backtesting_pagaments.py",
+    )
+    return tables, {
+        "tasca": "FIN-B06-T11.2", "diagnostic": "avaluacio_reserva_serveis", "configuracio": configuration,
+        "sha256_exp36": fingerprint, "tall_desenvolupament": TALL.date().isoformat(),
+        "data_referencia_reals": coverage["puntuacio"]["data_referencia"],
+        "mesos_reals_declarats_complets": sorted(coverage["puntuacio"]["mesos_complets"]),
+        "versions": {"python": platform.python_version(), "pandas": pd.__version__, "numpy": version("numpy")},
+        "sha256_codi": {name: hashlib.sha256((base / name).read_bytes()).hexdigest() for name in code},
     }
 
 
@@ -609,6 +650,13 @@ def main(argv=None):
     predict.add_argument("--politica", choices=("R0", "R1"), default="R1")
     predict.add_argument("--desenvolupament", action="store_true")
     predict.add_argument("--sortida", required=True, type=Path)
+    reserve = commands.add_parser("avaluar-reserva", help="executa el protocol congelat de Serveis de T11.1")
+    reserve.add_argument("--moviments", required=True, type=Path, help="CSV original per a entrenament as-of")
+    reserve.add_argument("--reals", required=True, type=Path, help="CSV original separat per a puntuació")
+    reserve.add_argument("--calibratge-t09", required=True, type=Path)
+    reserve.add_argument("--sha256-exp36", required=True, help="SHA-256 del manifest validat de T10.1")
+    reserve.add_argument("--cobertura", required=True, type=Path, help="JSON privat de cobertura")
+    reserve.add_argument("--sortida", required=True, type=Path)
     gas = commands.add_parser("diagnosticar-gas")
     gas.add_argument("--pdf", type=Path, action="append", required=True)
     gas.add_argument("--emissions-manuals", type=Path)
@@ -619,6 +667,10 @@ def main(argv=None):
         inputs = [*opts.pdf, opts.emissions_manuals]
     elif opts.command == "predir":
         inputs = [opts.moviments, opts.factures, opts.calibratge_t09, opts.disponibilitat]
+    elif opts.command == "avaluar-reserva":
+        inputs = [opts.moviments, opts.reals, opts.calibratge_t09, opts.cobertura]
+        if opts.moviments.resolve() == opts.reals.resolve():
+            parser.error("L'entrenament i la puntuació requereixen CSV separats")
     else:
         inputs = [opts.factures, opts.moviments, opts.mas09, opts.referencia_economica]
     if any(source is not None and source.resolve() == destination for source in inputs):
@@ -633,6 +685,8 @@ def main(argv=None):
         metadata = {"tasca": "FIN-B06-T16", "diagnostic": "gas", "tall_desenvolupament": TALL.date().isoformat()}
     elif opts.command == "predir":
         tables, metadata = _predir(opts)
+    elif opts.command == "avaluar-reserva":
+        tables, metadata = _avaluar_reserva(opts)
     else:
         if opts.incertesa and (not opts.moviments or opts.mas09 or opts.candidats_economics):
             parser.error("--incertesa requereix --moviments i admet --factures per al context contractual")

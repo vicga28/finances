@@ -1,10 +1,31 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T10) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T11.1) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T11.1 — Congelació i preparació de l'avaluació final de Serveis
+
+**T10.1 superada, segons l'auditoria de desenvolupament comunicada pel propietari.** Va comparar directament `T11-serveis-desenvolupament.zip` amb `T09-incertesa.zip` per al 01/02/2025, R1, registre original, H1–H12 de març de 2025 a febrer de 2026 i darrer mes admès desembre de 2024. Coincideixen amb EXP-36 les 48/48 prediccions individuals, 12/12 conjuntes i 15/15 acumulades dins la precisió numèrica. El SHA-256 d'EXP-36 coincideix amb el manifest. OP-04 coincideix amb EXP-38 en els 150/150 casos en estats, cohorts, recomptes, claus de calibratge, dates màximes i límits. No hi ha claus duplicades a OP-01–04 ni punts absents. Hi ha 36 imports positius, 12 zeros estructurals i tres correccions identificades, cap aplicada. Els totals i acumulats recalculats coincideixen. OP-05 és buida perquè a aquell origen no hi havia intervals R1 anteriors amb real avaluable disponible.
+
+| Sèrie | Punt mensual de desenvolupament, EUR |
+|---|---|
+| Aigua | 40,635 els mesos senars i 0 els parells |
+| Electricitat | 43,36 cada mes |
+| Gas | 24,14 els mesos parells i 0 els senars |
+| WiFi | 17,90 cada mes |
+
+| Durada | Conjunt previst, EUR | Conjunt real, EUR |
+|---|---:|---:|
+| 3 mesos | 289,19 | 257,01 |
+| 6 mesos | 561,885 | 498,33 |
+| 12 mesos | 1.123,77 | 924,92 |
+
+Els nou rangs mensuals orientatius del 80% són d'Electricitat, Gas i WiFi en H1–H3. Els nou reals queden dins. No hi havia intervals empírics, acumulats o del 95%. Aquesta mostra de desenvolupament no permet inferir cobertura general. L'auditoria comunicada no ha motivat cap ajust dels punts per la sobreestimació històrica.
+
+**Protocol congelat.** DEC-053 i `SERVEIS_OPERATIUS.md` fixen els baselines de T10, R1, el registre original i EXP-36 de T09.1 amb el calibratge de DEC-051. La comanda `avaluar-reserva` prepara un ZIP amb punts, traça i puntuació per a la previsió fixa del 01/04/2026 H1–H6 i sis H1 actualitzats amb orígens d'abril a setembre. La reserva de maig–octubre de 2026 ha estat parcialment inspeccionada en fases anteriors. El procediment local de T11.2, l'esquema de cobertura i l'inventari privat són a `SERVEIS_OPERATIUS.md`. La reserva real continua pendent. El full de ruta predictiu global, incloses totes les categories d'Oci, consta a `PROJECT_STATUS.md`.
 
 ## FIN-B06-T10 — Predicció operativa de Serveis
 

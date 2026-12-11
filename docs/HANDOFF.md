@@ -2,10 +2,11 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T10, a partir de `ae8ba5e`.
+**Darrer treball del bloc 6** — FIN-B06-T11.1, a partir de `b5d0b9b69168c052e1b10aedc8599ec81c841ef4`.
 
 ## Current state
 
+- **T11.1.** T10.1 superada segons el propietari. `docs/BLOCK_06_STATUS.md` conserva els resultats de desenvolupament i la seva procedència. DEC-053 congela R1, registre original, els baselines operatius de T10 i EXP-36 de T09.1 per puntuar la reserva en dues modalitats. `docs/SERVEIS_OPERATIUS.md` conté les claus, les regles d'absència, les mètriques i l'ordre de T11.2. Les proves de Codex són sintètiques i consten a `docs/WORK_LOG.md`.
 - **T10.** `predir_serveis()` reutilitza els baselines de registre i el calibratge T09. R1 és la referència conservadora, amb R0 condicionada a completesa acreditada. El diagnòstic `predir` exporta OP-01–07. DEC-052 i `docs/SERVEIS_OPERATIUS.md` descriuen el contracte, l'adaptació futura a `app_next` i les comandes de T11.
 - **T09.1.** El propietari comunica 64/64 unitats i coincidència d'EXP-28 amb T17.1. La via original dóna suport a alguns rangs mensuals del 80%, amb 19/48 de cobertura orientativa R1 de WiFi. Els resultats agregats, l'efecte de les correccions i la procedència consten a `docs/BLOCK_06_STATUS.md`.
 - **T17.1.** El propietari comunica 128/128 unitats, coincidència de les 16 taules comunes amb T16.3, cap predicció elèctrica pura i cap millora conjunta consistent dels candidats de gas. EXP-31–34 i els agregats es documenten a `docs/BLOCK_06_STATUS.md`. L'evidència correspon a desenvolupament.
@@ -25,7 +26,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-Per a T11, executar la simulació local de desenvolupament de `docs/SERVEIS_OPERATIUS.md`, revisar OP-01–07 i congelar la configuració abans de l'avaluació amb la reserva. El procediment per obtenir prediccions actuals també hi consta. EXP-30 continua disponible per a l'auditoria focal de gas.
+Per a T11.2, el propietari prepararà l'inventari privat i els CSV separats d'entrenament i puntuació. L'ordre `avaluar-reserva` documentada genera les dues modalitats i el ZIP local quan s'autoritzi l'avaluació real. EXP-30 continua disponible per a l'auditoria focal de gas.
 
 ## References
 
