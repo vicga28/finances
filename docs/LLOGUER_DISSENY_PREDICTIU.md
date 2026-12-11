@@ -4,7 +4,7 @@
 
 T18 obre la fase de Lloguer amb una auditoria estàtica i una proposta de disseny. El primer lliurable funcional proposat és un calendari de càrrecs coneguts, per obligació i mes, amb totals parcials explícits. La primera versió de Serveis queda tancada d'acord amb DEC-054 i amb la primera emissió operativa T11.4 comunicada pel propietari. [Estat del Bloc 6](BLOCK_06_STATUS.md#fin-b06-t114--primera-emissió-operativa-de-serveis)
 
-Les seccions de T18 descriuen l'auditoria i la proposta originals. Per configurar o integrar el motor, apliqueu el [contracte operatiu de T19](#fin-b06-t19--contracte-operatiu).
+Les seccions de T18 descriuen l'auditoria i la proposta originals. La primera versió operativa queda tancada a T22. [Configuració i API de T19](#fin-b06-t19--contracte-operatiu) · [Selecció, validació i integració vigents](#fin-b06-t212-i-t22--selecció-i-tancament-operatiu)
 
 ## Inventari i diagnòstic
 
@@ -212,14 +212,14 @@ La revisió va comptar 215 moviments de conciliació. La manca de coincidència 
 
 | Model | Aplicació i suport mínim |
 |---|---|
-| `ultim_rebut` | IBI i assegurança. Últim rebut ordinari de la mateixa fracció o renovació del règim admès. Mínim un rebut dins la cohort. És la referència provisional d'emissió. |
+| `ultim_rebut` | IBI i assegurança. Últim rebut ordinari de la mateixa fracció o renovació del règim admès. Mínim un rebut dins la cohort. És el model d'emissió seleccionat a T22. |
 | `ultim_cicle` | IBI. Import de la mateixa fracció de l'últim cicle ordinari observat complet. Mínim un cicle del règim admès. |
 | `mediana` | IBI i assegurança. Tres darrers rebuts de la mateixa fracció o renovació del règim admès. |
 | `tendencia` | Experimental. Quatre rebuts de la mateixa fracció o renovació en anys consecutius. Aplica la variació anual mitjana entre els extrems al darrer rebut, fins a dos anys endavant. Els imports projectats no positius queden absents. |
 
 `predir_lloguer(..., estimar=True)` activa la via estimada per defecte a l'API. `estimar=False` reprodueix la via de T19.2b. La fase inferida pot situar una quota coneguda o deixar l'import pendent fins que hi hagi suport. L'origen del calendari per càrrec és `acreditat`, `inferit` o `absent`. Els resums conserven `origens_calendari`. `origen_import` distingeix `contractual`, `quota_vigent_projectada`, `estimat`, `absent` i `mixt`. Un zero fora de fase inferida és estructural i conserva la procedència inferida. Un rebut futur confirmat que ocupa el lloc d'una quota s'introdueix amb `substituir`, amb la seva vigència i disponibilitat. `extra` representa un compromís additiu. Les substitucions, revisions, anul·lacions, venciments i ajornaments acreditats prevalen. Un ajornament sense import conserva la quota del mes base, que pot ser estimada quan hi ha suport. Si consta un pagament referenciat però l'import programat segueix pendent d'acreditar, el saldo queda absent.
 
-Un mes base acreditat que contradiu la fase inferida deixa la fase i les quotes ordinàries afectades pendents, amb traça dels càrrecs confirmats. Els totals i acumulats 3/6/12 complets exigeixen tots els imports del seu abast. Si en falta algun, el subtotal suma els imports assignables. L'abast dels extraordinaris continua limitat als compromisos coneguts. La selecció definitiva i la incertesa pròpia de Lloguer queden pendents.
+Un mes base acreditat que contradiu la fase inferida deixa la fase i les quotes ordinàries afectades pendents, amb traça dels càrrecs confirmats. Els totals i acumulats 3/6/12 complets exigeixen tots els imports del seu abast. Si en falta algun, el subtotal suma els imports assignables. L'abast dels extraordinaris continua limitat als compromisos coneguts.
 
 ### Diagnòstic local T20
 
@@ -260,10 +260,79 @@ Amb `--avaluacio-retrospectiva`, l'exercici `periodicitat_actual_retrospectiva` 
 
 El ZIP d'estimacions manté LL-01–06 i afegeix procedència de calendari a LL-01–04. El manifest registra els paràmetres efectius, els mínims i les empremtes de fonts i codi. S'exporten mesos i àlies a les noves taules, sense dies ni identificadors originals del registre, textos lliures o rutes. Els imports diagnòstics continuen sent privats. Deseu els CSV i ZIPs fora del repositori.
 
-### Protocol real de comparació abans de seleccionar model
+### Protocol de comparació retrospectiva de T20 i T21.1
 
 1. Comenceu amb el diagnòstic d'emissió i reviseu LL-07–11. Identifiqueu el nombre de cicles complets per règim, les fraccions amb cobertura, els canvis aparentment anuals o fraccionats i els casos que requereixen confirmar la naturalesa o la completesa. Mantingueu els casos ambigus visibles.
 2. Trieu els orígens de desenvolupament després d'inventariar la cobertura. Cada origen és el dia 1, reutilitza R1 i emet H1–H12. La data d'avaluació fixa un tall R1 independent per als reals. La completesa declarada s'aplica al real, i la mostra d'entrenament es reconstrueix únicament amb el registre admès a cada origen. En l'escenari as-of escàs, l'exercici retrospectiu informa sobre l'aptitud del patró sota la periodicitat actual. Les emissions conservades prospectivament aportaran evidència contractual i de registre al seu origen.
 3. Separeu l'ocurrència del flux bancari i de l'import ordinari. LL-12 conserva el flux net total disponible i l'import ordinari quan l'atribució és unívoca. L'ocurrència compara la presència de càrrec ordinari mensual. El desplaçament és mes real menys mes previst, amb coincidències exactes i parells unívocs de fals positiu i fals negatiu a un mes dins la mateixa emissió. L'import condicional requereix càrrec a tots dos costats. El residual és real menys predicció. El biaix és predicció menys real.
 4. Compareu MAE, RMSE i biaix sobre les mateixes claus, amb recompte potencial, previst, real i aparellat. LL-14 torna a calcular les mètriques dins de la intersecció de cada parell. Els acumulats exigeixen tots els mesos per costat. Reviseu el denominador per règim i nombre de cicles diferents. Els orígens solapats poden compartir rebuts i reals.
-5. Si el suport és escàs, mantingueu l'últim rebut com a referència provisional i preserveu emissions prospectives fins a disposar de més cicles. Compareu la mediana i l'últim cicle quan hi hagi suport en més d'un cicle objectiu. Considereu la tendència només com a experiment i demaneu evidència repetida fora de l'entrenament abans de seleccionar-la. Fixeu una reserva prospectiva en una actuació posterior, després d'inventariar el suport i congelar els candidats i criteris.
+5. Si el suport és escàs, preserveu les emissions de l'últim rebut fins a disposar de més cicles. Compareu la mediana i l'últim cicle quan hi hagi suport en més d'un cicle objectiu. Considereu la tendència com a experiment i demaneu evidència repetida fora de l'entrenament abans de seleccionar-la.
+
+## FIN-B06-T21.2 i T22 — Selecció i tancament operatiu
+
+### Evidència de T20.1 i T21.1
+
+El propietari comunica els resultats de les dues execucions privades, revisades externament. Codex ha auditat el contracte del codi i ha executat proves sintètiques.
+
+- **T20.1, emissió per a 2027.** 60/60 previsions individuals disponibles, amb 41 imports positius i 19 zeros estructurals. Els 12 totals mensuals i els tres acumulats són complets. La revisió confirma claus úniques, preservació exacta de les 36 previsions contractuals de T19.2b i inferència satisfactòria de la fase d'IBI i assegurança.
+- **T21.1, comparació retrospectiva.** Escenari `periodicitat_actual_retrospectiva`, 32 orígens mensuals, H1–H12, R1 i 40 mesos de cobertura declarada per concepte. LL-12, LL-13, LL-14 i LL-15 tenen 3.456, 432, 1.920 i 864 files, respectivament. La revisió confirma claus úniques a LL-12 i LL-15, els talls nominals R1, la coincidència de les empremtes de fonts i codi amb T20.1 i LL-01–06 idèntiques byte a byte amb T20.1. També es van recalcular correctament els imports operatius i els acumulats.
+
+La revisió no acredita independentment la completesa del registre ni la disponibilitat històrica de les files. La periodicitat actual és una dada de l'exercici retrospectiu. L'evidència descriu el desenvolupament amb aquesta periodicitat. La validació contractual històrica acreditada i una reserva independent queden obertes.
+
+### Models congelats
+
+| Component | Regla d'emissió |
+|---|---|
+| Hipoteca | Calendari contractual, amb venciment inclusiu. |
+| Reformes | Calendari contractual, amb venciment inclusiu. |
+| Comunitat | Continuïtat de la quota vigent segons el calendari i les revisions aprovades visibles. |
+| IBI | `ultim_rebut` de la mateixa fracció del règim comparable quan l'import és desconegut. |
+| Assegurança | `ultim_rebut` de la renovació comparable quan l'import és desconegut. |
+
+**IBI.** En els 174 casos mensuals aparellats entre `ultim_rebut` i `ultim_cicle`, les 58 comparacions condicionals amb cobrament provenen de 7 rebuts diferents. `ultim_rebut` redueix aproximadament un 20,2% el MAE condicional i millora els errors acumulats en les finestres comparables de 3, 6 i 12 mesos. Els casos puntuables de `mediana` i `tendencia` són mesos sense cobrament. La precisió dels seus imports positius queda per avaluar.
+
+**Assegurança.** `ultim_rebut` millora `mediana` en suport aparellat. `tendencia` redueix considerablement l'error de l'última prima, amb 10 comparacions condicionals que provenen d'una sola renovació real. Les 26 comparacions condicionals de l'última prima cobreixen tres renovacions diferents. Aquest suport temporal manté l'última prima com a regla operativa.
+
+Els models seleccionats registren 0 errors d'ocurrència en 174 casos aparellats d'IBI i en 318 d'assegurança. Diversos orígens i horitzons poden apuntar al mateix rebut o al mateix cicle. Els denominadors de comparació compten emissions aparellades i el suport temporal es llegeix amb els rebuts i cicles diferents. Es mantenen `ultim_cicle` per a IBI i `mediana` com a comparadors, i `tendencia` com a candidat experimental.
+
+Les regles coincideixen amb `predir_lloguer(..., estimar=True, model_import="ultim_rebut")` i amb l'emissió del CLI `--mode estimacions`. El CLI conserva `contractual` com a mode per defecte. El calendari de les quotes i els càrrecs confirmats disponibles a l'origen tenen prioritat sobre les estimacions. [Motor](../previsio_lloguer.py) · [Diagnòstic](../diagnostic_lloguer.py)
+
+### Incertesa de la primera versió
+
+| Font | Lectura operativa |
+|---|---|
+| Error estadístic d'import | Mesureu l'error condicional quan el rebut ordinari es preveu i s'observa amb atribució unívoca. En aquesta mostra, els dos models seleccionats tendeixen a subestimar els imports. L'observació queda limitada a la mostra i es manté el punt emès sense correcció automàtica del biaix. |
+| Error de calendari | Mesureu falsos positius, falsos negatius i desplaçament en mesos si hi ha una correspondència unívoca. Conserveu la procedència acreditada o inferida també als zeros estructurals. |
+| Continuïtat de quotes | La quota vigent de Comunitat es projecta mentre manté vigència. Variacions de quota conegudes s'incorporen des de l'origen en què són admissibles. |
+| Canvis contractuals futurs | Revisions, liquidacions, ajornaments o fraccionaments encara desconeguts poden canviar el calendari o l'import. Un fet confirmat actualitza les emissions posteriors des de la seva disponibilitat i segons la vigència. |
+| Extraordinaris desconeguts | L'abast de la previsió comprèn els compromisos coneguts. Els que tenen mes o import pendent es reflecteixen en la completesa. Els que encara es desconeixen queden fora de l'abast. |
+
+La mostra de càrrecs positius és insuficient per acreditar intervals predictius nominals robustos. La versió emet punts, estats i procedència, sense intervals del 80% o del 95%, marges a partir dels errors extrems ni calibratge de Serveis.
+
+### Protocol prospectiu
+
+1. **Arxiveu l'emissió original.** Preserveu el ZIP original de T20.1 per a 2027 com a primera referència. Per a cada emissió posterior, useu el diagnòstic existent amb `--mode estimacions` i una destinació nova en un directori privat fora del repositori. Doneu-li un nom únic per origen i identificador d'emissió. Comproveu que el nom sigui lliure abans de cridar el CLI, perquè l'exportador substitueix atòmicament un ZIP existent. Conserveu el ZIP com a còpia de només lectura i el seu SHA-256 en un índex privat. Una revisió conserva l'emissió anterior i rep un identificador nou.
+2. **Conserveu la traça disponible en aquell moment.** El manifest documenta origen, horitzó, R1, tall, identificador i data del snapshot d'obligacions, disponibilitat declarada del snapshot de moviments quan consta, empremtes de les fonts i del codi, versions d'entorn i model d'emissió. Preserveu amb accés privat els snapshots originals i la declaració de cobertura i disponibilitat usada. LL-01 conserva el calendari, el model quan s'ha estimat, els imports programats i pendents i la traça contractual. LL-02–04 contenen la predicció emesa per concepte, per mes i per acumulat. LL-11 conté comparadors i candidats experimentals, que queden fora del punt operatiu. Si se'n volen puntuar prospectivament els imports, cal conservar-ne els candidats emesos aleshores i documentar-ne l'aptitud i l'abast.
+3. **Tanqueu els reals en un artefacte separat.** Fixeu la data de consulta i el seu tall R1, mes de consulta menys dos mesos. Useu només mesos complets declarats fins al tall amb el snapshot i les files disponibles a la consulta. Un mes complet sense moviments ni incidències té un real de zero. Si falta evidència de completesa o hi ha incidències que impedeixen atribuir el real, deixeu-lo absent amb la causa. Preserveu el snapshot de puntuació, les seves empremtes i la clau d'enllaç entre emissió, horitzó, mes objectiu i concepte. A l'emissió i a la puntuació, verifiqueu que la cobertura es limiti a mesos ja tancats a la captura i que les dates de registre i disponibilitat de les files siguin compatibles amb el snapshot.
+4. **Puntueu contra el ZIP immutable.** Reporteu ocurrència ordinària i desplaçament, error d'import amb signe `previst − real`, MAE i error condicional a càrrecs ordinaris a tots dos costats. Per al flux mensual, useu el real net signat en convenció de sortida positiva i distingiu regularitzacions i extraordinaris. Puntueu l'acumulat H1–H3, H1–H6 o H1–H12 quan les dues finestres siguin completes. Registreu els recomptes de previstos, reals disponibles, parells, rebuts diferents i cicles diferents per règim. Conserveu les revisions de puntuació per separat i mantingueu separades les sèries operatives i les experimentals. Useu LL-12–15 com a referència de mètriques. El rolling-origin recalcula prediccions i per tant no serveix de font per recuperar una emissió immutable.
+5. **Reviseu amb evidència nova.** Reobriu la selecció quan hi hagi prou nous cicles diferents comparables per analitzar si els errors es repeteixen, o un canvi de règim acreditat. Les desviacions petites individuals queden registrades per a la revisió conjunta. Un fet contractual confirmat entra a l'emissió següent segons vigència i disponibilitat amb independència d'aquesta revisió.
+
+### Contracte per al futur compositor de Fixe
+
+Els motors es consumeixen per separat, amb fonts injectades. `Llibreta_estalvis/DATA` és el registre autoritatiu i `Llibreta_estalvis/obligacions` és la configuració contractual privada. `finances_streamlit` manté les funcions auxiliars existents (`limits`, `af`, `bf`, `last_row`). L'accés directe a fonts i la integració visual requereixen coordinació amb el Bloc 7. Els motors de càlcul són independents de Google Sheets i Streamlit.
+
+| Aspecte | Contracte de consum |
+|---|---|
+| Clau comuna | Origen d'emissió, `Tipus=Fixe`, categoria, concepte o servei, mes objectiu i horitzó. Per als totals de categoria useu una fila per categoria i mes. H1 és el mes natural posterior a l'origen. Alineeu l'origen, la política R1 i els mesos, i preserveu els talls efectius i la traça de cada font. |
+| Punts i convenció | Lloguer `mensual` i `conjunt` aporten `import_eur` i `subtotal_conegut_eur`. Serveis `mensual` i `conjunt` aporten `prediccio_eur` i, per a totals parcials, `import_parcial_conegut_eur`. Normalitzeu el tipus numèric a una representació monetària en EUR i la clau mensual a un únic format (Lloguer `Period[M]`, Serveis inici de mes). Tots dos presenten les sortides positives. La conciliació conserva el signe del registre. |
+| Disponibilitat i zeros | Conserveu estat, motius i procedència. Un zero estructural és un punt disponible, acreditat quan deriva del calendari confirmat i inferit quan deriva de la fase inferida. Un càrrec ja pagat amb saldo zero és disponible. Una absència queda nul·la. En sumar, useu el total complet o el subtotal del mateix component una sola vegada. Un total de Fixe complet requereix totes les categories en abast completes i un inventari d'abast verificat. |
+| Finestres i traça | Construïu H3, H6 i H12 des d'H1 sobre els mateixos mesos. Publiqueu un total només amb cobertura completa i, quan pertoqui, el subtotal conegut separat. Lloguer emet acumulats només per a finestres cobertes per l'horitzó sol·licitat. Serveis pot retornar una finestra de total absent amb subtotal. Mantingueu les claus de model, snapshot, política, calendari, imports i abast d'extraordinaris coneguts. |
+| Incertesa i privacitat | Preserveu la incertesa de Serveis amb la seva cohort i fiabilitat. Lloguer aporta estats i procedència. Un interval conjunt exigeix suport i dependències estimats conjuntament. Mantingueu els snapshots i ZIPs privats. Els ZIPs minimitzen identificadors i textos però contenen imports i metadades temporals. |
+
+[API de Lloguer](#api-per-al-bloc-7) · [API i taules de Serveis](SERVEIS_OPERATIUS.md#sortides-i-contracte-amb-app_next)
+
+### Verificació del contracte i límit temporal detectat
+
+La revisió del motor i les proves focals cobreixen H1, signe de sortida, totals i subtotals, zeros acreditats i inferits, darrera quota inclusiva, R1, disponibilitat de versions i càrrecs confirmats, i exportació reproduïble amb àlies i sortida fora del repositori. Lloguer diferencia el tall R1 dels moviments de la disponibilitat a l'origen i la vigència de la configuració contractual. En compartir un origen amb Serveis, cada motor manté les seves regles d'elegibilitat i publica la seva traça.
+
+Una comprovació sintètica addicional confirma que, si un snapshot de moviments és disponible a l'origen, Lloguer pot admetre una fila amb registre i disponibilitat posteriors a la data declarada del snapshot si compleix el tall R1. També pot puntuar com a zero un mes declarat complet posterior al snapshot. Serveis té restriccions addicionals de snapshot i de disponibilitat per fila. La primera versió de Lloguer pressuposa metadades coherents i el protocol prospectiu exigeix comprovar aquesta coherència a l'entrada. La validació automàtica de la coherència entre snapshot, files i cobertura queda pendent de disseny i regressió abans d'automatitzar la integració. Aquesta troballa no permet atribuir una incidència a T20.1 o T21.1 amb el resum disponible. [Normalització de Lloguer](../conciliacio_lloguer.py) · [Puntuació retrospectiva](../avaluacio_lloguer.py) · [Disponibilitat a Serveis](SERVEIS_OPERATIUS.md#entrades-i-disponibilitat)

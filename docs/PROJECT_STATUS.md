@@ -6,7 +6,7 @@ El Bloc 6 global continua obert. La primera versió operativa de Serveis queda t
 
 1. Infraestructura predictiva comuna amb objectius, dates de disponibilitat, backtesting i traçabilitat reutilitzables.
 2. Primera versió operativa de Serveis completada. T11.2 aporta evidència descriptiva de sis mesos i DEC-054 conserva els baselines i la incertesa.
-3. Lloguer amb primer diagnòstic contractual real T19.2b comunicat pel propietari i candidats d'IBI i assegurança T20 validats sintèticament. Pendent comparar-los amb el registre privat i avaluar emissions prospectives.
+3. Primera versió operativa de Lloguer tancada segons DEC-057, amb l'emissió T20.1 per a 2027 i la comparació retrospectiva T21.1 comunicades pel propietari i revisades externament. Pendent puntuar emissions prospectives i coordinar la integració amb el Bloc 7.
 4. Consolidació predictiva de la resta de categories de Fixe.
 5. Caracterització i predicció de totes les categories d'Oci. Estudiar recurrència, freqüència i magnitud, estacionalitat, tendències, canvis estructurals, despesa esporàdica o extraordinària i despesa planificada.
 6. Predicció d'ingressos.
@@ -26,7 +26,26 @@ Calendari contractual mensual amb versions per vigència i disponibilitat, conci
 
 ### FIN-B06-T20 — Candidats per a IBI i assegurança
 
-Candidats d'import i d'ocurrència amb suport explícit per règim, projecció contractual prioritària i avaluació sintètica rolling-origin. El diagnòstic local exporta LL-07–16 en mode estimat. Queden pendents les proves reals de desenvolupament, la selecció de model i la validació prospectiva. [Estimacions i protocol](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t20--estimacions-dibi-i-assegurança)
+Candidats d'import i d'ocurrència amb suport explícit per règim, projecció contractual prioritària i avaluació sintètica rolling-origin. El diagnòstic local exporta LL-07–16 en mode estimat. T21.2 i T22 recullen la selecció a partir del desenvolupament comunicat. [Estimacions i protocol](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t20--estimacions-dibi-i-assegurança)
+
+### FIN-B06-T21.2 i T22 — Tancament de Lloguer
+
+Calendari contractual per a hipoteca i reformes, continuïtat de quota per a Comunitat i `ultim_rebut` per a IBI i assegurança. La primera versió conserva punts i procedència, i es proposa avaluar els errors contra emissions originals arxivades. La caracterització d'incertesa és descriptiva. [Selecció, protocol prospectiu i contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t212-i-t22--selecció-i-tancament-operatiu)
+
+### Fase següent — Inventari de la resta de Fixe
+
+L'inventari estàtic confirma dues categories amb motor propi, `Lloguer` (hipoteca, reformes, Comunitat, IBI i assegurança de la llar) i `Serveis` (Aigua, Electricitat, Gas i WiFi). `dataframe.py` i `visavis_v8.py` deriven les categories de Fixe dels moviments. `forecast.py` conté una agrupació exploratòria per `Categoria` i `Concepte` i un pivot de categories, amb zeros de farciment de presentació. El codi disponible permet identificar les dues categories anteriors. L'existència i la composició d'altres sèries de Fixe s'han d'obtenir del diagnòstic autoritzat. [Agregació](../dataframe.py) · [Inventari exploratori](../forecast.py)
+
+| Desenvolupament reutilitzable | Aplicació a l'inventari |
+|---|---|
+| `normalitzacio_moviments.py` i `conciliacio_lloguer.py` | Parseig de dates i imports, signe original i convenció de sortida, diagnòstic de moviments invàlids o potencialment duplicats. La classificació i les regles d'atribució són pròpies de cada categoria. |
+| `configuracio_obligacions.py`, `historic_lloguer.py` i `previsio_lloguer.py` | Separació entre R1 del registre i disponibilitat contractual, cicles observats amb procedència, compromisos futurs amb vigència i tractament d'absències i subtotals. Les cadències i cohorts d'IBI i assegurança corresponen als seus components. |
+| `previsio_serveis.py` i `avaluacio_lloguer.py` | Claus per origen i mes, inventari de suport, mètriques d'ocurrència i d'import i comparació aparellada sobre objectius i finestres complets. |
+| `exportacio_diagnostics.py` i `diagnostic_lloguer.py` | Exportació ZIP local, empremtes, inventari de taules i reducció de camps d'identificació. |
+
+El següent lliurable proposat és un diagnòstic agregat a partir d'un CSV local explícitament autoritzat. Filtreu `Tipus=Fixe` i aparteu les sèries cobertes pels motors de Lloguer i Serveis. Inventarieu per categoria i concepte, amb àlies quan calgui, i conserveu una fila de casos sense etiqueta o amb classificació ambigua. Registreu la cobertura observable i els mesos exclosos, incidències de signe, possibles duplicats i classificacions dubtoses. Deduïu zeros només de mesos complets. Per sèrie, calculeu recomptes de moviments i mesos coberts i actius, distribució agregada dels imports i separacions entre càrrecs. Senyaleu cadències repetides, canvis persistents de fase, freqüència o nivell, i càrrecs irregulars i extraordinaris candidats, amb els mesos i cicles diferents que donen suport a cada senyal. Les marques són indicis per confirmar amb el propietari abans de triar què es pot calendaritzar, estimar o tractar com a escenari.
+
+El resultat es pot conservar com a ZIP privat amb taules agregades d'inventari, cobertura, recurrències i incidències, més manifest d'origen, tall, paràmetres i empremtes. Ometeu dies de cobrament, moviments individuals, textos lliures i referències de comptes. Reviseu l'assignació de cada sèrie abans d'estendre l'abast de Fixe al compositor. Aquesta fase defineix l'inventari descriptiu previ als predictors i conserva l'ordre del full de ruta fins a pressupostos i escenaris.
 
 ## FIN-B06-T16 — Via predictiva operativa (2026-12-10)
 

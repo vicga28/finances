@@ -1,16 +1,26 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T20) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T21.2 i T22) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
 
+## FIN-B06-T21.2 i T22 — Primera versió operativa de Lloguer
+
+T21.2 documenta la selecció i la incertesa. T22 tanca la primera versió operativa amb les regles de `042953b`. La DEC-057 consolida calendari contractual per a hipoteca i reformes, continuïtat de la quota vigent per a Comunitat i `ultim_rebut` comparable per a IBI i assegurança. `ultim_cicle` i `mediana` continuen com a comparadors, i `tendencia` queda experimental. [Decisió tècnica](TECHNICAL_DECISIONS.md#dec-057--primera-versió-operativa-de-lloguer-fin-b06-t212-i-t22)
+
+El propietari comunica T20.1 amb 60/60 previsions disponibles per a 2027 i T21.1 amb 32 orígens retrospectius H1–H12 en R1. La revisió externa comprova la integritat de les emissions i de les taules. La completesa declarada i la disponibilitat històrica continuen sense acreditació independent. La mostra de rebuts positius sustenta una caracterització descriptiva de l'error. La puntuació prospectiva partirà del ZIP original de T20.1 i de reals admissibles segons R1. [Resultats, límits i protocol](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t212-i-t22--selecció-i-tancament-operatiu)
+
+**Proves sintètiques de Codex amb `ferms`.** 50 proves focals de Lloguer i 407 de la suite analítica del Bloc 6, incloses les regressions de Serveis. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t212-i-t22--tancament-operatiu-de-lloguer)
+
+El Bloc 6 continua amb l'inventari de la resta de Fixe. L'accés directe a fonts i la integració visual de Lloguer requereixen coordinació amb el Bloc 7. Abans d'automatitzar la integració, cal validar la coherència temporal entre snapshot, dates de files i cobertura declarada. [Contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#contracte-per-al-futur-compositor-de-fixe) · [Diagnòstic proposat](PROJECT_STATUS.md#fase-següent--inventari-de-la-resta-de-fixe)
+
 ## FIN-B06-T20 — Estimacions d'IBI i assegurança
 
-Fase amb suport de cicles consecutius, imports provisionals per fracció o renovació i prioritat dels fets contractuals coneguts. L'històric, el calendari, els candidats i la comparació rolling-origin comparteixen R1 i tracen els motius d'absència. LL-07–16 amplien el ZIP reproduïble. L'últim rebut comparable és la referència provisional. La tria definitiva, la reserva i la incertesa queden pendents de l'evidència real. [Protocol, comandes i taules](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t20--estimacions-dibi-i-assegurança)
+Fase amb suport de cicles consecutius, imports provisionals per fracció o renovació i prioritat dels fets contractuals coneguts. L'històric, el calendari, els candidats i la comparació rolling-origin comparteixen R1 i tracen els motius d'absència. LL-07–16 amplien el ZIP reproduïble. T20 va usar l'últim rebut comparable com a referència provisional, consolidada a T22. [Protocol, comandes i taules](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t20--estimacions-dibi-i-assegurança)
 
-**Validació sintètica de Codex amb `ferms`.** 50 proves focals de Lloguer i 21 regressions de Serveis i normalització, amb l'avís conegut d'AnyIO/pytest. L'avaluació i l'exportació reals queden pendents. La suite analítica completa i les suites d'`app_next` i transversal queden fora d'aquesta passada. [Proves i punt de partida](WORK_LOG.md#2026-12-11--fin-b06-t20--estimació-i-avaluació-de-lloguer)
+**Validació sintètica de Codex amb `ferms` a T20.** 50 proves focals de Lloguer i 21 regressions de Serveis i normalització, amb l'avís conegut d'AnyIO/pytest. [Proves i punt de partida](WORK_LOG.md#2026-12-11--fin-b06-t20--estimació-i-avaluació-de-lloguer)
 
 **T19.2b, resum del propietari.** La fulla privada `obligacions` ja és operativa. La revisió externa del ZIP contractual va verificar 60 línies de calendari, 60 previsions per concepte i 215 files de conciliació. De les 60 previsions, 36 eren disponibles i 24 absents, amb 12 subtotals mensuals i 3 acumulats parcials. Es van verificar unicitat i tall R1. [Abast i límits de l'evidència](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t192b--primer-diagnòstic-contractual-amb-fonts-privades)
 
