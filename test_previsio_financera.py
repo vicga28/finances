@@ -11,9 +11,11 @@ import pandas as pd
 import pytest
 
 from avaluacio_financera import PuntAvaluacio, avaluar_finances
+from avaluacio_fixe_financer import _punts_lloguer
+from conciliacio_lloguer import normalitzar_lloguer
 from diagnostic_ingressos import main as emitir_ingressos
 from diagnostic_oci import main as emitir_oci
-from diagnostic_previsio_financera import TAULA_01, TAULA_03, TAULA_05, TAULA_07, main
+from diagnostic_previsio_financera import TAULA_01, TAULA_02, TAULA_03, TAULA_04, TAULA_05, TAULA_07, TAULA_08, main
 from diagnostic_previsio_fixe import main as emitir_fixe
 from previsio_financera import DIRECCIONS, Emissio, FontRegistre, comparar_fonts, compondre_finances
 from previsio_ingressos import HIBRID, SELECCIO_INICIAL
@@ -153,6 +155,48 @@ def test_avaluacio_aparellada_biaix_i_finestres_separades():
         avaluar_finances(ingressos=[replace(inc[0], tall=pd.Period("2026-03"))], referencia=referencia)
 
 
+def test_avaluacio_usa_la_interseccio_i_compta_finestres_disjuntes():
+    referencia = date(2026, 2, 1)
+    fonts = {c: [] for c in ("ingressos", "lloguer", "serveis", "oci")}
+    for base in pd.period_range("2025-01", "2025-05", freq="M"):
+        for h in range(1, 4):
+            for nom, (punt, real) in zip(fonts, ((90, 100), (40, 35), (7, 9), (15, 20))):
+                compatible = nom != "serveis" or base != pd.Period("2025-02", freq="M")
+                fonts[nom].append(PuntAvaluacio(base.start_time.date(), base + h, base - 2, referencia,
+                                               punt, real, True, "proxy_R1" if nom == "lloguer" else "acreditada",
+                                               compatible))
+    detall, resum = avaluar_finances(**fonts, referencia=referencia)
+    acumulats = detall.query("finestra == 'acumulada'")
+    assert acumulats.fixe_error_eur.dropna().tolist() == [Decimal(9)] * 4
+    assert acumulats.despeses_error_eur.dropna().tolist() == [Decimal(-6)] * 4
+    assert acumulats.balanc_error_eur.dropna().tolist() == [Decimal(-24)] * 4
+    balanc = resum.query("finestra == 'acumulada' and serie == 'balanc' and disponibilitat == 'proxy_R1' and horitzo == 3").iloc[0]
+    assert (balanc.puntuables, balanc.mesos_objectiu_diferents, balanc.finestres_disjuntes) == (4, 7, 2)
+    ingressos = resum.query("finestra == 'acumulada' and serie == 'ingressos' and disponibilitat == 'proxy_R1' and horitzo == 3").iloc[0]
+    assert (ingressos.puntuables, ingressos.aparellats_amb_balanc, ingressos.mae_aparellat_eur) == (0, 4, 30)
+
+
+def test_proxy_lloguer_detecta_quota_nova_i_canvi_sostingut_sota_r1():
+    mesos = pd.period_range("2024-01", "2024-07", freq="M")
+    dades = [moviment(m, "40" if m.month < 5 else "55", concepte="Quota A", categoria="Lloguer", Tipus="Fixe")
+             for m in mesos]
+    dades += [moviment(m, "6", concepte="Quota B", categoria="Lloguer", Tipus="Fixe") for m in mesos[-3:]]
+    despres = pd.Period("2024-10", freq="M")
+
+    def reconstruir(tall, cobertura):
+        origen = (tall + 2).start_time.date()
+        files = normalitzar_lloguer(pd.DataFrame(dades), origen, tall, None, set(), 1)
+        return _punts_lloguer(files, tall, cobertura, 1, [despres])
+
+    abans, _, _ = reconstruir(mesos[3], set(mesos))
+    parcial, _, _ = reconstruir(mesos[4], set(mesos))
+    actual, estat, suport = reconstruir(mesos[-1], set(mesos))
+    buit, _, _ = reconstruir(mesos[-1], set(mesos) - {mesos[-2]})
+    assert abans[despres] == 40 and parcial[despres] is None
+    assert actual[despres] == 61 and estat == "cadencia_inferida" and suport["conceptes_amb_cadencia"] == 2
+    assert buit[despres] is None
+
+
 def _convertir_arxiu_ingressos(entrada, sortida):
     # La fixture passa per l'exportador real, amb les metadades de versió de T29.2.
     with ZipFile(entrada) as src, ZipFile(sortida, "w") as dst:
@@ -168,19 +212,26 @@ def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path):
     data += [moviment("2024-05", "80"), moviment("2024-11", "83", naturalesa="devolucio"),
              moviment("2024-12", "9", Tipus="Estalvi")]
     data += [moviment(m, "30.25", Tipus="Oci", categoria="Compres")
-             for m in pd.period_range("2023-07", "2025-01")]
+             for m in pd.period_range("2023-07", "2025-01", freq="M")]
     data += [moviment("2023-10", "15", Tipus="Oci", categoria="Transferencies"),
              moviment("2024-12", "90", Tipus="Oci", categoria="Transferencies", naturalesa="moviment_diners")]
+    data += [moviment(m, "40", Tipus="Fixe", categoria="Lloguer", concepte="Quota de prova")
+             for m in pd.period_range("2023-07", "2025-01", freq="M")]
+    data += [moviment("2024-08", "72")]
     moviments, moviments_t24, quotes = (tmp_path / nom for nom in ("data.csv", "fixe.csv", "quotes.csv"))
     registre = pd.DataFrame(data).fillna("")
     registre.to_csv(moviments, index=False)
     registre.to_csv(moviments_t24, index=False, sep=";")
     pd.DataFrame(cinc_quotes()).replace({"2027-01": "2025-01", "2027-02": "2025-02",
                                        "2027-04": "2025-04"}).to_csv(quotes, index=False)
+    disponibilitat = tmp_path / "disponibilitat.json"
+    disponibilitat.write_text(json.dumps({"completesa": {"fins_mes": "2024-12", "disponible_des_de": str(ORIGEN),
+                                                          "evidencia": "Declaracio sintetica"}}))
     fixe, oci, inc, nou_inc, conjunt = (tmp_path / f"{m}.zip" for m in ("t24", "t27", "t29", "inc", "t30"))
     emitir_fixe(["--moviments", str(moviments_t24), "--obligacions", str(quotes), "--origen", str(ORIGEN),
                  "--data-snapshot", str(ORIGEN), "--sortida", str(fixe),
-                 "--cobertura-des-de", "2023-07", "--cobertura-fins", "2024-12"])
+                 "--cobertura-des-de", "2023-07", "--cobertura-fins", "2024-12",
+                 "--disponibilitat", str(disponibilitat)])
     base = ["--moviments", str(moviments), "--data-captura", str(ORIGEN), "--referencia", str(ORIGEN),
             "--cobertura-des-de", "2023-07", "--cobertura-fins", "2024-12",
             "--cobertura-r1-des-de", "2023-07", "--cobertura-r1-fins", "2024-12",
@@ -189,7 +240,7 @@ def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path):
     emitir_ingressos([*base, "--origen", str(ORIGEN), "--model-nomina", SELECCIO_INICIAL, "--sortida", str(nou_inc)])
     _convertir_arxiu_ingressos(nou_inc, inc)
     ordre = ["--t24", str(fixe), "--t27", str(oci), "--t29", str(inc), "--moviments", str(moviments),
-             "--moviments-t24", str(moviments_t24), "--obligacions", str(quotes)]
+             "--moviments-t24", str(moviments_t24), "--obligacions", str(quotes), "--disponibilitat", str(disponibilitat)]
     main([*ordre, "--sortida", str(conjunt)])
     with ZipFile(conjunt) as export:
         manifest = json.loads(export.read("manifest.json"))
@@ -213,6 +264,36 @@ def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path):
             assert Decimal(fila.balanc_eur) == Decimal(fila.ingressos_eur) - Decimal(fila.despeses_eur)
         assert len(export.namelist()) == 8
         assert not any(b"Font sint" in export.read(nom) for nom in export.namelist())
+    calendari = tmp_path / "calendari.json"
+    calendari.write_text(json.dumps({"calendaris": [{"disponible_des_de": str(ORIGEN), "vigent_des_de": "2025-03",
+                                                     "mesos_addicionals": [8]}]}))
+    original = conjunt.read_bytes()
+    t31 = tmp_path / "t31.zip"
+    main([*ordre, "--t30", str(conjunt), "--calendari-retributiu", str(calendari), "--sortida", str(t31)])
+    assert conjunt.read_bytes() == original
+    with ZipFile(t31) as export:
+        meta = json.loads(export.read("manifest.json"))
+        actual = pd.read_csv(export.open(f"{TAULA_01}.csv"), dtype=str)
+        acumulats = pd.read_csv(export.open(f"{TAULA_02}.csv"), dtype=str)
+        contrast = pd.read_csv(export.open(f"{TAULA_04}.csv"))
+        detall_t31 = pd.read_csv(export.open(f"{TAULA_05}.csv"))
+        traca = pd.read_csv(export.open(f"{TAULA_08}.csv"))
+        assert meta["tasca"] == "FIN-B06-T31" and meta["avaluacio"]["balanc_puntuables_acreditats"] == 0
+        assert actual.query("mes_objectiu == '2025-05'").ingressos_eur.map(Decimal).item() == 100
+        assert actual.query("mes_objectiu == '2025-08'").ingressos_eur.map(Decimal).item() == 172
+        sense_extra = contrast.query("ambit == 'calendari_confirmat' and mes_objectiu == '2025-05'")
+        assert sense_extra.estat.eq("sense_addicional").all() and sense_extra.import_arxivat_eur.sum() == 80
+        assert len(sense_extra) == 2 and sense_extra.import_nou_eur.eq(0).all()
+        for camp in ("fixe_eur", "oci_eur", "despeses_eur"):
+            pd.testing.assert_series_equal(actual[camp], mensual[camp])
+        for fila in acumulats.itertuples():
+            assert Decimal(fila.balanc_eur) == sum(map(Decimal, actual.balanc_eur.iloc[:int(fila.horitzo)]))
+        camps = [c for c in detall.columns if c.startswith(("ingressos_", "oci_"))]
+        pd.testing.assert_frame_equal(detall[camps], detall_t31[camps])
+        assert detall_t31.balanc_error_eur.notna().any()
+        assert traca.query("serie == 'lloguer'").metode.eq("cadencia_observable_R1").all()
+        assert set(traca.serie) == {"lloguer", "serveis"}
+        assert not any(b"Quota de prova" in export.read(nom) for nom in export.namelist())
     with pytest.raises(SystemExit, match="2"):
         main([*ordre, "--sortida", str(conjunt)])
     sense_copia = tmp_path / "sense-copia.zip"

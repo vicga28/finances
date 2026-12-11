@@ -1,4 +1,20 @@
-# Previsió financera conjunta · FIN-B06-T30
+# Previsió i avaluació financera conjunta · FIN-B06-T30 i T31
+
+## T31 — Re-emissió i avaluació financera
+
+T31 exigeix l'emissió original de T30, les mateixes fonts verificades i un calendari retributiu privat. FIN-P01, FIN-P02 i FIN-P07 publiquen la nova emissió. FIN-P04 comprova que es mantinguin el nivell ordinari, Fixe, Oci i la suma dels punts. També indica els mesos amb addicional confirmat o exclòs i distingeix discrepàncies antigues atribuïbles a la precisió Decimal de l'acumulació interna. Es conserva el ZIP de T30 com a emissió original.
+
+FIN-P05 recupera els punts mensuals originals d'Ingressos i Oci de T30, a la mateixa referència de puntuació. FIN-P06 conserva les seves mesures marginals originals i aplica a totes les partides mesures sobre els casos comuns de balanç. Els errors són predicció menys real. Lloguer i Serveis sumen Fixe, Oci i Fixe sumen despeses, i el balanç resta les despeses dels ingressos. Cada mètrica de balanç surt dels errors signats dels casos amb la mateixa clau. Els mesos diferents compten la unió de mesos coberts. El recompte disjunt selecciona finestres pel seu final més primerenc i exigeix que una comenci després del final de l'anterior. Les etiquetes identifiquen la fase, el caràcter individual o aparellat i el grau d'acreditació. La validació temporal continua inspeccionada i la calibració conjunta queda pendent.
+
+### Reconstrucció de Fixe
+
+- **Serveis.** DEC-054 inclou sortides brutes en EUR segons el tipus de moviment. Els ingressos associats ja es compten a Ingressos. Si una sortida de Serveis també pertany a una altra partida, o falla la partició de Fixe, el cas queda fora de la composició. EXP-36 de T09.1 comparteix els baselines i aporta residuals amb data d'admissibilitat R1 teòrica. Aquesta data no acredita la visibilitat de la còpia ni la població de les files. EF-01 de T11.2 usa orígens i objectius compatibles en part, amb una previsió fixa i una d'actualitzada limitada a H1, declaracions de cobertura pròpies, una referència separada i residual amb signe real menys predicció. El manifest d'EF-01 no vincula el CSV dels reals amb una empremta de contingut. T31 torna a executar els punts amb el motor operatiu, l'origen, l'objectiu i el tall de cada clau de T30. Puntua sortides del mateix DATA només amb completesa de Serveis disponible a la referència, cobertura i qualitat suficients. Una declaració històrica absent es tradueix en reals absents. Els casos del registre reconstruït es marquen `proxy_R1` quan l'origen no n'acredita la disponibilitat.
+- **Lloguer.** LL-12 i LL-15 de T21.1 documenten IBI i assegurança amb periodicitat actual retrospectiva. No es combinen amb la mostra T31. La referència proxy exclou la configuració contractual actual. Detecta cada concepte a partir de moviments admissibles R1 i infereix una cadència quan els tres darrers rebuts tenen el mateix espaiat, la cobertura declara el tram i el rebut següent encara no s'hauria d'haver registrat al tall. Estima la quota mensual amb els darrers imports i el canvi queda reflectit quan dos rebuts nous coincideixen. Per a cadències espaiades usa l'últim rebut. Tret d'inactivitat observable durant tretze mesos coberts, un concepte amb suport insuficient deixa el total absent. Els reals signats exigeixen cobertura de Lloguer i qualitat del registre.
+- **Balanç.** FIN-P08 mostra la procedència, la cobertura, el tall de Serveis, l'aptitud i el suport de la reconstrucció. Un cas amb Lloguer reconstruït és proxy encara que altres components siguin acreditats. Les emissions operatives contractuals, els casos acreditats i els escenaris amb condicions actuals continuen en els protocols respectius. Els recomptes reals de T31 depenen de la intersecció de les fonts privades.
+
+### Ordre PowerShell de T31
+
+Amb els paràmetres de T30, afegiu `--t30` amb el ZIP original i `--calendari-retributiu` amb un JSON privat. Canvieu `--sortida` a `T31-avaluacio-financera.zip` en un directori privat existent fora del repositori. Faciliteu els mateixos auxiliars usats a T30 i les còpies de DATA necessàries per acreditar el contrast de fonts. [Paràmetres de T30](#ordre-powershell-local) · [Esquema de la configuració privada](INGRESSOS_OPERATIUS.md#t31--calendari-retributiu-privat)
 
 ## Contracte de l'emissió
 

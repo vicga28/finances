@@ -1,12 +1,18 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T30) a `feature/forecasting`.
+**Actualitzat** el 2026-12-12 (FIN-B06-T31) a `feature/forecasting`.
+
+## FIN-B06-T31 — Avaluació financera i reemissió
+
+El propietari comunica que la revisió externa T30.1 acredita l'equivalència semàntica del CSV de Fixe amb DATA, zero moviments discrepants, identitat binària per a Oci i Ingressos i verificació de les tres empremtes de referència. Es confirmen 12/12 mesos i 3/3 acumulats complets, 60/60 comparacions exactes de Fixe, 30/30 d'Oci, l'híbrid actiu als dotze mesos i l'exclusió d'Estalvi del balanç. Vuit diferències amb l'emissió prèvia d'Ingressos corresponen al component provisional i als acumulats associats. El contrast temporal amb Fixe continua descriptiu perquè manca la captura de DATA a l'arxiu anterior. Es tanquen la primera versió operativa d'Ingressos i la integració financera puntual.
+
+El propietari comunica 1.298 registres retrospectius amb claus úniques, 275 amb Ingressos i Oci simultàniament puntuables i cap balanç complet puntuable a T30. En desenvolupament hi ha 19, 17, 14 i 7 parelles a H1 mensual i H3, H6 i H12 acumulats. En la validació inspeccionada n'hi ha 6, 4, 1 i 0. T31 conserva els punts i les mesures marginals originals i compta els casos de balanç a partir de reals i punts compatibles de Fixe. La nova mostra real queda pendent d'execució privada. [Contracte, limitacions i ordre T31](PREVISIO_FINANCERA.md#t31--re-emissió-i-avaluació-financera)
 
 ## FIN-B06-T30 — Previsió financera conjunta
 
 Primera emissió conjunta R1 de Fixe, Oci i Ingressos. La tria operativa d'Ingressos és l'híbrid estacional, a partir de la revisió T29.3 comunicada pel propietari. La passada sintètica reemet la nòmina, contrasta exactament els imports individuals i verifica les sumes i l'absència de filtració temporal.
 
-El ZIP únic de T30 publica la previsió i els acumulats, les fonts, l'abast i la base aparellada d'avaluació. Les avaluacions existents deixen zero casos retrospectius conjunts acreditats de Fixe i balanç. Els recomptes reals d'Ingressos i Oci, la nova emissió privada i la relació entre les còpies de DATA de T24.3 i T27/T29.2 queden pendents de l'execució del propietari. [Contracte, limitacions i ordre](PREVISIO_FINANCERA.md)
+El ZIP únic de T30 publica la previsió i els acumulats, les fonts, l'abast i la base aparellada d'avaluació. T30.1 en verifica l'emissió privada. [Contracte i ordre original](PREVISIO_FINANCERA.md)
 
 ## Objectiu
 

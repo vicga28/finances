@@ -14,7 +14,8 @@ from previsio_fixe import (
     CATEGORIES, IMPORT_REGISTRE, _alinear, _import, _llegir_moviments, predir_fixe, validar_registre_fixe,
 )
 from previsio_ingressos import (
-    HIBRID, IMPORT, NOMINA, RESIDUALS, _clau, calcular_origen, comprovar_origen, emetre, preparar_font_ingressos,
+    HIBRID, IMPORT, NOMINA, RESIDUALS, ConfiguracioRetributiva, _clau, calcular_origen, comprovar_origen, emetre,
+    precisio_suma as _precisio, preparar_font_ingressos,
 )
 from previsio_oci import SELECCIO_OPERATIVA, predir_oci, preparar_font_oci
 
@@ -139,13 +140,6 @@ class EmissionsFinanceres:
     context_ingressos: object
     font_oci: object
     font_ingressos: object
-
-
-def _precisio(valors):
-    valors = [v for v in valors if v is not None]
-    enters = max((max(0, v.adjusted() + 1) for v in valors if v), default=0)
-    decimals = max((-v.as_tuple().exponent for v in valors), default=0)
-    return max(40, enters + max(0, decimals) + len(str(len(valors))) + 4)
 
 
 def _suma(valors, *, completa=True):
@@ -295,7 +289,8 @@ def compondre_finances(fixe, oci, ingressos):
 
 
 def predir_finances(font, obligacions, *, origen, opcions_fixe=None, opcions_oci=None, opcions_ingressos=None,
-                    signe_oci=1, signe_ingressos=1, evidencia_oci=None, canvis=()):
+                    signe_oci=1, signe_ingressos=1, evidencia_oci=None, canvis=(),
+                    configuracio_retributiva=ConfiguracioRetributiva()):
     """Prepara els motors sobre un registre compartit i publica l'emissió R1."""
     origen = data_iso(origen)
     registre = font.registre
@@ -311,7 +306,7 @@ def predir_finances(font, obligacions, *, origen, opcions_fixe=None, opcions_oci
     })
     with localcontext() as decimal:
         decimal.prec = font_inc.precisio
-        context = calcular_origen(font_inc, orig, rang, exclosos, canvis, HIBRID)
+        context = calcular_origen(font_inc, orig, rang, exclosos, canvis, HIBRID, configuracio_retributiva)
         mensual, acumulats = emetre(context, HIBRID)
     taules = (fixe.mensual, oci.mensual, mensual)
     emissions = [Emissio(m, font, origen, t, DIRECCIONS[m]) for m, t in zip(DIRECCIONS, taules)]

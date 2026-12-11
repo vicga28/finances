@@ -1,5 +1,5 @@
 import argparse
-from decimal import Decimal
+from decimal import Decimal, localcontext
 import json
 from zipfile import ZipFile
 
@@ -8,7 +8,8 @@ import pytest
 
 from diagnostic_ingressos import TAULA_APTITUD, TAULA_METRIQUES, TAULA_MENSUAL, avaluar_i_emetre, main
 from previsio_ingressos import (
-    BASE, ESTACIONAL, HIBRID, SELECCIO_INICIAL, ZERO_RESIDUAL, llegir_canvis, predir_ingressos, preparar_font_ingressos,
+    BASE, ESTACIONAL, HIBRID, SELECCIO_INICIAL, ZERO_RESIDUAL, llegir_canvis, llegir_configuracio_retributiva,
+    predir_ingressos, preparar_font_ingressos,
 )
 from temporalitat_registre import ContradiccioTemporal
 
@@ -97,6 +98,51 @@ def test_no_extrapola_dos_pics_anuals_de_magnitud_incompatible():
     files += [moviment("2024-04", "28"), moviment("2025-04", "55"), moviment("2026-04", "600")]
     resultat, _ = predir_ingressos(font(files), origen="2026-12-11")
     assert punt(resultat, "2027-04").complement_inferit_eur == 0
+
+
+def test_calendari_retributiu_prioritari_vigent_i_disponible_amb_puntual_acreditat():
+    files = mensual("2024-01", "2026-10")
+    files += [moviment("2025-03", "80"), moviment("2026-03", "80"), moviment("2026-07", "25"),
+              moviment("2026-08", "80"), moviment("2025-12", "70"), moviment("2026-07", "200", naturalesa="regularitzacio")]
+    preparada = font(files)
+    configuracio = llegir_configuracio_retributiva({
+        "calendaris": [{"disponible_des_de": "2026-12-05", "vigent_des_de": "2027-03", "vigent_fins": "2027-10",
+                        "mesos_addicionals": [7]},
+                       {"disponible_des_de": "2026-12-07", "vigent_des_de": "2027-05", "vigent_fins": "2027-06",
+                        "mesos_addicionals": []}],
+        "puntuals": [{"disponible_des_de": "2026-12-08", "data_efectiva": "2027-08-20", "import_net_eur": "55"}],
+    })
+    original, _ = predir_ingressos(preparada, origen="2026-12-04")
+    abans, _ = predir_ingressos(preparada, origen="2026-12-04", configuracio=configuracio)
+    pd.testing.assert_frame_equal(original, abans)
+    emissio, _ = predir_ingressos(preparada, origen="2026-12-05", configuracio=configuracio)
+    vigent, _ = predir_ingressos(preparada, origen="2026-12-08", configuracio=configuracio)
+    assert punt(original, "2027-03").prediccio_eur == 180
+    assert punt(vigent, "2027-03").prediccio_eur == 100
+    assert punt(vigent, "2027-03").ordinari_observat_eur == 100
+    assert punt(vigent, "2027-07").prediccio_eur == 125
+    assert str(punt(vigent, "2027-07").mes_referencia_calendari) == "2026-07"
+    assert punt(emissio, "2027-08").prediccio_eur == 100
+    assert punt(vigent, "2027-08").prediccio_eur == 155
+    assert punt(vigent, "2027-08").puntual_projectat_eur == 55
+    assert pd.isna(punt(vigent, "2027-12").calendari_confirmat)
+    assert any(f.mes == pd.Period("2026-03") and f.import_eur == 80 and f.naturalesa == "" for f in preparada.files)
+
+
+def test_acumulats_sumen_els_punts_proporcionals_amb_precisio_completa():
+    files = mensual("2024-01", "2026-05", valor="101") + mensual("2026-06", "2026-10", valor="123")
+    files += [moviment(f"{any_}-{mes:02}", "22") for any_ in (2024, 2025) for mes in (1, 4, 7, 11)]
+    preparada = font(files)
+    mensuals, acumulats = predir_ingressos(preparada, origen="2026-12-11")
+    punts = mensuals.loc[mensuals.gra.eq("conjunt"), "prediccio_eur"].tolist()
+    with localcontext() as ctx:
+        ctx.prec = preparada.precisio
+        arrodonit_abans = sum(punts)
+    with localcontext() as ctx:
+        ctx.prec = 100
+        assert arrodonit_abans != sum(punts)
+        for fila in acumulats.itertuples():
+            assert fila.prediccio_eur == fila.subtotal_conegut_eur == sum(punts[:fila.horitzo])
 
 
 def test_hibrid_usa_un_exces_admissible_i_prioritza_recurrencia_i_canvis_acreditats():

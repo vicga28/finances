@@ -1,5 +1,13 @@
 # Primera previsió operativa d'Ingressos
 
+## T31 — Calendari retributiu privat
+
+L'emissió conjunta admet un JSON privat amb la clau `calendaris`. Cada entrada té `disponible_des_de` (AAAA-MM-DD), `vigent_des_de` (AAAA-MM), `vigent_fins` opcional (AAAA-MM inclòs) i `mesos_addicionals` (enters de l'1 al 12, sense duplicats). Es pot confirmar un calendari sense pagues addicionals amb una llista buida. Si diverses versions cobreixen un mes objectiu, compta la confirmació més recent que ja era disponible a l'origen. `--canvis-retributius` continua admetent els deltes ordinaris acreditats amb el format existent.
+
+El calendari controla l'ocurrència dins la vigència. La quantia ve dels excessos admissibles de DATA del règim salarial vigent. Un mes confirmat pot aprofitar una sola observació recent del mateix mes i exclou les regularitzacions o els extraordinaris etiquetats. Si manca suport d'import per a un mes confirmat, el punt queda incomplet i la descomposició conserva el nivell ordinari. El calendari no reclassifica moviments històrics. El JSON també admet `puntuals`, una llista opcional amb `disponible_des_de`, `data_efectiva` i `import_net_eur` positiu en cadena decimal. Aquests pagaments s'apliquen al seu mes efectiu quan ja estan acreditats a l'origen.
+
+La revisió T30.1 comunicada pel propietari tanca la primera versió operativa d'Ingressos. T31 conserva la tria de l'híbrid. La mostra retrospectiva d'Ingressos i les seves mesures marginals es recuperen de T30, amb la informació disponible a les emissions reconstruïdes originals. [Controls i previsió reemesa](PREVISIO_FINANCERA.md#t31--re-emissió-i-avaluació-financera)
+
 ## T30 — Selecció operativa
 
 S'adopta `estructura_mediana_3_estacional`. En el règim salarial vigent i en desenvolupament, la revisió real de T29.3 comunicada pel propietari compara l'híbrid amb `estructura_mediana_3` sobre els mateixos casos.
@@ -13,7 +21,7 @@ S'adopta `estructura_mediana_3_estacional`. En el règim salarial vigent i en de
 
 La `mitjana_12` té menys error aparellat a H6 i H12. A H12 hi ha dos casos comparables amb aquesta referència. Es tria l'híbrid perquè representa l'estructura retributiva, s'adapta al nivell recent, millora el predictor estructural original i emet als dotze horitzons quan el règim té suport. El tram temporal inspeccionat també millora respecte de l'original i conserva aquest grau d'evidència.
 
-El ZIP T29.2 encara assigna `estructura_mediana_3` a l'emissió i INC-P04 hi detecta un punt futur amb suport estacional provisional de l'híbrid. FIN-P07 exporta la nova assignació efectiva i la referència provisional si és aplicable. El zero residual es manté com a hipòtesi predictiva i els triennis queden pendents d'acreditació. La comprovació de la nova emissió amb les fonts del propietari queda pendent. [Execució i ZIP](PREVISIO_FINANCERA.md#ordre-powershell-local)
+El ZIP T29.2 encara assigna `estructura_mediana_3` a l'emissió i INC-P04 hi detecta un punt futur amb suport estacional provisional de l'híbrid. FIN-P07 exporta l'assignació efectiva i la referència provisional si és aplicable. El zero residual es manté com a hipòtesi predictiva i els triennis queden pendents d'acreditació. [Execució i ZIP original](PREVISIO_FINANCERA.md#ordre-powershell-local)
 
 ## T29.1 i T29.2
 

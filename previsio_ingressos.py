@@ -38,6 +38,7 @@ DESCOMPOSICIO = (
     "ordinari_observat_eur", "ajust_acreditat_eur", "paga_inferida_eur", "complement_inferit_eur",
     "puntual_projectat_eur", "n_ordinari", "n_paga", "n_complement",
     "suport_paga", "suport_complement", "mes_referencia_provisional", "import_estacional_provisional_eur",
+    "calendari_confirmat", "mes_referencia_calendari",
 )
 
 
@@ -148,6 +149,60 @@ def llegir_canvis(dades):
     if len({canvi.efectiu for canvi in canvis}) != len(canvis):
         raise ValueError("cal un únic delta net per data efectiva")
     return tuple(sorted(canvis, key=lambda canvi: canvi.efectiu))
+
+
+@dataclass(frozen=True)
+class CalendariRetributiu:
+    disponible: date
+    inici: pd.Period
+    fi: pd.Period | None
+    mesos: frozenset[int]
+
+
+@dataclass(frozen=True)
+class PagamentPuntual:
+    disponible: date
+    efectiu: date
+    import_eur: Decimal
+
+
+@dataclass(frozen=True)
+class ConfiguracioRetributiva:
+    calendaris: tuple[CalendariRetributiu, ...] = ()
+    puntuals: tuple[PagamentPuntual, ...] = ()
+
+
+def llegir_configuracio_retributiva(dades):
+    """Llegeix fets acreditats d'emissió sense ajustar l'històric."""
+    if not isinstance(dades, dict) or dades.keys() - {"calendaris", "puntuals"}:
+        raise ValueError("Camps desconeguts de configuració retributiva")
+    calendaris, puntuals = [], []
+    camps = {"disponible_des_de", "vigent_des_de", "mesos_addicionals"}
+    for fila in dades.get("calendaris", []):
+        if not isinstance(fila, dict) or not camps <= fila.keys() <= camps | {"vigent_fins"}:
+            raise ValueError("Camps de calendari retributiu incorrectes")
+        disponible = data_iso(fila["disponible_des_de"])
+        inici, fi = mes_iso(fila["vigent_des_de"]), mes_iso(fila.get("vigent_fins"))
+        mesos = fila["mesos_addicionals"]
+        if (disponible is None or inici is None or fi is not None and fi < inici
+                or not isinstance(mesos, list) or any(type(m) is not int or not 1 <= m <= 12 for m in mesos)
+                or len(set(mesos)) != len(mesos)):
+            raise ValueError("Vigència, disponibilitat o mesos de calendari incorrectes")
+        if any(c.disponible == disponible and (c.fi is None or inici <= c.fi)
+               and (fi is None or c.inici <= fi) for c in calendaris):
+            raise ValueError("Calendaris amb la mateixa disponibilitat i vigències sobreposades")
+        calendaris.append(CalendariRetributiu(disponible, inici, fi, frozenset(mesos)))
+    for fila in dades.get("puntuals", []):
+        if not isinstance(fila, dict) or fila.keys() != {"disponible_des_de", "data_efectiva", "import_net_eur"}:
+            raise ValueError("Camps de pagament puntual incorrectes")
+        disponible, efectiu = data_iso(fila["disponible_des_de"]), data_iso(fila["data_efectiva"])
+        import_puntual = _import(fila["import_net_eur"])
+        if disponible is None or efectiu is None or import_puntual is None or import_puntual <= ZERO:
+            raise ValueError("Pagament puntual incomplet")
+        puntuals.append(PagamentPuntual(disponible, efectiu, import_puntual))
+    if len({p.efectiu for p in puntuals}) != len(puntuals):
+        raise ValueError("Cal un únic import puntual net per data efectiva")
+    return ConfiguracioRetributiva(tuple(calendaris), tuple(puntuals))
 
 
 def agrupar_ingressos(font, referencia, tall, *, exclosos=(), puntuacio=False):
@@ -304,7 +359,7 @@ def _perfil_nomina(per_mes, tall, canvis):
                         sum(map(len, observacions.values())), len(puntuals))
 
 
-def _punt_nomina(perfil, model, mes, tall, canvis):
+def _punt_nomina(perfil, model, mes, tall, canvis, calendari=None, puntual=ZERO):
     if perfil.estat != "font_salarial_vigent":
         return None, {}
     if model == ESTACIONAL:
@@ -334,7 +389,24 @@ def _punt_nomina(perfil, model, mes, tall, canvis):
     }
     anterior = mes - 12
     # Cada excés mensual és un únic senyal. Una recurrència ja inferida té prioritat.
-    if model == HIBRID and not (mesos_paga or mesos_complement) and anterior <= tall:
+    if calendari is not None and mes.month not in calendari.mesos:
+        detall.update(calendari_confirmat="sense_addicional", paga_inferida_eur=ZERO, complement_inferit_eur=ZERO,
+                      n_paga=0, n_complement=0, suport_paga="exclos_per_calendari",
+                      suport_complement="exclos_per_calendari")
+    elif calendari is not None:
+        detall["calendari_confirmat"] = "addicional"
+        if not (mesos_paga or mesos_complement):
+            referencies = [m for m in perfil.excessos if m.month == mes.month and tall - 18 <= m <= tall]
+            if not referencies:
+                detall.update(calendari_confirmat="addicional_sense_import", puntual_projectat_eur=puntual)
+                return None, detall
+            referencia = max(referencies)
+            component, ratio = perfil.excessos[referencia]
+            camp_import = "paga_inferida_eur" if component == "paga" else "complement_inferit_eur"
+            detall.update({camp_import: ratio * base, f"n_{component}": 1,
+                           f"suport_{component}": "calendari_confirmat_import_observat",
+                           "mes_referencia_calendari": referencia})
+    elif model == HIBRID and not (mesos_paga or mesos_complement) and anterior <= tall:
         provisional = perfil.excessos.get(anterior)
         if provisional is not None:
             component, ratio = provisional
@@ -345,7 +417,9 @@ def _punt_nomina(perfil, model, mes, tall, canvis):
                 f"n_{component}": 1, f"suport_{component}": "estacional_provisional",
                 "mes_referencia_provisional": anterior, "import_estacional_provisional_eur": import_provisional,
             })
-    return ordinari + detall["paga_inferida_eur"] + detall["complement_inferit_eur"], detall
+    valor = ordinari + detall["paga_inferida_eur"] + detall["complement_inferit_eur"]
+    detall["puntual_projectat_eur"] = puntual
+    return (valor + puntual if puntual else valor), detall
 
 
 def _recurrencia_residual(per_mes, tall):
@@ -375,6 +449,13 @@ def _resum(valors):
     }
 
 
+def precisio_suma(valors):
+    valors = [v for v in valors if v is not None]
+    enters = max((max(0, v.adjusted() + 1) for v in valors if v), default=0)
+    decimals = max((-v.as_tuple().exponent for v in valors), default=0)
+    return max(40, enters + max(0, decimals) + len(str(len(valors))) + 4)
+
+
 def _resum_real(files, cobert, ambigu=False, referencia=None):
     if not cobert or ambigu or not _compatible(files, referencia):
         return None
@@ -393,7 +474,7 @@ class OrigenIngressos:
     aptitud: dict
 
 
-def calcular_origen(font, origen, rang, exclosos, canvis, model_nomina):
+def calcular_origen(font, origen, rang, exclosos, canvis, model_nomina, configuracio=ConfiguracioRetributiva()):
     periode = pd.Period(origen, freq="M")
     tall = periode - 2
     coberts = (set(pd.period_range(rang[0], min(rang[1], tall), freq="M")) - exclosos
@@ -401,6 +482,11 @@ def calcular_origen(font, origen, rang, exclosos, canvis, model_nomina):
     grups = agrupar_ingressos(font, origen, tall, exclosos=exclosos)
     grups.setdefault(NOMINA, {})
     canvis = [canvi for canvi in canvis if canvi.disponible <= origen]
+    calendaris = [c for c in configuracio.calendaris if c.disponible <= origen]
+    puntuals = defaultdict(Decimal)
+    for pagament in configuracio.puntuals:
+        if pagament.disponible <= origen:
+            puntuals[pd.Period(pagament.efectiu, freq="M")] += pagament.import_eur
     perfil = _perfil_nomina(grups[NOMINA], tall, canvis)
     mesos = pd.period_range(periode + 1, periods=12, freq="M")
     anual = pd.period_range(tall - 11, tall, freq="M")
@@ -423,7 +509,10 @@ def calcular_origen(font, origen, rang, exclosos, canvis, model_nomina):
         punts[cat] = {}
         for mes in mesos:
             if cat == NOMINA:
-                candidats = {model: _punt_nomina(perfil, model, mes, tall, canvis) for model in MODELS}
+                calendari = max((c for c in calendaris if c.inici <= mes and (c.fi is None or mes <= c.fi)),
+                                key=lambda c: c.disponible, default=None)
+                candidats = {model: _punt_nomina(perfil, model, mes, tall, canvis) for model in MODELS if model != HIBRID}
+                candidats[HIBRID] = _punt_nomina(perfil, HIBRID, mes, tall, canvis, calendari, puntuals[mes])
                 punts[cat][mes] = {model: valor for model, (valor, _) in candidats.items()}
                 detall[mes] = candidats[model_nomina][1]
                 if candidats[HIBRID][1].get("mes_referencia_provisional") is not None:
@@ -469,13 +558,14 @@ def _etiqueta(cat):
 
 
 def predir_ingressos(font, *, origen, cobertura_r1_des_de=None, cobertura_r1_fins=None,
-                     excloure_mes_r1=(), canvis=(), model_nomina=SELECCIO_OPERATIVA):
+                     excloure_mes_r1=(), canvis=(), model_nomina=SELECCIO_OPERATIVA,
+                     configuracio=ConfiguracioRetributiva()):
     """Emet punts, totals i acumulats H3/H6/H12 sense fitxers ni Streamlit."""
     origen, rang, exclosos = comprovar_origen(font, origen, cobertura_r1_des_de, cobertura_r1_fins,
                                              excloure_mes_r1, model_nomina)
     with localcontext() as ctx:
         ctx.prec = font.precisio
-        context = calcular_origen(font, origen, rang, exclosos, canvis, model_nomina)
+        context = calcular_origen(font, origen, rang, exclosos, canvis, model_nomina, configuracio)
         return emetre(context, model_nomina)
 
 
@@ -506,17 +596,27 @@ def emetre(context, model_nomina):
                 **_resum([valor]),
                 **{camp: context.detall_nomina[mes].get(camp) if cat == NOMINA else None for camp in DESCOMPOSICIO},
             })
-        per_mes.append(punts)
+        total_mes = _resum(punts)
+        per_mes.append(total_mes)
         mensual.append({
             "gra": "conjunt", "clau": TOTAL, "categoria": "Income", "origen": context.origen,
             "tall_nominal_r1": context.tall, "mes_objectiu": mes, "horitzo": h,
-            "model_assignat": model_nomina, "model_efectiu": "suma_categories" if _sumar(punts) is not None else None,
-            "procedencia": "composicio_categories", **_resum(punts),
+            "model_assignat": model_nomina, "model_efectiu": "suma_categories" if total_mes["prediccio_eur"] is not None else None,
+            "procedencia": "composicio_categories", **total_mes,
         })
         if h in FINESTRES:
+            subtotals = [m["subtotal_conegut_eur"] for m in per_mes]
+            n_complets = sum(m["prediccio_eur"] is not None for m in per_mes)
+            esperats, disponibles, absents = (sum(m[camp] for m in per_mes) for camp in
+                                              ("n_punts_esperats", "n_punts_disponibles", "n_punts_absents"))
+            with localcontext() as ctx:
+                ctx.prec = precisio_suma(subtotals)
+                resum = _resum(subtotals)
             acumulats.append({
                 "origen": context.origen, "mes_fi": mes, "horitzo": h,
-                "n_mesos_complets": sum(_sumar(valors) is not None for valors in per_mes),
-                **_resum([valor for valors in per_mes for valor in valors]),
+                "n_mesos_complets": n_complets, **resum,
+                "prediccio_eur": resum["subtotal_conegut_eur"] if n_complets == h else None,
+                "estat_prediccio": "complet" if n_complets == h else "parcial" if disponibles else "absent",
+                "n_punts_esperats": esperats, "n_punts_disponibles": disponibles, "n_punts_absents": absents,
             })
     return pd.DataFrame(mensual), pd.DataFrame(acumulats)

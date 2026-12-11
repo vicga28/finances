@@ -1,12 +1,13 @@
 # Project handoff
 
-**Updated:** 2026-12-11
+**Updated:** 2026-12-12
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T30, a partir del checkpoint `e2676d9`.
+**Darrer treball del bloc 6** — FIN-B06-T31, a partir del checkpoint `4935888`.
 
 ## Current state
 
-- **T30.** `estructura_mediana_3_estacional` és el predictor operatiu de nòmina segons la revisió T29.3 comunicada pel propietari. El motor conjunt emet amb una font compartida, verifica referències i calcula el balanç R1 H1–H12. La validació privada de la nova emissió i l'equivalència del CSV de T24.3 queden pendents. La via retrospectiva té zero casos conjunts acreditats de Fixe i balanç. [Contracte i ordre local](PREVISIO_FINANCERA.md)
+- **T31.** Reemissió R1 amb calendari retributiu privat i acumulació exacta dels punts d'Ingressos. FIN-P05/06 conserva la mostra original d'Ingressos i Oci i avalua Fixe amb els punts de Serveis reconstruïts i una referència proxy de Lloguer. El balanç retrospectiu amb Lloguer reconstruït és proxy. Queden pendents l'execució privada, la puntuació prospectiva i la decisió sobre incertesa. [Contracte i execució local](PREVISIO_FINANCERA.md#t31--re-emissió-i-avaluació-financera)
+- **T30.1.** El propietari comunica la revisió externa de la primera emissió conjunta, amb equivalència del DATA de Fixe, 12/12 mesos i 3/3 acumulats complets. Queden tancades la primera versió operativa d'Ingressos i la integració financera puntual. [Controls i procedència](BLOCK_06_STATUS.md#fin-b06-t31--avaluació-financera-i-reemissió)
 - **Proves T30 de Codex amb `ferms`.** 66 focals i 481 de la suite analítica pertinent. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t30--previsió-financera-conjunta)
 - **T24.3.** El propietari comunica 60/60 punts de Lloguer, 48/48 de Serveis, 12/12 totals mensuals i 3/3 acumulats complets, zero categories sense motor, 216/216 comparacions coincidents i les 16 taules de Lloguer idèntiques a T20.1. Primera versió operativa de Fixe tancada. L'acreditació històrica de disponibilitat i l'interval conjunt continuen oberts. [Controls i procedència](FIXE_OPERATIU.md#lectura-i-validació)
 - **T27.1.** Primera versió operativa d'Oci tancada. El propietari confirma 132/132 punts, 12/12 totals, 3/3 acumulats, zero categories sense predictor i coincidència d'empremta i contrast. El biaix positiu de desenvolupament, la validació inspeccionada, el solapament de finestres i l'interval conjunt continuen limitant l'evidència. [Tancament d'Oci](OCI_PREDICTIU.md#fin-b06-t271--tancament-operatiu)
@@ -41,7 +42,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-Executar T30 en local amb els tres ZIPs arxivats i els originals. Revisar l'emissió d'Ingressos, el contrast de DATA amb T24.3, la completesa del balanç i la cobertura retrospectiva d'Ingressos i Oci. Conservar l'emissió per a la puntuació prospectiva. [Ordre T30](PREVISIO_FINANCERA.md#ordre-powershell-local)
+Executar T31 en local amb el ZIP original de T30, les mateixes fonts i el calendari retributiu privat. Revisar FIN-P04 per a la reemissió i FIN-P05/06/08 per al suport conjunt. Conservar les dues emissions per a la puntuació prospectiva. [Ordre T31](PREVISIO_FINANCERA.md#ordre-powershell-de-t31)
 
 ## References
 

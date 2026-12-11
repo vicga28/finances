@@ -14,17 +14,18 @@ from previsio_financera import FINESTRES, HORITZO, _precisio, _suma
 from previsio_fixe import _import
 
 
-MOTORS = ("ingressos", "fixe", "oci")
-SERIES = (*MOTORS, "balanc")
+PARTIDES_AVALUACIO = ("ingressos", "lloguer", "serveis", "fixe", "oci", "despeses", "balanc")
 CAMPS_DETALL = (
     "origen", "mes_inici", "mes_final", "finestra", "fase", "horitzo",
-    *(f"{motor}_{camp}" for motor in MOTORS for camp in
+    *(f"{motor}_{camp}" for motor in PARTIDES_AVALUACIO for camp in
       ("prediccio_eur", "real_eur", "abast_comparable", "disponibilitat", "error_eur")),
-    "ingressos_i_oci_puntuables", "balanc_disponibilitat", "balanc_prediccio_eur", "balanc_real_eur", "balanc_error_eur",
+    "ingressos_i_oci_puntuables",
 )
 CAMPS_MESURES = (
     "fase", "finestra", "horitzo", "serie", "disponibilitat", "casos", "casos_amb_suport", "puntuables",
-    "amb_parella_ingressos_oci", "aparellats_amb_balanc", "mae_eur", "rmse_eur", "biaix_eur",
+    "amb_parella_ingressos_oci", "aparellats_amb_balanc", "mesos_objectiu_diferents", "finestres_disjuntes",
+    "mesos_objectiu_diferents_aparellats", "finestres_disjuntes_aparellades",
+    "mae_eur", "rmse_eur", "biaix_eur", "mae_aparellat_eur", "rmse_aparellat_eur", "biaix_aparellat_eur",
 )
 
 
@@ -38,6 +39,7 @@ class PuntAvaluacio:
     real: object
     abast_comparable: bool
     disponibilitat: str
+    compatible_balanc: bool = True
 
 
 def punts_r1(detall, font, referencia, *, cobertura_proxy=False):
@@ -58,13 +60,28 @@ def _indexar(punts, referencia):
         mes = pd.Period(punt.mes, freq="M")
         h = mes.ordinal - base.ordinal
         clau = origen, mes
-        if (clau in index or not 1 <= h <= HORITZO or base - 2 != punt.tall
+        if (clau in index or not 1 <= h <= HORITZO or base - 2 != punt.tall or origen > referencia
                 or data_iso(punt.referencia) != referencia or punt.disponibilitat not in {"acreditada", "proxy_R1"}
                 or mes > pd.Period(referencia, freq="M") - 2 and _import(punt.real) is not None):
             raise ValueError("Clau o política de puntuació incompatible")
         if _fase(mes) is not None:
             index[clau] = punt
     return index
+
+
+def _derivada(fila, nom, parts, signes, *, compatible=True):
+    nivells = [fila[f"{p}_disponibilitat"] for p in parts]
+    comparable = compatible and all(fila[f"{p}_abast_comparable"] for p in parts)
+    fila[f"{nom}_abast_comparable"] = comparable
+    fila[f"{nom}_disponibilitat"] = ("absent" if "absent" in nivells else
+                                     "proxy_R1" if "proxy_R1" in nivells else "acreditada")
+    for camp in ("prediccio", "real"):
+        valors = [_import(fila[f"{p}_{camp}_eur"]) for p in parts]
+        fila[f"{nom}_{camp}_eur"] = (
+            _suma([v * s if v is not None else None for v, s in zip(valors, signes)]) if compatible else None
+        )
+    prediccio, real = fila[f"{nom}_prediccio_eur"], fila[f"{nom}_real_eur"]
+    fila[f"{nom}_error_eur"] = prediccio - real if comparable and prediccio is not None and real is not None else None
 
 
 def _finestra(indexs, origen, mesos, tipus):
@@ -82,25 +99,39 @@ def _finestra(indexs, origen, mesos, tipus):
                      f"{motor}_abast_comparable": comparable, f"{motor}_disponibilitat": nivell,
                      f"{motor}_error_eur": prediccio - real if comparable and prediccio is not None
                      and real is not None else None})
-    errors_complets = all(fila[f"{motor}_error_eur"] is not None for motor in MOTORS)
+    if "fixe" not in indexs:
+        serveis_compatibles = all((punt := indexs["serveis"].get((origen, mes))) is not None and punt.compatible_balanc
+                                  for mes in mesos)
+        _derivada(fila, "fixe", ("lloguer", "serveis"), (1, 1), compatible=serveis_compatibles)
+    _derivada(fila, "despeses", ("fixe", "oci"), (1, 1))
+    _derivada(fila, "balanc", ("ingressos", "despeses"), (1, -1))
     fila["ingressos_i_oci_puntuables"] = all(fila[f"{m}_error_eur"] is not None for m in ("ingressos", "oci"))
-    fila["balanc_disponibilitat"] = (
-        "absent" if not errors_complets else "proxy_R1"
-        if any(fila[f"{motor}_disponibilitat"] == "proxy_R1" for motor in MOTORS) else "acreditada")
-    for nom in ("prediccio", "real", "error"):
-        camp = f"{nom}_eur"
-        fila[f"balanc_{camp}"] = (
-            fila[f"ingressos_{camp}"] - fila[f"fixe_{camp}"] - fila[f"oci_{camp}"] if errors_complets else None
-        )
     return fila
 
 
-def avaluar_finances(*, ingressos=(), fixe=(), oci=(), referencia):
-    """Uneix detall verificat. Un error de balanç exigeix els tres errors del mateix cas."""
+def _suport_temporal(files):
+    """Nombre de mesos únics i màxim de finestres sense mesos compartits."""
+    mesos, disjuntes, darrer = set(), 0, None
+    for fila in sorted(files, key=lambda f: f["mes_final"]):
+        inici, final = fila["mes_inici"], fila["mes_final"]
+        mesos.update(pd.period_range(inici, final, freq="M"))
+        if darrer is None or inici > darrer:
+            disjuntes += 1
+            darrer = final
+    return len(mesos), disjuntes
+
+
+def avaluar_finances(*, ingressos=(), fixe=None, oci=(), lloguer=(), serveis=(), referencia):
+    """Uneix punts sobre el mateix origen, objectiu, finestra i referència dels reals."""
     referencia = data_iso(referencia)
     if referencia is None:
         raise ValueError("Cal una referència de puntuació comuna")
-    indexs = {m: _indexar(punts, referencia) for m, punts in zip(MOTORS, (ingressos, fixe, oci))}
+    fonts = dict(ingressos=ingressos, oci=oci, lloguer=lloguer, serveis=serveis)
+    if fixe is not None:
+        if lloguer or serveis:
+            raise ValueError("Cal una única font de Fixe per mostra")
+        fonts["fixe"] = fixe
+    indexs = {m: _indexar(punts, referencia) for m, punts in fonts.items()}
     claus = set().union(*indexs.values())
     imports = [_import(v) for index in indexs.values() for p in index.values() for v in (p.prediccio, p.real)]
     files, mostres = [], defaultdict(list)
@@ -115,20 +146,26 @@ def avaluar_finances(*, ingressos=(), fixe=(), oci=(), referencia):
                 if _fase(mesos[0]) is not None and len({_fase(mes) for mes in mesos}) == 1:
                     files.append(_finestra(indexs, origen, mesos, "acumulada"))
         for fila in files:
-            for serie in SERIES:
+            for serie in PARTIDES_AVALUACIO:
                 mostres[fila["fase"], fila["finestra"], fila["horitzo"], serie].append(fila)
         resum = []
         for (fase, finestra, h, serie), grup in sorted(mostres.items()):
             camp = f"{serie}_error_eur"
             for nivell in ("acreditada", "proxy_R1"):
                 elegibles = [f for f in grup if f[f"{serie}_disponibilitat"] == nivell]
-                errors = [f[camp] for f in elegibles if f[camp] is not None]
-                comuns = sum(f[camp] is not None and f["balanc_error_eur"] is not None
-                             and f["balanc_disponibilitat"] == nivell for f in elegibles)
-                parells = sum(f[camp] is not None and f["ingressos_i_oci_puntuables"] for f in elegibles)
-                mae, rmse, biaix = _errors(errors)
+                puntuables = [f for f in elegibles if f[camp] is not None]
+                comuns = [f for f in grup if f[camp] is not None and f["balanc_error_eur"] is not None
+                          and f["balanc_disponibilitat"] == nivell]
+                parells = sum(f["ingressos_i_oci_puntuables"] for f in puntuables)
+                mae, rmse, biaix = _errors([f[camp] for f in puntuables])
+                mae_a, rmse_a, biaix_a = _errors([f[camp] for f in comuns])
+                mesos, disjuntes = _suport_temporal(puntuables)
+                mesos_a, disjuntes_a = _suport_temporal(comuns)
                 resum.append(dict(fase=fase, finestra=finestra, horitzo=h, serie=serie, disponibilitat=nivell,
-                                  casos=len(grup), casos_amb_suport=len(elegibles), puntuables=len(errors),
-                                  amb_parella_ingressos_oci=parells, aparellats_amb_balanc=comuns,
-                                  mae_eur=mae, rmse_eur=rmse, biaix_eur=biaix))
+                                  casos=len(grup), casos_amb_suport=len(elegibles), puntuables=len(puntuables),
+                                  amb_parella_ingressos_oci=parells, aparellats_amb_balanc=len(comuns),
+                                  mesos_objectiu_diferents=mesos, finestres_disjuntes=disjuntes,
+                                  mesos_objectiu_diferents_aparellats=mesos_a, finestres_disjuntes_aparellades=disjuntes_a,
+                                  mae_eur=mae, rmse_eur=rmse, biaix_eur=biaix,
+                                  mae_aparellat_eur=mae_a, rmse_aparellat_eur=rmse_a, biaix_aparellat_eur=biaix_a))
     return pd.DataFrame(files, columns=CAMPS_DETALL), pd.DataFrame(resum, columns=CAMPS_MESURES)
