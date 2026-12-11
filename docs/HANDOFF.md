@@ -2,12 +2,12 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T26, a partir de `304fcc6`.
+**Darrer treball del bloc 6** — FIN-B06-T26.2, a partir de `cf72677`.
 
 ## Current state
 
 - **T24.3.** El propietari comunica 60/60 punts de Lloguer, 48/48 de Serveis, 12/12 totals mensuals i 3/3 acumulats complets, zero categories sense motor, 216/216 comparacions coincidents i les 16 taules de Lloguer idèntiques a T20.1. Primera versió operativa de Fixe tancada. L'acreditació històrica de disponibilitat i l'interval conjunt continuen oberts. [Controls i procedència](FIXE_OPERATIU.md#lectura-i-validació)
-- **T25–T26.** Onze categories a l'inventari del propietari. Candidats per categoria, orígens mòbils R1 i diagnòstic local OCI-P01–04. Amb `ferms` han passat 11 proves focals i 67 regressions directes amb fonts sintètiques. Pendent l'execució privada abans de seleccionar models. [Contracte i ordre local](OCI_PREDICTIU.md)
+- **T25–T26.2.** T26.1 va generar OCI-P01–04 amb DATA segons el propietari. T26.2 conserva coincidències vàlides amb avís, traça subtotals i pendents del calendari de Subscripcions i admet composició conjunta amb tria explícita per categoria. Han passat 15 proves focals i 67 regressions directes sintètiques amb `ferms`. Pendent la repetició privada i la selecció. [Contracte i ordre local](OCI_PREDICTIU.md)
 - **T24.** Compositor R1 de Lloguer i Serveis amb total o subtotal mensual, acumulats H3/H6/H12, alerta de categories sense motor, traça independent i contrast amb els ZIPs originals. [Ordre PowerShell i criteris](FIXE_OPERATIU.md)
 - **T23.1.** El propietari confirma que Lloguer i Serveis cobreixen el 100% de Fixe a l'històric fins a octubre de 2026 i als darrers 12 mesos admissibles. T23 queda com a infraestructura descriptiva reutilitzable i es tanca l'ampliació de FX-01–10 per a Fixe. [Diagnòstic descriptiu](FIXE_DIAGNOSTIC.md)
 - **T22.1.** Captura, disponibilitat i cobertura del registre es validen per separat. Els resultats previs es conserven com a emissions arxivades i la suficiència de les seves metadades continua sense verificació. 78 proves focals i de compatibilitat de Codex amb `ferms`. [DEC-058](TECHNICAL_DECISIONS.md#dec-058--coherència-temporal-del-registre-fin-b06-t221)

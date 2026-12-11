@@ -1,4 +1,4 @@
-# Avaluació predictiva d'Oci — FIN-B06-T26
+# Avaluació predictiva d'Oci — FIN-B06-T26 i T26.2
 
 ## Abast i contracte
 
@@ -7,7 +7,7 @@ L'inventari T25 comunicat pel propietari identifica onze categories històriques
 El CSV original UTF-8 de DATA pot estar separat amb comes o punt i coma. Els imports amb coma decimal dins un CSV separat amb comes s'han de citar. S'admeten decimals de qualsevol escala, amb aritmètica decimal per a imports i sumes. El flux és la suma signada orientada a sortides positives, amb abonaments o ajustos de signe contrari. El mes de registre de DATA és la unitat observada. Les dates, etiquetes i límits de captura segueixen DEC-058. H1 és el mes natural següent al mes d'origen. A l'1 d'abril, el tall R1 és febrer i H1 és maig.
 
 - Les files amb disponibilitat individual posterior queden fora de l'entrenament d'aquell origen. L'absència d'una data individual fa servir el proxy R1. Una data de captura actual permet la reconstrucció aproximada. Si declareu explícitament disponibilitat de la còpia amb `--snapshot-disponible-des-de`, aquesta bloqueja els orígens anteriors.
-- Un mes amb files vàlides i sense declaració pot donar un subtotal observat per estimar, traçat a OCI-P01. Un mes buit només dona zero quan està cobert i sense incidències. Un zero net observat sense cobertura pot informar una estimació, però el real continua absent. Una fila amb data o import defectuós, un possible duplicat o una atribució mensual indeterminada bloquegen l'aptitud afectada i queden comptabilitzats. Els moviments originals es preserven.
+- Un mes amb files vàlides i sense declaració pot donar un subtotal observat per estimar, traçat a OCI-P01. Un mes buit només dona zero quan està cobert i sense incidències. Un zero net observat sense cobertura pot informar una estimació, però el real continua absent. Les dates, disponibilitats i imports invàlids o una atribució mensual indeterminada bloquegen l'aptitud afectada. Les coincidències de concepte, data i import generen un advertiment i tots els moviments vàlids sumen. Una baixa per duplicació requereix evidència explícita i datada que identifica el registre conservat i el duplicat.
 - La cobertura dels reals és un rang independent, amb la seva referència R1 i exclusions. La cobertura d'orígens pot procedir de declaracions datades o, per a una primera passada, d'un rang complet reconstruït que només s'aplica en arribar al tall R1 de cada origen. Feu servir aquest rang quan pugueu assumir que els mesos també eren complets al tall històric. Amb el rang buit, els buits d'entrenament continuen absents. Aquesta reconstrucció no acredita la disponibilitat històrica.
 
 ## Candidats
@@ -19,11 +19,11 @@ El CSV original UTF-8 de DATA pot estar separat amb comes o punt i coma. Els imp
 | Mediana de 12 mesos | Redueix la influència dels pics amb el mateix suport mensual de la mitjana de 12. |
 | Mateix mes de l'any anterior | Referència estacional quan el mes homòleg és visible i té valor. Amb R1, H11 i H12 queden fora del seu suport. |
 | Freqüència i magnitud | Freqüència dels mesos positius per mediana positiva en un any complet, amb dos o més mesos positius i mesos zero. Amb devolucions netes negatives queda fora del suport. Amb la mitjana positiva es reproduiria la mitjana mensual i es perdria el contrast robust. |
-| Calendari de Subscripcions | Per concepte, demana tres cobraments nets positius unívocs i dos intervals iguals d'1, 2, 3, 6 o 12 mesos. Prolonga la fase amb el darrer import i suma a categoria. Si hi ha quotes recents sense resoldre o un venciment esperat ja ha passat, el candidat queda absent. Fora de Subscripcions fa servir la mitjana de 12 per mesurar l'efecte d'aquesta variant al conjunt. |
+| Calendari de Subscripcions | Per concepte, demana tres cobraments nets positius unívocs i dos intervals iguals d'1, 2, 3, 6 o 12 mesos. Prolonga la fase amb el darrer import. Si hi ha quotes pendents o un venciment esperat ja ha passat, falta el total de categoria i es conserva el subtotal inferit. |
 | Zero d'inactivitat | Exigeix història prèvia i 12 mesos consecutius coberts i sense moviments. Una nova fila després d'un silenci acreditat desactiva el zero i genera un senyal de possible reactivació. Es compara amb la mitjana històrica sobre el mateix suport. |
-| Mitjana de 12 amb finalització acreditada | Per a Altres, retira del predictor la contribució històrica dels moviments coberts per una finalització disponible a l'origen, i només per als mesos objectiu posteriors a la fi. La resta de candidats i els reals conserven la sèrie sencera. La resta de categories aporta la mitjana de 12 al conjunt. |
+| Mitjana de 12 amb finalització acreditada | Per a Altres, retira del predictor la contribució històrica dels moviments coberts per una finalització disponible a l'origen, i només s'emet quan l'ajust és aplicable al mes objectiu. La resta de candidats i els reals conserven la sèrie sencera. |
 
-El propietari confirma que les quatre subscripcions recents continuen actives. El calendari exportat es deriva del registre i la confirmació actual no entra als orígens retrospectius. Un concepte amb diversos càrrecs al mes, fase irregular o suport insuficient pot quedar pendent. La periodicitat ordinària i la referència de darrera quota segueixen les primitives de Lloguer.
+El propietari confirma que les quatre subscripcions recents continuen actives i comunica que T26.1 no va obtenir prediccions avaluables del calendari. El calendari es deriva del registre amb les mateixes regles d'inferència de T26. OCI-P01 mostra quotes inferides, conceptes pendents i motius, com suport insuficient, cadència irregular, mostra ambigua, moviments posteriors o venciment passat. Un sol pendent pot bloquejar el total. OCI-P04 conserva el subtotal de les quotes inferides per mes objectiu, inclòs zero si cap quota inferida hi venç. Aquest subtotal queda fora de la puntuació del calendari. La referència del mateix mes de l'any anterior es manté com a candidat de categoria.
 
 Transferencies correspon principalment a retirades d'efectiu segons el propietari, que actualment en fa poc ús. El real principal conserva el flux de DATA. OCI-P04 identifica separadament moviment de diners, consum acreditat i indeterminat quan la font conté declaracions suficients. La resta de casos preserva la classificació original. No s'incorpora la declaració actual als orígens passats.
 
@@ -35,12 +35,16 @@ S'emet a l'inici de cada mes. El desenvolupament acaba amb els objectius de febr
 
 El conjunt exigeix tots els punts de les categories conegudes a l'origen. Si el real conté una categoria nova, es conserva el contrast dels dos imports i es marca l'abast com a no comparable. Una etiqueta de categoria absent impedeix acreditar el conjunt. Les mètriques mostren casos, disponibilitat, cobertura, MAE, RMSE i biaix (predicció menys real). La comparació amb la mitjana de 12 mesos, o amb l'històric per al zero, usa exactament els mateixos casos. Compareu els denominadors i el resultat en més d'un origen abans d'atribuir una millora a un candidat en categories amb pics aïllats.
 
+Els candidats específics només apareixen com a predictors a la categoria pròpia. Al conjunt, `rol_model=variant_amb_base_fora_categoria` identifica que la resta de categories usa la mitjana de 12. Per avaluar posteriorment una tria explícita, `--models-categories <ruta-local>` accepta un JSON amb un mapa d'etiqueta de categoria a nom del candidat. Per exemple, `{"Categoria sintètica":"mitjana_3"}`. El diagnòstic afegeix `composicio_categories` a OCI-P03 i OCI-P04. Cada total exigeix una tria i un punt disponible per a totes les categories visibles a l'origen. La tria s'injecta des de fora del diagnòstic.
+
+El manifest resumeix la sensibilitat de la mitjana de 12 a l'antic criteri de coincidències. Es repeteix l'avaluació i es recullen només els grups amb canvis a H1 i als acumulats de 3, 6 i 12 mesos, amb denominadors i errors de cada suport. Les diferències entre errors poden reflectir canvis de suport.
+
 | Fitxer | Contingut |
 |---|---|
-| OCI-P01 | Cobertura, estat de la categoria, aptitud per candidat, incidències i suport per origen. |
+| OCI-P01 | Cobertura, estat de la categoria, aptitud per candidat, coincidències i motius pendents del calendari per origen. |
 | OCI-P02 | Mètriques mensuals i aparellades per categoria, fase i horitzó. |
 | OCI-P03 | Mètriques mensuals del conjunt i acumulades per categoria i conjunt. |
-| OCI-P04 | Punts i reals per origen i horitzó, estats, comparabilitat i agregats acreditats de Transferencies. |
+| OCI-P04 | Punts i reals per origen i horitzó, estats, coincidències als reals, subtotals de calendari i agregats acreditats de Transferencies. |
 | `manifest.json` | Fonts i codi amb SHA-256, paràmetres, dates, entorn i inventari. |
 
 El ZIP és reproduïble amb els mateixos bytes i paràmetres i es publica en creació exclusiva. Conté agregats de categoria i cap concepte ni fila original. Les etiquetes sospitoses s'anonimitzen amb el mecanisme de T23. Podeu afegir `--anonimitzar-categories` per anonimitzar totes les etiquetes. El ZIP conté imports agregats privats.
@@ -64,14 +68,18 @@ $r1Fi = Read-Host 'Darrer mes complet reconstruïble als orígens R1 (AAAA-MM, o
 $opcionsOci = @()
 if ($realInici -or $realFi) { $opcionsOci += @('--cobertura-des-de', $realInici, '--cobertura-fins', $realFi) }
 if ($r1Inici -or $r1Fi) { $opcionsOci += @('--cobertura-r1-des-de', $r1Inici, '--cobertura-r1-fins', $r1Fi) }
-& $py -B .\diagnostic_oci.py --moviments $csvOci --data-captura $captura --referencia $referencia --signe-sortida $signe --sortida (Join-Path $privat 'T26-oci.zip') @opcionsOci
+& $py -B .\diagnostic_oci.py --moviments $csvOci --data-captura $captura --referencia $referencia --signe-sortida $signe --sortida (Join-Path $privat 'T26.2-oci.zip') @opcionsOci
 ```
 
 `--excloure-mes AAAA-MM` retira un real i `--excloure-mes-r1 AAAA-MM` retira un mes de l'entrenament reconstruït. Es poden repetir. `--origen-des-de` i `--origen-fins` permeten acotar els orígens. Si hi ha un ZIP amb el mateix nom, trieu un nom lliure. La selecció definitiva de candidats es farà després de revisar l'execució real.
 
 ### Evidència privada opcional
 
-Si existeix documentació acreditada, `--evidencia <ruta-local>` llegeix un JSON amb les claus opcionals `cobertura_origens` i `fets`. El fitxer i les etiquetes de concepte queden en local. Les cobertures amb data substitueixen el rang R1 reconstruït i requereixen `des_de`, `fins` i `disponible_des_de`. Cada fet requereix `tipus`, `categoria`, `concepte`, `des_de`, `fins` i `disponible_des_de`. Els mesos són AAAA-MM i les dates AAAA-MM-DD. Tipus admesos:
+Si existeix documentació acreditada, `--evidencia <ruta-local>` llegeix un JSON amb les claus opcionals `cobertura_origens`, `duplicats` i `fets`. El fitxer i les etiquetes de concepte queden en local. Les cobertures amb data substitueixen el rang R1 reconstruït i requereixen `des_de`, `fins` i `disponible_des_de`.
+
+L'objecte `duplicats` conté `sha256_moviments`, l'SHA-256 del CSV exacte en minúscules, i `files`, una llista d'objectes amb `fila`, `original` i `disponible_des_de`. Els números són ordinals de registres CSV a partir d'1, després de la capçalera, saltant registres buits i comptant tots els tipus de moviment. Les dues files han de ser d'Oci, vàlides i coincidents en categoria, concepte, data i import. La referència a l'original és obligatòria i l'original es conserva. La data indica quan es va acreditar la duplicitat. L'únic fitxer que es modifica és la sortida del diagnòstic.
+
+Cada fet requereix `tipus`, `categoria`, `concepte`, `des_de`, `fins` i `disponible_des_de`. Els mesos són AAAA-MM i les dates AAAA-MM-DD. Tipus admesos:
 
 - `extraordinari` i `finalitzat` sobre el concepte i el tram històric.
 - `objectiu_pressupostari` i `possible_reaparicio` amb període de vigència i concepte opcional (cel·la buida). Un objectiu pot incloure `objectiu_eur` com a cadena decimal local.

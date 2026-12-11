@@ -1,7 +1,7 @@
 """Candidats d'Oci sobre mesos de registre visibles amb la política R1."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 import re
 from statistics import mean, median
@@ -22,10 +22,13 @@ FINESTRES = (3, 6, 12)
 SILENCI = 12
 CADENCIES = (1, 2, 3, 6, 12)
 BASE = "mitjana_12"
+CALENDARI = "calendari_subscripcions"
+FI_ACREDITADA = "mitjana_12_amb_fi_acreditada"
+ESPECIFICS = {CALENDARI: "subscripcions", FI_ACREDITADA: "altres"}
 MODELS = (
     "mitjana_3", "mitjana_6", BASE, "mitjana_historica", "mediana_12",
-    "mateix_mes_any_anterior", "frequencia_magnitud_12", "calendari_subscripcions",
-    "zero_inactiu", "mitjana_12_amb_fi_acreditada",
+    "mateix_mes_any_anterior", "frequencia_magnitud_12", CALENDARI,
+    "zero_inactiu", FI_ACREDITADA,
 )
 TIPUS_FET = {
     "extraordinari", "finalitzat", "objectiu_pressupostari", "possible_reaparicio",
@@ -35,6 +38,7 @@ TIPUS_FET = {
 
 @dataclass(frozen=True)
 class Fila:
+    numero: int
     categoria: str
     concepte: str
     mes: pd.Period
@@ -43,6 +47,10 @@ class Fila:
     import_eur: Decimal | None
     qualitat: bool
     naturalesa: str
+    duplicat_des_de: object = None
+
+    def signatura(self):
+        return self.categoria, self.concepte, self.data, self.import_eur
 
 
 @dataclass(frozen=True)
@@ -73,7 +81,8 @@ def preparar(moviments, limit, signe):
     dies = dates[dates.attrs["columnes_diagnostiques"]["data"]]
     camps = ["Any", "Mes", "Tipus", "Categoria", "Concepte", "Import", camp, "naturalesa"]
     files, etiquetes = [], defaultdict(set)
-    for data, fila in zip(dies, moviments.reindex(columns=camps).itertuples(index=False, name=None)):
+    registres = zip(dies, moviments.reindex(columns=camps).itertuples(index=False, name=None))
+    for numero, (data, fila) in enumerate(registres, start=1):
         any_, mes, tipus, categoria, concepte, raw, disponible, naturalesa = fila
         mes = data.to_period("M") if pd.notna(data) else _mes_aproximat(any_, mes)
         dia = data.date() if pd.notna(data) else None
@@ -96,7 +105,7 @@ def preparar(moviments, limit, signe):
         clau = clau_etiqueta(categoria)
         etiquetes[clau].add(text_cella(categoria))
         files.append(Fila(
-            clau, clau_etiqueta(concepte), mes, dia, disponible, import_eur,
+            numero, clau, clau_etiqueta(concepte), mes, dia, disponible, import_eur,
             dia is not None and disponibilitat_valida and import_eur is not None,
             clau_etiqueta(naturalesa),
         ))
@@ -104,7 +113,7 @@ def preparar(moviments, limit, signe):
 
 
 def llegir_evidencia(dades, limit):
-    if not isinstance(dades, dict) or dades.keys() - {"fets", "cobertura_origens"}:
+    if not isinstance(dades, dict) or dades.keys() - {"fets", "cobertura_origens", "duplicats"}:
         raise ValueError("esquema d'evidència desconegut")
     fets, cobertures = [], []
     for fila in dades.get("cobertura_origens", []):
@@ -136,10 +145,38 @@ def llegir_evidencia(dades, limit):
     return fets, cobertures
 
 
+def acreditar_duplicats(files, evidencia, empremta_font):
+    if not isinstance(evidencia, dict) or set(evidencia) != {"sha256_moviments", "files"}:
+        raise ValueError("calen l'empremta i les files dels duplicats acreditats")
+    if evidencia["sha256_moviments"] != empremta_font.hex() or not isinstance(evidencia["files"], list):
+        raise ValueError("evidència de duplicats incompatible amb el CSV")
+    originals = {fila.numero: fila for fila in files}
+    substitucions, conservats = {}, set()
+    for fet in evidencia["files"]:
+        if set(fet) != {"fila", "original", "disponible_des_de"}:
+            raise ValueError("evidència de duplicat incompleta")
+        n, m = fet["fila"], fet["original"]
+        if type(n) is not int or type(m) is not int or n == m or n in substitucions:
+            raise ValueError("referència de duplicat invàlida")
+        fila, original = originals.get(n), originals.get(m)
+        disponible = data_iso(fet["disponible_des_de"])
+        if (fila is None or original is None or not fila.qualitat or not original.qualitat
+                or fila.signatura() != original.signatura() or disponible is None
+                or disponible < max(original.disponible or original.data, fila.disponible or fila.data)):
+            raise ValueError("duplicat i original incompatibles")
+        substitucions[n] = replace(fila, duplicat_des_de=disponible)
+        conservats.add(m)
+    if conservats & substitucions.keys():
+        raise ValueError("l'original acreditat s'ha de conservar")
+    return [substitucions.get(fila.numero, fila) for fila in files]
+
+
 def agrupar(files, referencia, tall, *, puntuacio=False):
     """La reconstrucció només incorpora files que haurien estat visibles a l'origen."""
     resultat = defaultdict(lambda: defaultdict(list))
     for fila in files:
+        if fila.duplicat_des_de is not None and fila.duplicat_des_de <= referencia:
+            continue
         if pd.notna(fila.mes) and fila.mes > tall or fila.data is not None and fila.data > referencia:
             continue
         if not puntuacio and (
@@ -152,12 +189,16 @@ def agrupar(files, referencia, tall, *, puntuacio=False):
     return resultat
 
 
-def resum_mes(files, cobert, ambigu=False, referencia=None):
+def coincidencies(files):
+    signatures = [fila.signatura() for fila in files if fila.qualitat]
+    return len(signatures) - len(set(signatures))
+
+
+def resum_mes(files, cobert, ambigu=False, referencia=None, *, conservador=False):
     """Un subtotal observat i un real acreditat tenen aptituds diferents."""
     if ambigu or any(not f.qualitat or f.disponible and referencia and f.disponible > referencia for f in files):
         return None, "incidencia_registre"
-    signatures = {(f.concepte, f.data, f.import_eur) for f in files}
-    if len(signatures) != len(files):
+    if conservador and coincidencies(files):
         return None, "possible_duplicat"
     if files:
         total = sum((f.import_eur for f in files), ZERO)
@@ -175,28 +216,34 @@ def _calendari_subscripcions(per_mes, estats, tall):
                 per_concepte[fila.concepte][mes].append(fila)
     anual = pd.period_range(tall - 11, tall, freq="M")
     cobert = all(estats.get(mes) in {"zero_acreditat", "complet_observat"} for mes in anual)
-    quotes, pendents = [], 0
+    quotes, pendents = [], Counter()
     for concepte, historic in per_concepte.items():
         pagats = [mes for mes in sorted(historic) if any(f.import_eur is not None and f.import_eur > ZERO
                                                        for f in historic[mes])]
         if cobert and not any(mes in historic for mes in anual):
             continue
-        if not concepte or len(pagats) < 3:
-            pendents += 1
+        if not concepte:
+            pendents["sense_etiqueta"] += 1
+            continue
+        if len(pagats) < 3:
+            pendents["menys_de_tres_cobraments"] += 1
             continue
         penultim, ultim, darrer = pagats[-3:]
         pas = darrer.ordinal - ultim.ordinal
         mostres = (penultim, ultim, darrer)
         imports = [historic[mes][0].import_eur for mes in mostres]
-        if (pas not in CADENCIES or ultim.ordinal - penultim.ordinal != pas
-                or any(len(historic[mes]) != 1 or estats.get(mes) not in {
-                    "complet_observat", "zero_acreditat", "observat_cobertura_desconeguda"
-                } for mes in mostres)
-                or any(mes > darrer for mes in historic)
-                or darrer + pas <= tall):
-            pendents += 1
-            continue
-        quotes.append((mesos_ordinari(pas, (darrer.month - 1) % pas), imports[-1]))
+        if pas not in CADENCIES or ultim.ordinal - penultim.ordinal != pas:
+            pendents["cadencia_no_concloent"] += 1
+        elif any(len(historic[mes]) != 1 or estats.get(mes) not in {
+            "complet_observat", "zero_acreditat", "observat_cobertura_desconeguda"
+        } for mes in mostres):
+            pendents["mostra_ambigua"] += 1
+        elif any(mes > darrer for mes in historic):
+            pendents["moviments_posteriors"] += 1
+        elif darrer + pas <= tall:
+            pendents["venciment_passat"] += 1
+        else:
+            quotes.append((mesos_ordinari(pas, (darrer.month - 1) % pas), imports[-1]))
     return quotes, pendents
 
 
@@ -242,10 +289,11 @@ def _complet(valors):
     return bool(valors) and all(valor is not None for valor in valors)
 
 
-def candidats(categoria, per_mes, coberts, tall, objectius, fets):
+def candidats(categoria, per_mes, coberts, tall, objectius, fets, *, conservador=False):
     primer = min((mes for mes in per_mes if mes is not None), default=tall)
     mesos = pd.period_range(primer, tall, freq="M")
-    resum = {mes: resum_mes(per_mes.get(mes, ()), mes in coberts, bool(per_mes.get(None))) for mes in mesos}
+    resum = {mes: resum_mes(per_mes.get(mes, ()), mes in coberts, bool(per_mes.get(None)),
+                            conservador=conservador) for mes in mesos}
     imports = {mes: valor for mes, (valor, _) in resum.items()}
     estats = {mes: estat for mes, (_, estat) in resum.items()}
     observats = [valor for valor in imports.values() if valor is not None]
@@ -276,38 +324,41 @@ def candidats(categoria, per_mes, coberts, tall, objectius, fets):
         and all(valor >= ZERO for valor in recents[12]) else None
     )
     valors["zero_inactiu"] = ZERO if inactiva else None
-    quotes, pendents = _calendari_subscripcions(per_mes, estats, tall) if categoria == "subscripcions" else ([], 0)
+    quotes, pendents = _calendari_subscripcions(per_mes, estats, tall) if categoria == "subscripcions" else ([], {})
     fets = [fet for fet in fets if fet.categoria == categoria]
     finals = [fet for fet in fets if fet.tipus == "finalitzat"] if categoria == "altres" else []
-    punts = {}
+    punts, subtotals = {}, {}
     for mes in objectius:
-        calendari = valors[BASE]
+        calendari = None
         if categoria == "subscripcions":
-            calendari = (sum((quota for fase, quota in quotes if mes.month in fase), ZERO)
-                         if quotes and not pendents and not per_mes.get(None) else None)
-        ajustada = valors[BASE]
-        if categoria == "altres":
+            subtotals[mes] = sum((quota for fase, quota in quotes if mes.month in fase), ZERO) if quotes else None
+            if not pendents and not per_mes.get(None):
+                calendari = subtotals[mes]
+        ajustada = None
+        if finals and valors[BASE] is not None:
             retirats = [
                 fila.import_eur for mes_base in anual for fila in per_mes.get(mes_base, ())
                 if any(fet.fins < mes and fet.coincideix(fila) for fet in finals)
             ]
-            if retirats and ajustada is not None:
-                ajustada -= sum(retirats, ZERO) / 12
+            if retirats:
+                ajustada = valors[BASE] - sum(retirats, ZERO) / 12
         punts[mes] = {
             **valors, "mateix_mes_any_anterior": imports.get(mes - 12),
-            "calendari_subscripcions": calendari, "mitjana_12_amb_fi_acreditada": ajustada,
+            CALENDARI: calendari, FI_ACREDITADA: ajustada,
         }
     cobertura = Counter(estats.values())
-    return punts, {
+    return punts, subtotals, {
         "estat_categoria": estat, "mesos_historia": len(mesos), "mesos_amb_valor": len(observats),
         "mesos_complets": cobertura["complet_observat"] + cobertura["zero_acreditat"],
         "mesos_zero_acreditat": cobertura["zero_acreditat"],
         "mesos_observats_sense_cobertura": cobertura["observat_cobertura_desconeguda"],
         "mesos_sense_observacions": cobertura["sense_observacions"],
         "mesos_amb_incidencia": cobertura["incidencia_registre"] + cobertura["possible_duplicat"],
+        "mesos_amb_coincidencies": sum(bool(coincidencies(files)) for files in per_mes.values()),
         "files_sense_mes": len(per_mes.get(None, ())),
         "mesos_amb_valor_12": sum(valor is not None for valor in recents[12]),
-        "quotes_inferides": len(quotes), "conceptes_pendents_calendari": pendents,
+        "quotes_inferides": len(quotes), "conceptes_pendents_calendari": sum(pendents.values()),
+        "motius_pendents_calendari": "|".join(f"{motiu}:{n}" for motiu, n in sorted(pendents.items())),
         **(_extraordinaris(per_mes, anual, [fet for fet in fets if fet.tipus in {"extraordinari", "finalitzat"}])
            if categoria == "altres" else {}),
         **{f"fets_{tipus}": sum(fet.tipus == tipus for fet in fets) for tipus in sorted(TIPUS_FET)},

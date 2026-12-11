@@ -1,10 +1,14 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T26) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T26.2) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T26.2 — Coincidències, Subscripcions i composició d'Oci
+
+El propietari comunica que T26.1 va generar OCI-P01–04, amb 23 combinacions categoria–mes afectades pel criteri de coincidències, especialment Beguda, i cap predicció avaluable del calendari de Subscripcions. T26.2 manté els moviments vàlids i només exclou duplicats acreditats, amb un resum de sensibilitat al criteri anterior. El calendari mostra motius i subtotals amb la mateixa regla d'inferència. Les variants conjuntes amb base fora de categoria queden identificades i es pot injectar una tria per categoria per comparar un conjunt. La repetició real i la selecció de models queden pendents. [Ordre T26.2](OCI_PREDICTIU.md#execució-local-amb-powershell)
 
 ## FIN-B06-T25 i T26 — Inventari i candidats d'Oci
 
