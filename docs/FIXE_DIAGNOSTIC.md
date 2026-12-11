@@ -100,4 +100,4 @@ Amb una clau persistent useu aquesta variant.
 
 ## Pas següent
 
-Reviseu l'aptitud i el pes per categoria i concepte a FX-01, FX-02 i FX-10, contrasteu els senyals de FX-07–09 amb el registre local i confirmeu quins conceptes ja tenen condicions contractuals disponibles. A partir d'aquesta revisió, fixeu suport i talls amb R1, proposeu candidats i referències per categoria, i compareu-los amb orígens mòbils sobre objectius i finestres comuns. La suma de Fixe i la seva incertesa seguiran el contracte del compositor amb Lloguer i Serveis. Després segueixen totes les categories d'Oci, ingressos, predicció financera conjunta, incertesa conjunta, pressupostos i escenaris.
+L'inventari simplificat T23.1 del propietari confirma que Lloguer i Serveis cobreixen el 100% de Fixe a l'històric fins a octubre de 2026 i als darrers 12 mesos admissibles. Amb aquest resultat queden resoltes la descoberta de categories de Fixe i la necessitat de nous predictors. T23 i FX-01–10 queden disponibles com a infraestructura descriptiva. La següent actuació de Fixe és validar l'emissió conjunta de T24. [Previsió operativa](FIXE_OPERATIU.md)

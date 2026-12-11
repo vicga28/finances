@@ -1,16 +1,22 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T22.1 i T23) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T24) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
 
+## FIN-B06-T24 — Integració i tancament de la cobertura de Fixe
+
+L'inventari simplificat T23.1 comunicat pel propietari confirma que Lloguer i Serveis representen el 100% de Fixe, a l'històric fins a octubre de 2026 i als darrers 12 mesos admissibles. T24 integra la cobertura amb els dos motors existents. Les sumes mensuals i els acumulats a 3, 6 i 12 mesos conserven la completesa i el subtotal conegut. Una categoria sense motor bloqueja el total complet i apareix a l'inventari del ZIP privat. [Contracte i ordre local](FIXE_OPERATIU.md)
+
+**Estat.** Compositor i diagnòstic verificats amb dades sintètiques de Codex. El tancament operatiu de Fixe queda condicionat a la primera emissió conjunta amb fonts privades, el contrast de les emissions arxivades i la revisió de qualsevol contradicció temporal o diferència material. El desenvolupament següent comença per l'inventari d'Oci, amb caracterització i selecció de models segons necessitat. [Proves de T24](WORK_LOG.md#2026-12-11--fin-b06-t24--integració-de-fixe)
+
 ## FIN-B06-T23 — Diagnòstic de la resta de Fixe
 
 Implementat el diagnòstic independent sobre CSV original de DATA, amb categories i conceptes dinàmics, història i R1, refinaments en 12/24/36 mesos, cobertura i totals signats, incidències i possibles canvis de règim. FX-09 exposa els motius i l'evidència disponibles per a la classificació preliminar. L'exportació reproduïble inclou FX-01–10 i el manifest. DEC-059 fixa la semàntica i el següent pas. [Inventari, gra de taules i execució local](FIXE_DIAGNOSTIC.md)
 
-**Evidència.** Validació sintètica amb `ferms`, 17 proves focals i 409 de la suite analítica del Bloc 6. L'aplicació sobre l'arxiu privat i la selecció temporal posterior dels candidats queden obertes. [Tandes de proves](WORK_LOG.md#2026-12-11--fin-b06-t23--diagnòstic-de-la-resta-de-fixe)
+**Evidència.** Validació sintètica amb `ferms`, 17 proves focals i 409 de la suite analítica del Bloc 6. L'inventari simplificat del propietari resol l'abast de Fixe i permet conservar T23 com a infraestructura descriptiva. [Tandes de proves](WORK_LOG.md#2026-12-11--fin-b06-t23--diagnòstic-de-la-resta-de-fixe)
 
 ## FIN-B06-T22.1 — Robustesa temporal del registre
 
@@ -24,7 +30,7 @@ El propietari comunica T20.1 amb 60/60 previsions disponibles per a 2027 i T21.1
 
 **Proves sintètiques de Codex amb `ferms`.** 50 proves focals de Lloguer i 407 de la suite analítica del Bloc 6, incloses les regressions de Serveis. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t212-i-t22--tancament-operatiu-de-lloguer)
 
-El Bloc 6 continua amb l'inventari de la resta de Fixe. L'accés directe a fonts i la integració visual de Lloguer requereixen coordinació amb el Bloc 7. [Contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#contracte-per-al-futur-compositor-de-fixe) · [Diagnòstic de la resta de Fixe](PROJECT_STATUS.md#fase-següent--inventari-de-la-resta-de-fixe)
+T24 incorpora Lloguer a l'emissió conjunta local. L'accés directe a fonts i la integració visual de Lloguer requereixen coordinació amb el Bloc 7. [Contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#contracte-per-al-futur-compositor-de-fixe) · [Previsió conjunta de Fixe](FIXE_OPERATIU.md)
 
 ## FIN-B06-T20 — Estimacions d'IBI i assegurança
 

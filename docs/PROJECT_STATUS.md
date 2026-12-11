@@ -7,8 +7,8 @@ El Bloc 6 global continua obert. La primera versió operativa de Serveis queda t
 1. Infraestructura predictiva comuna amb objectius, dates de disponibilitat, backtesting i traçabilitat reutilitzables.
 2. Primera versió operativa de Serveis completada. T11.2 aporta evidència descriptiva de sis mesos i DEC-054 conserva els baselines i la incertesa.
 3. Primera versió operativa de Lloguer tancada segons DEC-057, amb l'emissió T20.1 per a 2027 i la comparació retrospectiva T21.1 comunicades pel propietari i revisades externament. Pendent puntuar emissions prospectives i coordinar la integració amb el Bloc 7.
-4. Diagnòstic local T23 implementat. Diagnòstic privat i consolidació predictiva de la resta de categories de Fixe pendents.
-5. Caracterització i predicció de totes les categories d'Oci. Estudiar recurrència, freqüència i magnitud, estacionalitat, tendències, canvis estructurals, despesa esporàdica o extraordinària i despesa planificada.
+4. Cobertura de Fixe resolta per l'inventari simplificat T23.1 i integrada a T24 amb Lloguer i Serveis. El tancament operatiu queda condicionat a la validació conjunta privada. [Emissió de Fixe](FIXE_OPERATIU.md)
+5. Inventari d'Oci per categories, conceptes, imports i pes econòmic. La caracterització i la selecció de models seguiran l'inventari, quan es justifiquin per la magnitud i els patrons observats.
 6. Predicció d'ingressos.
 7. Predicció financera conjunta del balanç, benefici acumulat i capacitat d'estalvi.
 8. Incertesa conjunta respectant les dependències de les sèries i el suport temporal comú.
@@ -34,7 +34,7 @@ Calendari contractual per a hipoteca i reformes, continuïtat de quota per a Com
 
 ### Fase següent — Inventari de la resta de Fixe
 
-L'inventari estàtic confirma dues categories amb motor propi, `Lloguer` (hipoteca, reformes, Comunitat, IBI i assegurança de la llar) i `Serveis` (Aigua, Electricitat, Gas i WiFi). `dataframe.py` i `visavis_v8.py` deriven les categories de Fixe dels moviments. `forecast.py` conté una agrupació exploratòria per `Categoria` i `Concepte` i un pivot de categories, amb zeros de farciment de presentació. El codi disponible permet identificar les dues categories anteriors. L'existència i la composició d'altres sèries de Fixe s'han d'obtenir del diagnòstic autoritzat. [Agregació](../dataframe.py) · [Inventari exploratori](../forecast.py)
+L'inventari estàtic de T23 va identificar dues categories amb motor propi, `Lloguer` (hipoteca, reformes, Comunitat, IBI i assegurança de la llar) i `Serveis` (Aigua, Electricitat, Gas i WiFi). T23.1 confirma a partir del registre original que són les úniques categories de Fixe. La taula recull el treball de T23 que queda disponible per a l'inventari d'Oci.
 
 | Desenvolupament reutilitzable | Aplicació a l'inventari |
 |---|---|
@@ -43,7 +43,7 @@ L'inventari estàtic confirma dues categories amb motor propi, `Lloguer` (hipote
 | `previsio_serveis.py` i `avaluacio_lloguer.py` | Claus per origen i mes, inventari de suport, mètriques d'ocurrència i d'import i comparació aparellada sobre objectius i finestres complets. |
 | `exportacio_diagnostics.py` i `diagnostic_lloguer.py` | Exportació ZIP local, empremtes, inventari de taules i reducció de camps d'identificació. |
 
-T23 implementa el diagnòstic agregat amb CSV original local, dues vistes, història recent, recurrències, incidències i classificació amb evidència. Reutilitza l'exportació atòmica i emet el ZIP privat FX-01–10 amb manifest. El pas següent és obtenir l'inventari privat, revisar l'assignació i l'aptitud de les sèries i preparar una comparació de candidats per categoria amb orígens mòbils abans d'estendre el compositor. [Diagnòstic i execució de T23](FIXE_DIAGNOSTIC.md)
+T23 implementa un diagnòstic local descriptiu amb vistes d'història i R1. T24 en resol el seguiment per a Fixe amb una emissió conjunta dels punts operatius de Lloguer i Serveis. [Diagnòstic T23](FIXE_DIAGNOSTIC.md) · [Previsió operativa T24](FIXE_OPERATIU.md)
 
 ## FIN-B06-T16 — Via predictiva operativa (2026-12-10)
 

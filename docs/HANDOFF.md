@@ -2,11 +2,12 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T23 i FIN-B06-T22.1. Checkpoint temporal `55d4aaa`, a partir de `01a882c`.
+**Darrer treball del bloc 6** — FIN-B06-T24, a partir de `b898f1c`.
 
 ## Current state
 
-- **T23.** Diagnòstic local de la resta de Fixe amb vistes història i R1, finestres 12/24/36 m, cobertura explícita, classificació amb evidència i ZIP FX-01–10. Codex ha superat 17 proves focals i 409 proves de la suite analítica amb `ferms`. L'inventari amb DATA privat i la tria de candidats queden pendents. [Ordre PowerShell, taules i límits](FIXE_DIAGNOSTIC.md)
+- **T24.** Compositor R1 de Lloguer i Serveis amb total o subtotal mensual, acumulats H3/H6/H12, alerta de categories sense motor, traça independent i contrast amb els ZIPs originals. Validat sintèticament amb `ferms`. El tancament operatiu queda condicionat a l'emissió conjunta privada i al contrast dels punts. [Ordre PowerShell i criteris](FIXE_OPERATIU.md)
+- **T23.1.** El propietari confirma que Lloguer i Serveis cobreixen el 100% de Fixe a l'històric fins a octubre de 2026 i als darrers 12 mesos admissibles. T23 queda com a infraestructura descriptiva reutilitzable i es tanca l'ampliació de FX-01–10 per a Fixe. [Diagnòstic descriptiu](FIXE_DIAGNOSTIC.md)
 - **T22.1.** Captura, disponibilitat i cobertura del registre es validen per separat. Els resultats previs es conserven com a emissions arxivades i la suficiència de les seves metadades continua sense verificació. 78 proves focals i de compatibilitat de Codex amb `ferms`. [DEC-058](TECHNICAL_DECISIONS.md#dec-058--coherència-temporal-del-registre-fin-b06-t221)
 - **T21.2 i T22.** Primera versió operativa de Lloguer tancada sota DEC-057. Hipoteca i reformes per calendari contractual, Comunitat per quota vigent, IBI i assegurança amb `ultim_rebut` comparable. T20.1 per a 2027 i T21.1 retrospectiva són execucions privades comunicades pel propietari i revisades externament. La puntuació prospectiva i l'evidència per a intervals nominals queden obertes. [Models, protocol i contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t212-i-t22--selecció-i-tancament-operatiu)
 - **Proves T22 de Codex amb `ferms`.** 50 focals de Lloguer i 407 de la suite analítica del Bloc 6 amb regressions de Serveis, totes amb codi 0. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t212-i-t22--tancament-operatiu-de-lloguer)
@@ -20,7 +21,7 @@
 - **T10.** `predir_serveis()` reutilitza els baselines de registre i el calibratge T09. R1 és la referència conservadora, amb R0 condicionada a completesa acreditada. El diagnòstic `predir` exporta OP-01–07. DEC-052 i `docs/SERVEIS_OPERATIUS.md` descriuen el contracte, l'adaptació futura a `app_next` i les comandes de T11.
 - **T09.1.** El propietari comunica 64/64 unitats i coincidència d'EXP-28 amb T17.1. La via original dóna suport a alguns rangs mensuals del 80%, amb 19/48 de cobertura orientativa R1 de WiFi. Els resultats agregats, l'efecte de les correccions i la procedència consten a `docs/BLOCK_06_STATUS.md`.
 - **T17.1.** El propietari comunica 128/128 unitats, coincidència de les 16 taules comunes amb T16.3, cap predicció elèctrica pura i cap millora conjunta consistent dels candidats de gas. EXP-31–34 i els agregats es documenten a `docs/BLOCK_06_STATUS.md`. L'evidència correspon a desenvolupament.
-- **Full de ruta del Bloc 6.** Després de la fase de Lloguer segueixen la resta de Fixe, totes les categories d'Oci, ingressos, els resultats financers conjunts i la seva incertesa, pressupostos i escenaris. [Estat del projecte](PROJECT_STATUS.md)
+- **Full de ruta del Bloc 6.** Després de Fixe segueixen l'inventari d'Oci, ingressos, els resultats financers conjunts i la seva incertesa, pressupostos i escenaris. [Estat del projecte](PROJECT_STATUS.md)
 - **T16.1.** Els manifests de T15 i T16 conserven l'identificador, l'empremta del codi, la configuració efectiva, els temps de rellotge i de CPU de la sessió i els temps anteriors mesurats. Streamlit conserva el resum T15 després de baixar el ZIP. Les comandes de validació real i el procediment EXP-30 són a `docs/BLOCK_06_STATUS.md`. La validació de Codex és sintètica.
 
 - **Bloc 6, T16.** L'avaluació local ofereix consum mensual, consum per interval projectat, error de calendari i cobertura as-of, amb gas en m³/kWh i contrast de règim elèctric. L'execució econòmica usa només els baselines de registre R0/R1 fins a H12. El ZIP conjunt inclou EXP-24–EXP-29 i la persistència opcional reutilitza T15. El diagnòstic focal de gas genera EXP-30 en una actuació local separada.
@@ -36,7 +37,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-Executar T23 localment sobre el CSV privat per obtenir l'inventari de categories, l'aptitud i el pes. A partir del diagnòstic, preparar la comparació temporal de candidats per a la resta de Fixe. Conservar els ZIPs originals de T20.1 i T11.4 per puntuar-los quan els reals siguin admissibles. La integració visual i l'accés directe a fonts requereixen coordinació amb el Bloc 7. EXP-30 continua disponible per a l'auditoria focal de Gas. [Diagnòstic i selecció següent](FIXE_DIAGNOSTIC.md)
+Validar T24 localment amb les fonts privades i els ZIPs originals de T20.1 i T11.4. Conservar aquestes emissions per puntuar-les quan els reals siguin admissibles. El següent desenvolupament és l'inventari d'Oci per categories, conceptes, imports i pes econòmic. La caracterització i la selecció de models dependran del resultat de l'inventari. La integració visual i l'accés directe a fonts requereixen coordinació amb el Bloc 7. [Previsió conjunta de Fixe](FIXE_OPERATIU.md)
 
 ## References
 
