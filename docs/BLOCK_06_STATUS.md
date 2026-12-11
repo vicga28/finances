@@ -1,22 +1,30 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T24.2) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T26) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
 
+## FIN-B06-T25 i T26 — Inventari i candidats d'Oci
+
+L'inventari del propietari identifica onze categories, amb Altres, Restaurant, Supermercat i Viatges al capdavant del pes recent. El diagnòstic T26 descobreix categories dinàmicament, usa DATA amb R1 i compara candidats simples amb orígens mòbils, imports decimals i cobertura separada per entrenament i reals. OCI-P01–04 recull aptitud, mètriques aparellades, acumulats i detall per origen. La validació de maig–octubre de 2026 ja s'ha inspeccionat descriptivament. S'ha comprovat amb fonts sintètiques de Codex. L'execució privada i la selecció definitiva queden pendents. [Candidats, contracte i ordre local](OCI_PREDICTIU.md)
+
+## FIN-B06-T24.3 — Primera versió operativa de Fixe
+
+La validació real comunicada pel propietari supera els controls. Lloguer té 60/60 prediccions, Serveis 48/48, els 12 totals mensuals i els tres acumulats són complets, zero categories queden sense motor i les 216 comparacions coincideixen amb les emissions arxivades. Les 16 taules de Lloguer són idèntiques byte a byte a T20.1. Es tanca la primera versió operativa. Es mantenen obertes l'acreditació de la disponibilitat històrica, la puntuació prospectiva i la calibració d'un interval conjunt. [Procedència i contracte](FIXE_OPERATIU.md)
+
 ## FIN-B06-T24.2 — Adaptació dels imports del CSV
 
 El propietari comunica que T24.1 verifica l'inventari amb zero categories sense motor i reprodueix les 16 taules de Lloguer byte a byte amb T20.1, amb 144/144 comparacions coincidents. Serveis emet 12 zeros estructurals i deixa 36 punts absents, amb zero observacions d'import als quatre serveis. El contrast de Serveis té 12 coincidències i 60 canvis de disponibilitat. Els 12 totals mensuals i els tres acumulats de Fixe queden parcials.
 
-Una prova sintètica reprodueix l'absència d'observacions d'import. La branca del CSV separat per comes passava els imports amb coma decimal com a text al normalitzador de Serveis. T24.2 conserva les cel·les originals per a Lloguer i adapta la còpia per a Serveis, amb punt decimal intern, signes preservats i formats ambigus invàlids. Les quatre combinacions admeses de separador de CSV i decimal recuperen 36 punts positius i mantenen les 16 taules sintètiques de Lloguer byte a byte. La validació privada conjunta amb la correcció queda pendent. [Format d'entrada](FIXE_OPERATIU.md#emissió-local-en-powershell)
+Una prova sintètica reprodueix l'absència d'observacions d'import. La branca del CSV separat per comes passava els imports amb coma decimal com a text al normalitzador de Serveis. T24.2 conserva les cel·les originals per a Lloguer i adapta la còpia per a Serveis, amb punt decimal intern, signes preservats i formats ambigus invàlids. Les quatre combinacions admeses de separador de CSV i decimal recuperen 36 punts positius i mantenen les 16 taules sintètiques de Lloguer byte a byte. La validació privada posterior consta a T24.3. [Format d'entrada](FIXE_OPERATIU.md#emissió-local-en-powershell)
 
 ## FIN-B06-T24 — Integració i tancament de la cobertura de Fixe
 
 L'inventari simplificat T23.1 comunicat pel propietari confirma que Lloguer i Serveis representen el 100% de Fixe, a l'històric fins a octubre de 2026 i als darrers 12 mesos admissibles. T24 integra la cobertura amb els dos motors existents. Les sumes mensuals i els acumulats a 3, 6 i 12 mesos conserven la completesa i el subtotal conegut. Una categoria sense motor bloqueja el total complet i apareix a l'inventari del ZIP privat. [Contracte i ordre local](FIXE_OPERATIU.md)
 
-**Estat.** Compositor i diagnòstic verificats amb dades sintètiques de Codex. El tancament operatiu de Fixe queda condicionat a repetir l'emissió conjunta amb la correcció T24.2, contrastar les emissions arxivades i revisar contradiccions temporals o diferències materials. El desenvolupament següent comença per l'inventari d'Oci, amb caracterització i selecció de models segons necessitat. [Proves de T24](WORK_LOG.md#2026-12-11--fin-b06-t24--integració-de-fixe)
+**Estat a T24.** Compositor i diagnòstic verificats amb dades sintètiques de Codex. T24.3 recull el tancament operatiu posterior. [Proves de T24](WORK_LOG.md#2026-12-11--fin-b06-t24--integració-de-fixe)
 
 ## FIN-B06-T23 — Diagnòstic de la resta de Fixe
 
