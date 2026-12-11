@@ -1,6 +1,12 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T29.2) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T30) a `feature/forecasting`.
+
+## FIN-B06-T30 — Previsió financera conjunta
+
+Primera emissió conjunta R1 de Fixe, Oci i Ingressos. La tria operativa d'Ingressos és l'híbrid estacional, a partir de la revisió T29.3 comunicada pel propietari. La passada sintètica reemet la nòmina, contrasta exactament els imports individuals i verifica les sumes i l'absència de filtració temporal.
+
+El ZIP únic de T30 publica la previsió i els acumulats, les fonts, l'abast i la base aparellada d'avaluació. Les avaluacions existents deixen zero casos retrospectius conjunts acreditats de Fixe i balanç. Els recomptes reals d'Ingressos i Oci, la nova emissió privada i la relació entre les còpies de DATA de T24.3 i T27/T29.2 queden pendents de l'execució del propietari. [Contracte, limitacions i ordre](PREVISIO_FINANCERA.md)
 
 ## Objectiu
 
@@ -8,7 +14,7 @@ Construir infraestructura analítica i models explicatius/predictius. La priorit
 
 ## FIN-B06-T29.1 i T29.2 — Validació tècnica i ajust de nòmina
 
-El propietari confirma 48/48 punts, 12/12 totals i 3/3 acumulats complets, claus úniques, empremta de DATA coincident amb T27 i identificació correcta del règim vigent. Tres mesos tenen pagues inferides amb dues observacions de suport cadascun. T29.2 comprova amb dades sintètiques l'efecte d'ometre les pagues amb una sola observació admissible i avalua un únic híbrid que incorpora aquest excés provisional. El biaix atribuïble en dades reals, la comparació d'acumulats i la selecció definitiva queden pendents del nou ZIP privat. [Validació i procediment](INGRESSOS_OPERATIUS.md#t291-i-t292)
+El propietari confirma 48/48 punts, 12/12 totals i 3/3 acumulats complets, claus úniques, empremta de DATA coincident amb T27 i identificació correcta del règim vigent. Tres mesos tenen pagues inferides amb dues observacions de suport cadascun. T29.2 comprova amb dades sintètiques l'efecte d'ometre les pagues amb una sola observació admissible i avalua un únic híbrid que incorpora aquest excés provisional. La tria operativa s'adopta a T30 amb la revisió T29.3 del propietari. [Validació i procediment](INGRESSOS_OPERATIUS.md)
 
 ## FIN-B06-T28, T28.1 i T29 — Primera versió operativa d'Ingressos
 

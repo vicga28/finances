@@ -9,8 +9,8 @@ El Bloc 6 global continua obert. La primera versió operativa de Serveis queda t
 3. Primera versió operativa de Lloguer tancada segons DEC-057, amb l'emissió T20.1 per a 2027 i la comparació retrospectiva T21.1 comunicades pel propietari i revisades externament. Pendent puntuar emissions prospectives i coordinar la integració amb el Bloc 7.
 4. Primera versió operativa de Fixe tancada després de la validació conjunta T24.3 comunicada pel propietari. [Emissió de Fixe](FIXE_OPERATIU.md)
 5. Primera versió operativa d'Oci tancada amb la validació T27.1 comunicada pel propietari. Continuen oberts la puntuació prospectiva i l'interval conjunt. [Tancament d'Oci](OCI_PREDICTIU.md#fin-b06-t271--tancament-operatiu)
-6. Primera versió d'Ingressos amb els controls tècnics de T29.1 superats segons el propietari. T29.2 incorpora un candidat híbrid. La tria definitiva queda pendent del contrast privat. [Previsió d'Ingressos](INGRESSOS_OPERATIUS.md)
-7. Predicció financera conjunta del balanç, benefici acumulat i capacitat d'estalvi.
+6. Primera versió d'Ingressos amb `estructura_mediana_3_estacional` seleccionat a T30 sobre l'evidència T29.3 comunicada pel propietari. [Previsió d'Ingressos](INGRESSOS_OPERATIUS.md)
+7. El motor financer conjunt calcula el balanç, l'acumulat i la capacitat d'estalvi per a Fixe, Oci i Ingressos. L'emissió privada, el contrast de fonts de T24.3 i la puntuació prospectiva queden pendents. [Previsió financera](PREVISIO_FINANCERA.md)
 8. Incertesa conjunta respectant les dependències de les sèries i el suport temporal comú.
 9. Pressupostos, simulació d'escenaris i suport a decisions.
 

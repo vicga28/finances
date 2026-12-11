@@ -1,15 +1,22 @@
 """Composició dels punts operatius de Fixe en EUR i amb sortides positives."""
 
+import csv
+from io import StringIO
+import re
+
 from dataclasses import dataclass
 from decimal import Decimal
 
 import pandas as pd
 
 from configuracio_obligacions import clau_etiqueta, data_iso
-from previsio_lloguer import PrevisioLloguer
-from previsio_serveis import PrevisioServeis
+from normalitzacio_moviments import preparar_moviments_economics
+from previsio_lloguer import PrevisioLloguer, predir_lloguer
+from previsio_serveis import CAMPS_MOVIMENTS, PrevisioServeis, predir_serveis
+from temporalitat_registre import limit_captura, validar_dates_captura
 
 
+IMPORT_REGISTRE = re.compile(r"[+-]?[0-9]+(?:[.,][0-9]{1,2})?")
 CATEGORIES = {"lloguer": "Lloguer", "serveis": "Serveis"}
 
 
@@ -109,3 +116,98 @@ def compondre_fixe(lloguer, serveis, *, categories_fixe, inventari_verificat):
 
     return PrevisioFixe(pd.DataFrame(mensual), pd.DataFrame(acumulats), no_cobertes, inventari_verificat,
                         lloguer, serveis)
+
+
+def _llegir_moviments(contingut):
+    with StringIO(contingut.decode("utf-8-sig"), newline="") as flux:
+        for separador in (",", ";"):
+            flux.seek(0)
+            lector = csv.reader(flux, delimiter=separador, strict=True)
+            try:
+                capcalera = next(lector, [])
+            except csv.Error:
+                continue
+            if CAMPS_MOVIMENTS <= set(capcalera):
+                break
+        else:
+            raise ValueError("Cal la capçalera del registre original de DATA")
+        if len(capcalera) != len(set(capcalera)):
+            raise ValueError("Cal una capçalera sense duplicitats")
+        files = [fila for fila in lector if fila]
+        if any(len(fila) != len(capcalera) for fila in files):
+            raise ValueError("Longitud incorrecta en una fila del registre")
+        return pd.DataFrame(files, columns=capcalera)
+
+
+def _moviments_serveis(registre):
+    imports = registre["Import"].str.strip()
+    admissibles = imports.str.fullmatch(IMPORT_REGISTRE) | imports.eq("")
+    # El normalitzador de Serveis distingeix text invàlid de cel·la buida.
+    imports = imports.where(admissibles, "import_invalid").str.replace(",", ".", regex=False)
+    return registre.rename(columns={"disponible_des_de": "data_disponibilitat"}).assign(Import=imports)
+
+
+def validar_registre_fixe(moviments, captura, disponible):
+    """Comprova la còpia sencera i retorna les dates usades pel motor."""
+    dates = preparar_moviments_economics(moviments[["Any", "Mes", "Dia"]])["data_registre_economic"]
+    camps = {"disponible_des_de", "data_disponibilitat"} & set(moviments)
+    if len(camps) > 1:
+        raise ValueError("Cal una sola columna de disponibilitat individual")
+    disponibilitats = (
+        pd.to_datetime(moviments[next(iter(camps))], errors="coerce", format="mixed")
+        if camps else pd.Series(pd.NaT, index=moviments.index)
+    )
+    any_ = pd.to_numeric(moviments["Any"], errors="coerce")
+    mes = pd.to_numeric(moviments["Mes"], errors="coerce")
+    mes_registre = (any_ * 12 + mes).where(mes.between(1, 12))
+    limit = limit_captura(captura, disponible)
+    if limit is not None:
+        limit = pd.Timestamp(limit)
+        # Any i mes vàlids encara poden provar una contradicció si el dia és invàlid.
+        posterior = mes_registre.gt(limit.year * 12 + limit.month).any()
+        validar_dates_captura(
+            limit, registre_posterior=posterior or dates.gt(limit).any(),
+            disponibilitat_posterior=disponibilitats.gt(limit).any(),
+        )
+    return dates, disponibilitats, mes_registre
+
+
+def _inventari(moviments, configuracio, origen, captura, disponible):
+    """Descobreix les categories de Fixe en el registre i les obligacions visibles."""
+    dates, disponibilitats, mes_registre = validar_registre_fixe(moviments, captura, disponible)
+    categories = [fila.categoria for fila in configuracio.visibles(origen) if clau_etiqueta(fila.tipus) == "fixe"]
+    font_visible = disponible is None or disponible <= origen
+    if font_visible:
+        tall = pd.Timestamp(origen)
+        admissibles = (
+            (dates.isna() | dates.le(tall)) & ~mes_registre.gt(tall.year * 12 + tall.month).fillna(False)
+            & (disponibilitats.isna() | (disponibilitats.le(tall) & (dates.isna() | disponibilitats.ge(dates))))
+        )
+        fixe = moviments["Tipus"].map(clau_etiqueta).eq("fixe")
+        categories.extend(moviments.loc[fixe & admissibles, "Categoria"])
+    return categories, font_visible
+
+
+def predir_fixe(registre, configuracio, *, origen, horitzo=12, captura=None, disponible=None,
+                cobertura_des_de=None, cobertura_fins=None, signe_registre_lloguer=1, mesos_exclosos=(),
+                complet=None, correccions=(), mostra=None, factures=None):
+    """Executa els motors originals amb una sola còpia del registre en memòria."""
+    origen, captura, disponible = map(data_iso, (origen, captura, disponible))
+    if origen is None:
+        raise ValueError("Cal un origen")
+    categories, verificat = _inventari(registre, configuracio, origen, captura, disponible)
+    comuns = dict(origen=origen, horitzo=horitzo)
+    lloguer = predir_lloguer(
+        registre.rename(columns={"data_disponibilitat": "disponible_des_de"}), configuracio, **comuns,
+        snapshot_moviments_data_captura=captura, snapshot_moviments_disponible_des_de=disponible,
+        mesos_moviments_exclosos=mesos_exclosos, cobertura_des_de=cobertura_des_de,
+        cobertura_fins=cobertura_fins, signe_sortida=signe_registre_lloguer,
+    )
+    serveis = predir_serveis(
+        _moviments_serveis(registre), **comuns,
+        snapshot_data_captura=captura, snapshot_disponible_des_de=disponible, completesa=complet,
+        correccions=correccions,
+        font_moviments="moviments_csv", mostra_t09=mostra, factures=factures,
+        font_factures="factures_estructurades", mesos_exclosos=mesos_exclosos,
+    )
+    return compondre_fixe(lloguer, serveis, categories_fixe=categories, inventari_verificat=verificat)

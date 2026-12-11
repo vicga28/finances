@@ -21,7 +21,7 @@ from diagnostic_previsio_fixe import _llegir_moviments
 from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
 from historic_lloguer import finestra_cobertura
 from previsio_ingressos import (
-    BASE, FINESTRES, HIBRID, MODELS, NOMINA, SELECCIO_INICIAL, TOTAL, ZERO_RESIDUAL,
+    BASE, FINESTRES, HIBRID, MODELS, NOMINA, SELECCIO_INICIAL, SELECCIO_OPERATIVA, TOTAL, ZERO_RESIDUAL,
     _etiqueta, _fonts_positives, _resum_real, _sumar, agrupar_ingressos, calcular_origen,
     comprovar_origen, emetre, llegir_canvis, preparar_font_ingressos,
 )
@@ -101,7 +101,7 @@ def _suport_recurrencia(perfil):
     return "amb_recurrencia_inferida" if perfil.recurrents else "sense_recurrencia_inferida"
 
 
-def _recollir_casos(casos, context, grups_reals, referencia, real_cobert):
+def _recollir_casos(casos, context, grups_reals, referencia, real_cobert, detall_operatiu=None):
     categories = context.categories.keys()
     per_serie = defaultdict(dict)
     periode = pd.Period(context.origen, freq="M")
@@ -129,6 +129,11 @@ def _recollir_casos(casos, context, grups_reals, referencia, real_cobert):
         for model in MODELS:
             punt = _sumar([conjunt[NOMINA].get(model), *residuals])
             per_serie["conjunt", TOTAL, regim, model][h] = punt, total, base, abast
+            if detall_operatiu is not None and model == SELECCIO_OPERATIVA:
+                detall_operatiu.append((context.origen, mes, punt, total, abast))
+
+    if casos is None:
+        return
 
     suport = _suport_recurrencia(context.perfil)
     for (gra, cat, regim, model), mesos in per_serie.items():
@@ -180,7 +185,7 @@ def _aptitud(context, empremta, tipus):
     return files
 
 
-def avaluar_i_emetre(font, args, empremta, canvis=()):
+def _avaluar_origens(font, args, canvis, casos, aptitud=None, empremta=None, detall_operatiu=None):
     origen, rang, exclosos = comprovar_origen(
         font, args.origen, args.cobertura_r1_des_de, args.cobertura_r1_fins, args.excloure_mes_r1, args.model_nomina)
     referencia = data_iso(args.referencia)
@@ -207,13 +212,27 @@ def avaluar_i_emetre(font, args, empremta, canvis=()):
     if inici > final:
         raise ValueError("rang d'orígens invàlid")
 
-    casos, aptitud = defaultdict(list), []
     with localcontext() as ctx:
         ctx.prec = font.precisio
         for mes in pd.period_range(inici, final, freq="M"):
             context = calcular_origen(font, mes.start_time.date(), rang, exclosos, canvis, args.model_nomina)
-            aptitud.extend(_aptitud(context, empremta, "avaluacio"))
-            _recollir_casos(casos, context, grups_reals, referencia, real_cobert)
+            if aptitud is not None:
+                aptitud.extend(_aptitud(context, empremta, "avaluacio"))
+            _recollir_casos(casos, context, grups_reals, referencia, real_cobert, detall_operatiu)
+    return origen, rang, exclosos
+
+
+def detall_avaluacio_ingressos(font, args, canvis):
+    detall = []
+    _avaluar_origens(font, args, canvis, None, detall_operatiu=detall)
+    return detall
+
+
+def avaluar_i_emetre(font, args, empremta, canvis=()):
+    casos, aptitud = defaultdict(list), []
+    origen, rang, exclosos = _avaluar_origens(font, args, canvis, casos, aptitud, empremta)
+    with localcontext() as ctx:
+        ctx.prec = font.precisio
         context = calcular_origen(font, origen, rang, exclosos, canvis, args.model_nomina)
         aptitud.extend(_aptitud(context, empremta, "emissio"))
         mensual, acumulats = emetre(context, args.model_nomina)
@@ -239,7 +258,7 @@ def main(argv=None):
         parser.add_argument(f"--{nom}", action="append", default=[])
     parser.add_argument("--signe-ingres", type=int, choices=(-1, 1), default=1)
     parser.add_argument("--canvis-retributius", type=Path)
-    parser.add_argument("--model-nomina", choices=MODELS, default=SELECCIO_INICIAL)
+    parser.add_argument("--model-nomina", choices=MODELS, default=SELECCIO_OPERATIVA)
     args = parser.parse_args(argv)
     try:
         destinacio = comprovar_destinacio_zip(args.sortida, ROOT)
@@ -263,7 +282,7 @@ def main(argv=None):
             "configuracio_obligacions.py", "normalitzacio_moviments.py", "diagnostic_descriptiu.py", "historic_lloguer.py",
         )
         manifest = {
-            "tasca": "FIN-B06-T29.2", "versio_export": 2, "politica": "R1", "font": "registre_original_DATA",
+            "tasca": "FIN-B06-T30", "versio_export": 3, "politica": "R1", "font": "registre_original_DATA",
             "unitat": "EUR_ingressos_positius_net", "desenvolupament_fins": str(FI_DESENVOLUPAMENT),
             "validacio_temporal_inspeccionada": [str(INICI_VALIDACIO), str(FI_VALIDACIO)],
             "disponibilitat_sense_data_individual": "proxy_R1",
@@ -273,6 +292,7 @@ def main(argv=None):
             "sha256_fonts": fonts, "sha256_codi": {nom: sha256((ROOT / nom).read_bytes()).hexdigest() for nom in moduls},
             "versions": {"python": platform.python_version(), "pandas": pd.__version__},
             "models_nomina": MODELS, "model_nomina_inicial_provisional": SELECCIO_INICIAL,
+            "model_nomina_operatiu": SELECCIO_OPERATIVA,
             "comparadors_hibrid": (BASE, SELECCIO_INICIAL),
             "finestres": FINESTRES, "signe_error": "prediccio_menys_real",
         }

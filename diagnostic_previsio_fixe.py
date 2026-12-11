@@ -8,26 +8,22 @@ from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
-import re
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZipFile
 
 import pandas as pd
 
-from configuracio_obligacions import clau_etiqueta, configurar_obligacions, data_iso, llegir_files_csv, mes_iso
+from configuracio_obligacions import configurar_obligacions, data_iso, llegir_files_csv, mes_iso
 from diagnostic_lloguer import _manifest_export, _projectar_export
 from diagnostic_previsio_operativa import _read_invoices, _read_t09
 from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
 from historic_lloguer import finestra_cobertura
-from normalitzacio_moviments import preparar_moviments_economics
-from previsio_fixe import CATEGORIES, _import, compondre_fixe
-from previsio_lloguer import predir_lloguer
-from previsio_serveis import CAMPS_MOVIMENTS, CompletesaMoviments, EvidenciaCorreccio, predir_serveis
-from temporalitat_registre import ContradiccioTemporal, limit_captura, validar_cobertura, validar_dates_captura
+from previsio_fixe import CATEGORIES, _import, _inventari, _llegir_moviments, _moviments_serveis, predir_fixe
+from previsio_serveis import CompletesaMoviments, EvidenciaCorreccio
+from temporalitat_registre import ContradiccioTemporal, limit_captura, validar_cobertura
 
 
 ROOT = Path(__file__).resolve().parent
-IMPORT_REGISTRE = re.compile(r"[+-]?[0-9]+(?:[.,][0-9]{1,2})?")
 TAULES_CONTRAST = {
     "lloguer": {
         "LL-02_previsio_concepte": "concepte",
@@ -38,70 +34,6 @@ TAULES_CONTRAST = {
         "OP-02_conjunt_mensual": None,
     },
 }
-
-
-def _llegir_moviments(contingut):
-    with StringIO(contingut.decode("utf-8-sig"), newline="") as flux:
-        for separador in (",", ";"):
-            flux.seek(0)
-            lector = csv.reader(flux, delimiter=separador, strict=True)
-            try:
-                capcalera = next(lector, [])
-            except csv.Error:
-                continue
-            if CAMPS_MOVIMENTS <= set(capcalera):
-                break
-        else:
-            raise ValueError("Cal la capçalera del registre original de DATA")
-        if len(capcalera) != len(set(capcalera)):
-            raise ValueError("Cal una capçalera sense duplicitats")
-        files = [fila for fila in lector if fila]
-        if any(len(fila) != len(capcalera) for fila in files):
-            raise ValueError("Longitud incorrecta en una fila del registre")
-        return pd.DataFrame(files, columns=capcalera)
-
-
-def _moviments_serveis(registre):
-    imports = registre["Import"].str.strip()
-    admissibles = imports.str.fullmatch(IMPORT_REGISTRE) | imports.eq("")
-    # El normalitzador de Serveis distingeix text invàlid de cel·la buida.
-    imports = imports.where(admissibles, "import_invalid").str.replace(",", ".", regex=False)
-    return registre.rename(columns={"disponible_des_de": "data_disponibilitat"}).assign(Import=imports)
-
-
-def _inventari(moviments, configuracio, origen, captura, disponible):
-    """Comprova la còpia sencera i descobreix categories visibles per a l'abast."""
-    dates = preparar_moviments_economics(moviments[["Any", "Mes", "Dia"]])["data_registre_economic"]
-    camps = {"disponible_des_de", "data_disponibilitat"} & set(moviments)
-    if len(camps) > 1:
-        raise ValueError("Cal una sola columna de disponibilitat individual")
-    disponibilitats = (
-        pd.to_datetime(moviments[next(iter(camps))], errors="coerce", format="mixed")
-        if camps else pd.Series(pd.NaT, index=moviments.index)
-    )
-    any_ = pd.to_numeric(moviments["Any"], errors="coerce")
-    mes = pd.to_numeric(moviments["Mes"], errors="coerce")
-    mes_registre = (any_ * 12 + mes).where(mes.between(1, 12))
-    limit = limit_captura(captura, disponible)
-    if limit is not None:
-        limit = pd.Timestamp(limit)
-        # Any i mes vàlids encara poden provar una contradicció si el dia és invàlid.
-        posterior = mes_registre.gt(limit.year * 12 + limit.month).any()
-        validar_dates_captura(
-            limit, registre_posterior=posterior or dates.gt(limit).any(),
-            disponibilitat_posterior=disponibilitats.gt(limit).any(),
-        )
-    categories = [fila.categoria for fila in configuracio.visibles(origen) if clau_etiqueta(fila.tipus) == "fixe"]
-    font_visible = disponible is None or disponible <= origen
-    if font_visible:
-        tall = pd.Timestamp(origen)
-        admissibles = (
-            (dates.isna() | dates.le(tall)) & ~mes_registre.gt(tall.year * 12 + tall.month).fillna(False)
-            & (disponibilitats.isna() | (disponibilitats.le(tall) & (dates.isna() | disponibilitats.ge(dates))))
-        )
-        fixe = moviments["Tipus"].map(clau_etiqueta).eq("fixe")
-        categories.extend(moviments.loc[fixe & admissibles, "Categoria"])
-    return categories, font_visible
 
 
 def _contrastar(categoria, contingut, taules, origen):
@@ -164,10 +96,8 @@ def _contrastar(categoria, contingut, taules, origen):
     return files, {**resum, "estat": estat, "recompte": recompte}
 
 
-def _emetre(args, destinacio):
-    origen = data_iso(args.origen)
-    if origen is None:
-        raise ValueError("Cal un origen")
+def preparar_fixe_local(args, *, captura_compartida=None, disponible_compartit=None):
+    """Carrega la configuració local sense llegir DATA ni executar predictors."""
     fonts = {}
 
     def llegir(cami, nom):
@@ -175,7 +105,6 @@ def _emetre(args, destinacio):
         fonts[nom] = sha256(contingut).hexdigest()
         return contingut
 
-    registre = _llegir_moviments(llegir(args.moviments, "moviments"))
     obligacions = llegir(args.obligacions, "obligacions")
     with StringIO(obligacions.decode("utf-8-sig"), newline="") as flux:
         configuracio = configurar_obligacions(llegir_files_csv(flux), id_snapshot="obligacions_csv",
@@ -187,34 +116,41 @@ def _emetre(args, destinacio):
         raise ValueError("Camps desconeguts al JSON de disponibilitat")
     captura = data_iso(dades.get("snapshot_data_captura"))
     disponible = data_iso(dades.get("snapshot_disponible_des_de"))
+    if captura_compartida is not None:
+        if (captura not in (None, captura_compartida)
+                or disponible not in (None, disponible_compartit)):
+            raise ContradiccioTemporal("metadades_fixe_diferents_del_registre_compartit")
+        captura, disponible = captura_compartida, disponible_compartit
     limit = limit_captura(captura, disponible)
     cobertura = finestra_cobertura(args.cobertura_des_de, args.cobertura_fins)
     complet = CompletesaMoviments(**dades["completesa"]) if dades.get("completesa") is not None else None
     validar_cobertura(cobertura[1], limit)
     if complet is not None:
         validar_cobertura(mes_iso(complet.fins_mes), limit)
-    categories, verificat = _inventari(registre, configuracio, origen, captura, disponible)
     mostra, exp36 = _read_t09(args.calibratge_t09) if args.calibratge_t09 else (None, None)
     if args.factures:
         fonts["factures"] = sha256(args.factures.read_bytes()).hexdigest()
     factures = _read_invoices(args.factures)
     if args.factures and fonts["factures"] != sha256(args.factures.read_bytes()).hexdigest():
         raise ValueError("El CSV de factures ha canviat durant la lectura")
-    comuns = dict(origen=origen, horitzo=args.horitzo)
-    lloguer = predir_lloguer(
-        registre.rename(columns={"data_disponibilitat": "disponible_des_de"}), configuracio, **comuns,
-        snapshot_moviments_data_captura=captura, snapshot_moviments_disponible_des_de=disponible,
-        mesos_moviments_exclosos=args.excloure_mes, cobertura_des_de=args.cobertura_des_de,
-        cobertura_fins=args.cobertura_fins, signe_sortida=args.signe_registre_lloguer,
+    opcions = dict(
+        captura=captura, disponible=disponible,
+        cobertura_des_de=args.cobertura_des_de, cobertura_fins=args.cobertura_fins,
+        signe_registre_lloguer=args.signe_registre_lloguer, mesos_exclosos=args.excloure_mes,
+        complet=complet, correccions=tuple(EvidenciaCorreccio(**fila) for fila in dades.get("correccions", [])),
+        mostra=mostra, factures=factures,
     )
-    serveis = predir_serveis(
-        _moviments_serveis(registre), **comuns,
-        snapshot_data_captura=captura, snapshot_disponible_des_de=disponible, completesa=complet,
-        correccions=tuple(EvidenciaCorreccio(**fila) for fila in dades.get("correccions", [])),
-        font_moviments="moviments_csv", mostra_t09=mostra, factures=factures,
-        font_factures="factures_estructurades", mesos_exclosos=args.excloure_mes,
-    )
-    fixe = compondre_fixe(lloguer, serveis, categories_fixe=categories, inventari_verificat=verificat)
+    return configuracio, opcions, fonts, exp36
+
+
+def _emetre(args, destinacio):
+    origen = data_iso(args.origen)
+    contingut = args.moviments.read_bytes()
+    configuracio, opcions, fonts, exp36 = preparar_fixe_local(args)
+    fixe = predir_fixe(_llegir_moviments(contingut), configuracio, origen=origen, horitzo=args.horitzo, **opcions)
+    complet = opcions["complet"]
+    fonts['moviments'] = sha256(contingut).hexdigest()
+    lloguer, serveis = fixe.lloguer, fixe.serveis
     taules = {
         "FXP-01_mensual": fixe.mensual, "FXP-02_acumulats": fixe.acumulats,
         "FXP-03_categories_no_cobertes": pd.DataFrame(

@@ -108,8 +108,8 @@ def test_hibrid_usa_un_exces_admissible_i_prioritza_recurrencia_i_canvis_acredit
     canvis = llegir_canvis([{"disponible_des_de": "2025-02-15", "data_efectiva": "2025-04-01",
                             "increment_mensual_net_eur": "15"}])
     preparada = font(files)
-    original, _ = predir_ingressos(preparada, origen="2025-03-01", canvis=canvis)
-    nou, _ = predir_ingressos(preparada, origen="2025-03-01", canvis=canvis, model_nomina=HIBRID)
+    original, _ = predir_ingressos(preparada, origen="2025-03-01", canvis=canvis, model_nomina=SELECCIO_INICIAL)
+    nou, _ = predir_ingressos(preparada, origen="2025-03-01", canvis=canvis)
     assert punt(original, "2025-04").prediccio_eur == 115
     abans = punt(nou, "2025-04")
     assert abans.prediccio_eur == 195 and abans.ajust_acreditat_eur == 15
@@ -328,9 +328,9 @@ def test_zip_reproduible_privacitat_i_creacio_exclusiva(tmp_path, separador, imp
     assert primer.read_bytes() == segon.read_bytes()
     with ZipFile(primer) as zip_:
         manifest = json.loads(zip_.read("manifest.json"))
-        assert manifest["tasca"] == "FIN-B06-T29.2" and len(manifest["taules"]) == 4
+        assert manifest["tasca"] == "FIN-B06-T30" and len(manifest["taules"]) == 4
         assert manifest["comparadors_hibrid"] == [BASE, SELECCIO_INICIAL]
-        assert manifest["parametres"]["model_nomina"] == SELECCIO_INICIAL
+        assert manifest["parametres"]["model_nomina"] == manifest["model_nomina_operatiu"] == HIBRID
         files = "\n".join(zip_.read(nom).decode("utf-8-sig") for nom in zip_.namelist())
         assert "Concepte confidencial" not in files and "Categoria confidencial" not in files
         assert str(csv) not in files

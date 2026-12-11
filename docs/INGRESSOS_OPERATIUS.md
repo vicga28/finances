@@ -1,5 +1,20 @@
 # Primera previsió operativa d'Ingressos
 
+## T30 — Selecció operativa
+
+S'adopta `estructura_mediana_3_estacional`. En el règim salarial vigent i en desenvolupament, la revisió real de T29.3 comunicada pel propietari compara l'híbrid amb `estructura_mediana_3` sobre els mateixos casos.
+
+| Horitzó | Casos aparellats | Reducció del MAE | Reducció de la magnitud del biaix negatiu |
+|---|---:|---:|---:|
+| H1 | 22 | 12,6% | 45,6% |
+| H3 | 20 | 30,2% | 53,2% |
+| H6 | 17 | 28,7% | 44,7% |
+| H12 | 11 | 15,3% | 30,3% |
+
+La `mitjana_12` té menys error aparellat a H6 i H12. A H12 hi ha dos casos comparables amb aquesta referència. Es tria l'híbrid perquè representa l'estructura retributiva, s'adapta al nivell recent, millora el predictor estructural original i emet als dotze horitzons quan el règim té suport. El tram temporal inspeccionat també millora respecte de l'original i conserva aquest grau d'evidència.
+
+El ZIP T29.2 encara assigna `estructura_mediana_3` a l'emissió i INC-P04 hi detecta un punt futur amb suport estacional provisional de l'híbrid. FIN-P07 exporta la nova assignació efectiva i la referència provisional si és aplicable. El zero residual es manté com a hipòtesi predictiva i els triennis queden pendents d'acreditació. La comprovació de la nova emissió amb les fonts del propietari queda pendent. [Execució i ZIP](PREVISIO_FINANCERA.md#ordre-powershell-local)
+
 ## T29.1 i T29.2
 
 El propietari comunica que la validació real T29.1 ha superat els controls tècnics. Hi ha 48/48 punts, 12/12 totals mensuals i 3/3 acumulats complets, claus úniques, empremta de DATA coincident amb T27 i identificació correcta del règim vigent. S'hi detecten tres mesos amb pagues inferides i dues observacions de suport per mes. En desenvolupament, la mediana estructural de tres observacions té un MAE mensual pràcticament equivalent a la mitjana de dotze, pitjors acumulats H3, H6 i H12 i biaix aparellat negatiu.

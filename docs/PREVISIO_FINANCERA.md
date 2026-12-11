@@ -1,0 +1,66 @@
+# Previsió financera conjunta · FIN-B06-T30
+
+## Contracte de l'emissió
+
+`previsio_financera.predir_finances()` rep una còpia del registre original de DATA, les obligacions i les fonts opcionals ja admeses per cada motor. Reutilitza Fixe, Oci i Ingressos amb origen explícit, R1, EUR i H1–H12. H1 és el mes natural següent al de l'origen. Cada motor conserva el seu tall efectiu, aptitud i regles. La nòmina usa `estructura_mediana_3_estacional`. [Evidència i limitacions](INGRESSOS_OPERATIUS.md#t30--selecció-operativa)
+
+`compondre_finances()` també accepta tres emissions independents amb la còpia del registre que les acredita. Verifica origen, moneda, convenció de signes, captura, disponibilitat, calendari i R1. Les cobertures declarades es validen en els contractes dels motors i poden respondre a regles diferents. El compositor conserva els totals i subtotals de cada motor. Les etiquetes visibles sense motor invaliden el total afectat. Un tipus desconegut deixa el balanç sense completar.
+
+El contrast de fonts distingeix identitat SHA-256, equivalència semàntica i font diferent o sense verificar. Una equivalència exigeix els mateixos moviments amb les mateixes dates, imports decimals, etiquetes, conceptes, metadades individuals i multiplicitat. Admet dialectes de CSV i ordre de files diferents. La presència de disponibilitat per fila i la gramàtica d'import de Serveis també compten. Les altres columnes es comparen com a text. Els recomptes del contrast indiquen quantes files només són presents en una còpia i quins camps tenen distribucions diferents. Un canvi en la combinació de camps també pot produir files discrepants amb les mateixes distribucions marginals. L'evidència d'Oci que cita números de fila continua vinculada als bytes acreditats.
+
+L'emissió nova es calcula sobre una única còpia original. Si falta la còpia divergent de T24.3, el ZIP indica que el seu contrast de font queda sense verificar. Quan es facilita la còpia, se'n verifica primer l'empremta arxivada. Una discrepància de font o una captura antiga sense acreditar deixa el contrast d'arxius en estat descriptiu. El rang, les correccions i la completesa del registre de T24.3 requereixen verificar la font abans d'aplicar-los a la còpia compartida. Les dades font continuen intactes.
+
+## Lectura dels indicadors
+
+Ingressos positius i sortides positives mantenen els ajustos de signe contrari. El total de Fixe suma Lloguer i Serveis. Les despeses sumen Fixe i Oci una vegada. El balanç és ingressos menys despeses. Cada finestra acumulada comença a H1. Una absència deixa el total i els indicadors derivats buits, amb el subtotal conegut disponible. La suma i les diferències dels punts emesos usen decimals. Es conserva la precisió entregada pels motors i la divisió de la taxa usa el context decimal de la composició.
+
+La capacitat d'estalvi estimada és el màxim entre zero i el balanç complet del període. La taxa és aquesta capacitat dividida pels ingressos quan són positius. És una proporció de 0 a 1 en els casos ordinaris i pot superar 1 amb despeses netes negatives. El balanç acumulat expressa la variació neta prevista des d'H1. Queden fora dels indicadors el saldo bancari inicial i l'estalvi efectivament constituït.
+
+`Estalvi` representa transferències pròpies i només apareix a l'inventari amb aquesta semàntica. Es preserven devolucions, compensacions, consum acreditat, moviment de diners i transferències indeterminades a la traça quan hi ha evidència. Els imports projectats de cada motor representen flux net de registre, inclòs el flux de Transferencies d'Oci. La classificació històrica disponible es manté separada de les projeccions agregades. Els indicadors històrics de compatibilitat de les aplicacions tenen el seu propi contracte.
+
+## Avaluació temporal
+
+El diagnòstic recupera el detall d'Ingressos i Oci amb els mateixos càlculs i filtres R1 de les avaluacions originals. T27 exportava mesures agregades i T29.2 exportava mesures i aptitud per origen. Cap d'aquests agregats permet recuperar directament les parelles mensuals operatives. El detall reconstruït s'uneix per dia d'origen i mes objectiu, amb data comuna de referència del real. Cada component conserva disponibilitat, abast comparable i error. Una captura posterior o una declaració retrospectiva de completesa marca el cas com a `proxy_R1`. Els recomptes i les mesures de les reconstruccions i dels casos acreditats es mostren separats.
+
+T21.1 explora condicions i escenaris de Lloguer amb suport històric insuficient per acreditar les obligacions disponibles a cada origen. La reserva T11.3 de Serveis usa un calendari, una finestra i un protocol de reals propis. T24.3 és un contrast prospectiu de composició. Resultat de compatibilitat retrospectiva de Fixe i balanç en aquesta via: **zero casos conjunts acreditats**. El ZIP informa dels casos reals disponibles per a Ingressos i Oci quan s'executa amb les fonts locals. El mòdul d'avaluació pot incorporar punts futurs de Fixe amb orígens i reals verificats. Un error de balanç exigeix els tres errors del mateix cas i la mateixa finestra, amb signe predicció menys real. Els MAE i RMSE es calculen sobre aquesta sèrie.
+
+El desenvolupament acaba amb objectius de febrer de 2026. La validació temporal inspeccionada abasta maig–octubre de 2026. Les finestres que travessen fases queden fora. Les finestres consecutives se solapen. La calibració d'intervals conjunts queda pendent.
+
+## Fitxers del ZIP privat
+
+| Identificador | Contingut |
+|---|---|
+| FIN-P01 | Punts i subtotals H1–H12, balanç acumulat i capacitat d'estalvi estimada |
+| FIN-P02 | Acumulats H3, H6 i H12 |
+| FIN-P03 | Fonts, aptitud, cobertura, inventari i traça agregada de naturalesa |
+| FIN-P04 | Contrast exacte amb els totals i subtotals arxivats i discrepàncies entre la suma dels punts mensuals i l'acumulació interna de cada motor |
+| FIN-P05 | Detall retrospectiu mensual i acumulat, amb absències i comparabilitat |
+| FIN-P06 | Cobertura i mesures per sèrie, fase, horitzó i grau d'acreditació |
+| FIN-P07 | Nova emissió d'Ingressos per categoria i components de nòmina. Els totals són a FIN-P01 i FIN-P02 |
+| Manifest | Empremtes de fonts, ZIPs i codi, metadades i limitacions d'avaluació |
+
+## Ordre PowerShell local
+
+Executeu aquest bloc des de l'arrel del repositori. Adapteu els noms i la carpeta privada als vostres fitxers. El directori de sortida ha d'existir, estar fora del repositori i admetre enllaços durs. La comanda recupera dels manifests l'origen, les captures, els signes, els rangs, les exclusions i la referència de puntuació. El CSV compartit és l'original acreditat per T29.2. Si el CSV original de T24.3 és disponible, faciliteu-lo per acreditar o descartar l'equivalència. Afegiu només els auxiliars utilitzats en els arxius de referència. Escriviu en un nom de sortida lliure.
+
+```powershell
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$privat = 'D:\Privat\Previsio'
+$opcions = @()
+$auxiliars = [ordered]@{
+    'moviments-t24' = 'DATA-T24.3.csv'
+    'disponibilitat' = 'disponibilitat.json'
+    'calibratge-t09' = 'T09.1.zip'
+    'factures' = 'factures.csv'
+    'evidencia' = 'evidencia-oci.json'
+    'canvis-retributius' = 'canvis-retributius.json'
+}
+foreach ($nom in $auxiliars.Keys) {
+    $font = Join-Path $privat $auxiliars[$nom]
+    if (Test-Path -LiteralPath $font -PathType Leaf) { $opcions += @("--$nom", $font) }
+}
+& $py -B .\diagnostic_previsio_financera.py `
+    --t24 (Join-Path $privat 'T24.3-fixe.zip') --t27 (Join-Path $privat 'T27-oci.zip') `
+    --t29 (Join-Path $privat 'T29.2-ingressos.zip') --moviments (Join-Path $privat 'DATA-T27-T29.2.csv') `
+    --obligacions (Join-Path $privat 'obligacions.csv') --sortida (Join-Path $privat 'T30-finances.zip') @opcions
+```

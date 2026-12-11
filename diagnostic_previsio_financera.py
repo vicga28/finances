@@ -1,0 +1,365 @@
+"""Diagnòstic privat de FIN-B06-T30 sobre els arxius i les fonts locals."""
+
+import argparse
+import csv
+from hashlib import sha256
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import platform
+from tempfile import NamedTemporaryFile
+from types import SimpleNamespace
+from zipfile import BadZipFile, ZipFile
+
+import pandas as pd
+
+from avaluacio_financera import avaluar_finances, punts_r1
+from configuracio_obligacions import data_iso, mes_iso
+from diagnostic_fixe import _alias
+from diagnostic_ingressos import TAULA_ACUMULATS, TAULA_MENSUAL, _aptitud, detall_avaluacio_ingressos
+from diagnostic_oci import TAULA_OP01, TAULA_OP02, detall_avaluacio_oci
+from diagnostic_previsio_fixe import preparar_fixe_local
+from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
+from historic_lloguer import finestra_cobertura
+from previsio_financera import FINESTRES, HORITZO, FontRegistre, comparar_fonts, predir_finances
+from previsio_fixe import _import
+from previsio_ingressos import HIBRID, llegir_canvis
+from temporalitat_registre import ContradiccioTemporal, validar_cobertura
+
+
+ROOT = Path(__file__).resolve().parent
+TAULA_01 = "FIN-P01_previsio_mensual"
+TAULA_02 = "FIN-P02_acumulats"
+TAULA_03 = "FIN-P03_cobertura_aptitud_i_fonts"
+TAULA_04 = "FIN-P04_contrast_emissions"
+TAULA_05 = "FIN-P05_avaluacio_aparellada"
+TAULA_06 = "FIN-P06_mesures_i_cobertura_avaluacio"
+TAULA_07 = "FIN-P07_ingressos_operatius"
+TASQUES = {"fixe": {"FIN-B06-T24", "FIN-B06-T24.3"}, "oci": {"FIN-B06-T27", "FIN-B06-T27.1"},
+           "ingressos": {"FIN-B06-T29.2"}}
+CLAUS_R1 = ("cobertura_r1_des_de", "cobertura_r1_fins", "excloure_mes_r1")
+
+
+def _llegir_zip(cami, motor):
+    contingut = cami.read_bytes()
+    with ZipFile(BytesIO(contingut)) as arxiu:
+        manifest = json.loads(arxiu.read("manifest.json"))
+        if manifest["tasca"] not in TASQUES[motor]:
+            raise ValueError(f"Tasca incompatible a la referència de {motor}")
+        mensual, acumulats = {
+            "fixe": ("FXP-01_mensual", "FXP-02_acumulats"),
+            "oci": (TAULA_OP01, TAULA_OP02),
+            "ingressos": (TAULA_MENSUAL, TAULA_ACUMULATS),
+        }[motor]
+        taules = [pd.read_csv(BytesIO(arxiu.read(f"{nom}.csv")), dtype=str, keep_default_na=False)
+                  for nom in (mensual, acumulats)]
+    return manifest, taules, sha256(contingut).hexdigest()
+
+
+def _llegir_auxiliar(cami, manifest, nom, fonts):
+    esperada = manifest["sha256_fonts"].get(nom)
+    if cami is None:
+        if esperada:
+            raise ValueError(f"Falta la font original de {nom}")
+        return None
+    data = cami.read_bytes()
+    empremta = sha256(data).hexdigest()
+    if esperada is not None and esperada != empremta:
+        raise ValueError(f"Empremta incompatible per a {nom}")
+    fonts[nom] = empremta
+    opcions = {"parse_float": str} if nom == "canvis_retributius" else {}
+    return json.loads(data.decode("utf-8-sig"), **opcions)
+
+
+def _contracte_arxiu(motor, manifest):
+    if motor == "fixe":
+        ll, sv = manifest["lloguer"], manifest["serveis"]["configuracio"]
+        if (data_iso(ll["origen"]) != data_iso(sv["data_origen"]) or ll["horitzo"] != sv["horitzo_meses"]
+                or ll["politica_moviments"] != sv["politica_completesa"]
+                or ll["objectiu"] != "mes_previst_sortida_bancaria"):
+            raise ValueError("Contracte intern de Fixe incompatible")
+        return (ll["origen"], ll["horitzo"], ll["politica_moviments"], ll["moneda"],
+                ll["snapshot_moviments_data_captura"], ll["snapshot_moviments_disponible_des_de"])
+    p = manifest["parametres"]
+    if motor == "oci":
+        config = manifest["emissio_operativa"]
+        if (config["origen"] != p["origen_operatiu"] or config["politica"] != manifest["politica"]
+                or config["unitat"] != manifest["unitat"] or config["data_captura"] != p["data_captura"]
+                or config["snapshot_disponible_des_de"] != p["snapshot_disponible_des_de"]):
+            raise ValueError("Contracte intern d'Oci incompatible")
+        origen, horitzo = config["origen"], config["horitzo"]
+    else:
+        origen, horitzo = p["origen"], HORITZO
+    unitat = "EUR_ingressos_positius_net" if motor == "ingressos" else "EUR_sortides_positives_net"
+    if manifest["unitat"] != unitat or manifest["font"] != "registre_original_DATA":
+        raise ValueError("Signe o font declarada incompatible")
+    for des_de, fins in (("cobertura_des_de", "cobertura_fins"), CLAUS_R1[:2]):
+        rang = finestra_cobertura(p.get(des_de), p.get(fins))
+        validar_cobertura(rang[1], data_iso(p["data_captura"]))
+    return origen, horitzo, manifest["politica"], "EUR", p["data_captura"], p["snapshot_disponible_des_de"]
+
+
+def _totals(taula):
+    return taula.loc[taula.gra.eq("conjunt")] if "gra" in taula else taula
+
+
+def _index_contrast(taula, motor, origen, *, acumulat):
+    taula = _totals(taula)
+    valors = {}
+    mes_origen = pd.Period(origen, freq="M")
+    for fila in taula.to_dict("records"):
+        h = int(fila["horitzo"])
+        if (data_iso(fila["origen"]) != origen or h in valors
+                or h not in (FINESTRES if acumulat else range(1, HORITZO + 1))):
+            raise ValueError("Origen o horitzó incompatible al contrast")
+        camp_fi = ("mes_fi" if motor == "ingressos" else "mes_final") if acumulat else "mes_objectiu"
+        if str(fila[camp_fi]) != str(mes_origen + h) or (
+                acumulat and "mes_inici" in fila and str(fila["mes_inici"]) != str(mes_origen + 1)):
+            raise ValueError("Finestra incompatible al contrast")
+        if not acumulat and motor != "fixe" and str(fila["tall_nominal_r1"]) != str(mes_origen - 2):
+            raise ValueError("Tall incompatible al contrast")
+        if fila.get("politica", "R1") != "R1" or motor == "fixe" and (
+                fila["moneda"], fila["politica"], fila["convencio_signe"]) != (
+                "EUR", "R1", "sortides_positives"):
+            raise ValueError("Unitat incompatible al contrast")
+        camps = ("lloguer_eur", "serveis_eur", "import_eur") if motor == "fixe" else ("prediccio_eur",)
+        camps = (*camps, "subtotal_conegut_eur")
+        valors[h] = {camp: _import(fila[camp]) if fila[camp] != "" else None for camp in camps}
+    if len(valors) != (len(FINESTRES) if acumulat else HORITZO):
+        raise ValueError("Cobertura de l'horitzó incompatible al contrast")
+    return valors
+
+
+def _contrast(motor, taules_arxivades, originals, origen, origen_arxiu, comparacio, temporal):
+    files = []
+    if origen != origen_arxiu or not temporal:
+        return [dict(motor=motor, estat="contracte_temporal_incompatible")]
+    for acumulat, (arxivada, actual) in enumerate(zip(taules_arxivades, originals)):
+        vell = _index_contrast(arxivada, motor, origen, acumulat=acumulat)
+        nou = _index_contrast(actual, motor, origen, acumulat=acumulat)
+        for h, punts in nou.items():
+            for camp, import_actual in punts.items():
+                import_arxiu = vell[h][camp]
+                estat = ("coincident_exacte" if import_actual == import_arxiu else
+                         "disponibilitat_diferent" if import_actual is None or import_arxiu is None else "import_diferent")
+                files.append(dict(motor=motor, ambit="arxiu", finestra="acumulada" if acumulat else "mensual",
+                                  horitzo=h, camp=camp, estat=estat, compatibilitat_font=comparacio["estat"],
+                                  import_arxivat_eur=import_arxiu, import_nou_eur=import_actual))
+    return files
+
+
+def _verificar_acumulats(acumulats, actuals, origen):
+    """Compara la suma exacta dels punts amb l'acumulació interna dels motors."""
+    for motor, (_, taula) in zip(TASQUES, actuals):
+        sumes_motor = _index_contrast(taula, motor, origen, acumulat=True)
+        camp_total = "import_eur" if motor == "fixe" else "prediccio_eur"
+        for fila in acumulats.to_dict("records"):
+            valors = sumes_motor[fila["horitzo"]]
+            for camp, fi in ((camp_total, "eur"), ("subtotal_conegut_eur", "conegut_eur")):
+                suma = _import(fila[f"{motor}_{fi}"])
+                if suma != valors[camp]:
+                    yield dict(
+                        motor=motor, ambit="acumulacio_de_punts", finestra="acumulada", horitzo=fila["horitzo"],
+                        camp=camp, import_motor_eur=valors[camp], import_nou_eur=suma,
+                        estat="disponibilitat_diferent" if suma is None or valors[camp] is None else "import_diferent",
+                    )
+
+
+def _taules_avaluacio(emissions, oci, ingressos, font, canvis):
+    p_oci, p_inc = (dict(m["parametres"]) for m in (oci, ingressos))
+    referencia = data_iso(p_inc["referencia"])
+    limitacions = {
+        "fixe": "sense_emissions_historiques_aparellades_i_acreditades_de_lloguer_i_serveis",
+        "ingressos_oci": "reconstruccio_R1_amb_metadades_originals",
+        "balanc": "sense_casos_aparellats_de_tots_tres_motors",
+    }
+    if referencia != data_iso(p_oci["referencia"]):
+        limitacions["ingressos_oci"] = "referencies_de_puntuacio_diferents"
+        detall, resum = avaluar_finances(referencia=referencia)
+        return detall, resum, limitacions
+    params_oci = SimpleNamespace(**p_oci)
+    p_inc["model_nomina"] = HIBRID
+    detall_oci = detall_avaluacio_oci(emissions.font_oci, bytes.fromhex(font.sha256), params_oci)
+    detall_inc = detall_avaluacio_ingressos(emissions.font_ingressos, SimpleNamespace(**p_inc), canvis)
+    detall, resum = avaluar_finances(
+        ingressos=punts_r1(detall_inc, font, referencia, cobertura_proxy=bool(p_inc["cobertura_r1_des_de"])),
+        oci=punts_r1(detall_oci, font, referencia, cobertura_proxy=bool(p_oci["cobertura_r1_des_de"])),
+        referencia=referencia,
+    )
+    return detall, resum, limitacions
+
+
+def _publicar(destinacio, taules, manifest):
+    with NamedTemporaryFile(dir=destinacio.parent, prefix=".finances-", suffix=".zip", delete=False) as fitxer:
+        temporal = Path(fitxer.name)
+    try:
+        escriure_zip(temporal, taules, manifest, reproduible=True)
+        os.link(temporal, destinacio)
+    finally:
+        temporal.unlink(missing_ok=True)
+
+
+def _emetre(args, destinacio):
+    arxius = {m: _llegir_zip(p, m) for m, p in zip(TASQUES, (args.t24, args.t27, args.t29))}
+    manifestos = {m: arxiu[0] for m, arxiu in arxius.items()}
+    contractes = {m: _contracte_arxiu(m, v) for m, v in manifestos.items()}
+    arxiu_fixe, arxiu_oci, arxiu_inc = manifestos.values()
+    p_oci, p_inc = arxiu_oci["parametres"], arxiu_inc["parametres"]
+    origen = data_iso(args.origen or p_inc["origen"])
+    font = FontRegistre.des_de_csv(args.moviments.read_bytes(), captura=p_inc["data_captura"],
+                                   disponible=p_inc["snapshot_disponible_des_de"])
+    empremtes = {m: v["sha256_fonts"]["moviments"] for m, v in manifestos.items()}
+    if empremtes["ingressos"] != font.sha256:
+        raise ValueError("El registre compartit ha de correspondre a T29.2")
+    altres = {
+        m: FontRegistre.des_de_csv(cami.read_bytes(), captura=contractes[m][4],
+                                 disponible=contractes[m][5])
+        for m, cami in (("fixe", args.moviments_t24), ("oci", args.moviments_t27)) if cami is not None
+    }
+    fonts = {"moviments": font.sha256}
+    comparacions = {
+        m: comparar_fonts(font.sha256, empremta, font_a=font, font_b=altres.get(m))
+        for m, empremta in empremtes.items()
+    }
+    compatibles = {"identitat_binaria", "equivalencia_semantica_acreditada"}
+    # L'evidència posicional d'Oci continua lligada als bytes que va acreditar.
+    if comparacions["oci"]["estat"] not in compatibles:
+        raise ValueError("Cal verificar el registre d'Oci abans de reutilitzar la seva configuració")
+    if (data_iso(p_oci["data_captura"]), data_iso(p_oci["snapshot_disponible_des_de"])) != (
+            font.captura, font.disponible):
+        raise ContradiccioTemporal("metadades_oci_i_ingressos_diferents")
+    evidencia = _llegir_auxiliar(args.evidencia, arxiu_oci, "evidencia", fonts)
+    canvis_raw = _llegir_auxiliar(args.canvis_retributius, arxiu_inc, "canvis_retributius", fonts)
+    canvis = llegir_canvis(canvis_raw) if canvis_raw is not None else ()
+    ll, sv = arxiu_fixe["lloguer"], arxiu_fixe["serveis"]["configuracio"]
+    c_inici, c_final = ll["cobertura_declarada"]
+    cobertura_fixe_verificada = (
+        comparacions["fixe"]["estat"] in compatibles
+        and data_iso(contractes["fixe"][4]) in (None, font.captura)
+        and data_iso(contractes["fixe"][5]) == font.disponible
+    )
+    rang_fixe = (c_inici, c_final) if cobertura_fixe_verificada else (None, None)
+    config, opt_fixe, fonts_fixe, exp36 = preparar_fixe_local(SimpleNamespace(
+        obligacions=args.obligacions, data_snapshot=ll["data_snapshot"],
+        disponibilitat=args.disponibilitat if cobertura_fixe_verificada else None,
+        cobertura_des_de=rang_fixe[0], cobertura_fins=rang_fixe[1], calibratge_t09=args.calibratge_t09,
+        factures=args.factures, signe_registre_lloguer=ll["signe_sortida"], excloure_mes=ll["mesos_moviments_exclosos"],
+    ), captura_compartida=font.captura, disponible_compartit=font.disponible)
+    for nom, empremta in arxiu_fixe["sha256_fonts"].items():
+        if nom == "disponibilitat" and not cobertura_fixe_verificada:
+            continue
+        if nom != "moviments" and fonts_fixe.get(nom) != empremta:
+            raise ValueError(f"Falta la font original de Fixe o té una altra empremta ({nom})")
+    if arxiu_fixe["serveis"].get("sha256_exp36") not in (None, exp36):
+        raise ValueError("Falta el calibratge de Serveis de l'emissió arxivada")
+    fonts.update(fonts_fixe)
+    opt_fixe.pop("captura")
+    opt_fixe.pop("disponible")
+    emissions = predir_finances(
+        font, config, origen=origen, opcions_fixe=opt_fixe,
+        opcions_oci={**{k: p_oci[k] for k in CLAUS_R1},
+                     "anonimitzar_categories": p_oci["anonimitzar_categories"]},
+        opcions_ingressos={k: p_inc[k] for k in CLAUS_R1},
+        signe_oci=p_oci["signe_sortida"], signe_ingressos=p_inc["signe_ingres"],
+        evidencia_oci=evidencia, canvis=canvis,
+    )
+    fixe, oci, previa = emissions.fixe, emissions.oci, emissions.previsio
+    actuals = ((fixe.mensual, fixe.acumulats), (oci.mensual, oci.acumulats),
+               (emissions.ingressos, emissions.acumulats_ingressos))
+    contrastos, controls = [], []
+    for (m, (_, arxivades, _)), actual in zip(arxius.items(), actuals):
+        orig, horitzo, politica, moneda, captura, disponible = contractes[m]
+        temporal = (horitzo == HORITZO and politica == "R1" and moneda == "EUR"
+                    and data_iso(captura) in (None, font.captura) and data_iso(disponible) == font.disponible)
+        files = _contrast(m, arxivades, actual, origen, data_iso(orig), comparacions[m], temporal)
+        contrastos.extend(files)
+        contracte_acreditat = temporal and data_iso(orig) == origen and bool(captura)
+        controls.append(dict(motor=m, ambit="arxiu", origen_arxiu=orig, politica_arxiu=politica,
+                             horitzo_arxiu=horitzo, moneda_arxiu=moneda,
+                             captura_arxiu=captura, disponible_arxiu=disponible,
+                             metadades_temporals_coincidents=contracte_acreditat,
+                             aptitud_contrast="contracte_verificat" if contracte_acreditat
+                             and comparacions[m]["estat"] in compatibles else "comparacio_descriptiva",
+                             files_import_coincident=sum(f["estat"] == "coincident_exacte" for f in files),
+                             files_import_diferent=sum(f["estat"] != "coincident_exacte" for f in files),
+                             **comparacions[m]))
+    contrastos.extend(_verificar_acumulats(previa.acumulats, actuals, origen))
+    detall, mesures, limitacions = _taules_avaluacio(emissions, arxiu_oci, arxiu_inc, font, canvis)
+    empremta = bytes.fromhex(font.sha256)
+    mensual_inc = emissions.ingressos.loc[emissions.ingressos.gra.eq("categoria")].copy()
+    mensual_inc["id_categoria"] = mensual_inc.pop("clau").map(lambda c: _alias(empremta, c))
+    aptitud_inc = pd.DataFrame(_aptitud(emissions.context_ingressos, empremta, "emissio")).assign(motor="ingressos")
+    abast_fixe = previa.abast
+    no_cobertes = set(fixe.categories_no_cobertes) - set(abast_fixe.loc[abast_fixe.tipus.eq("fixe"), "categoria"])
+    cobertura = pd.concat([
+        pd.DataFrame(controls), abast_fixe.assign(ambit="inventari"),
+        pd.DataFrame([dict(motor="fixe", ambit="inventari", categoria=c, estat="categoria_no_coberta")
+                      for c in sorted(no_cobertes)]),
+        pd.DataFrame([dict(motor="lloguer", ambit="cobertura", cobertura_inici=rang_fixe[0], cobertura_fi=rang_fixe[1],
+                           tall=fixe.lloguer.configuracio["darrer_mes_admes"]),
+                      dict(motor="fixe", ambit="aptitud", inventari_verificat=fixe.inventari_verificat)]),
+        fixe.serveis.cobertura.assign(motor="serveis", ambit="cobertura"),
+        oci.cobertura.assign(motor="oci", ambit="aptitud"), aptitud_inc.assign(ambit="aptitud"),
+    ], ignore_index=True)
+    taules = {TAULA_01: previa.mensual, TAULA_02: previa.acumulats, TAULA_03: cobertura,
+              TAULA_04: pd.DataFrame(contrastos), TAULA_05: detall, TAULA_06: mesures, TAULA_07: mensual_inc}
+    moduls = set().union(*(m["sha256_codi"] for m in manifestos.values()))
+    moduls.intersection_update(p.name for p in ROOT.glob("*.py"))
+    moduls.update({"avaluacio_financera.py", "diagnostic_previsio_financera.py", "previsio_financera.py"})
+    manifest = {
+        "tasca": "FIN-B06-T30", "versio_export": 1, "origen": origen.isoformat(), "politica": "R1", "moneda": "EUR",
+        "horitzo": HORITZO, "objectiu": "flux_net_mes_de_registre", "model_nomina": HIBRID,
+        "signe_error": "prediccio_menys_real", "captura": font.captura.isoformat(),
+        "snapshot_disponible_des_de": font.disponible.isoformat() if font.disponible else None,
+        "reconstruccio_emissio": font.captura > origen,
+        "sha256_fonts": fonts, "sha256_exp36": exp36, "sha256_DATA_arxius": empremtes,
+        "sha256_ZIPs_referencia": {m: v[2] for m, v in arxius.items()},
+        "sha256_codi": {nom: sha256((ROOT / nom).read_bytes()).hexdigest() for nom in sorted(moduls)},
+        "versions": {"python": platform.python_version(), "pandas": pd.__version__},
+        "referencies": comparacions, "compatibilitat_arxius": controls,
+        "abast_previsio": "font_compartida", "mesos_complets": int(previa.mensual.estat.eq("complet").sum()),
+        "avaluacio": limitacions, "referencia_puntuacio_ingressos": p_inc["referencia"],
+        "referencia_puntuacio_oci": p_oci["referencia"],
+        "fases": {"desenvolupament_fins": "2026-02", "validacio_temporal_inspeccionada": ["2026-05", "2026-10"]},
+        "cobertura_i_exclusions": {
+            "fixe": {"rang_arxivat": [c_inici, c_final], "rang_aplicat": rang_fixe,
+                     "evidencia_registre_reutilitzable": cobertura_fixe_verificada,
+                     "exclusions": ll["mesos_moviments_exclosos"],
+                     "signe_registre": ll["signe_sortida"], "captura_obligacions": ll["data_snapshot"],
+                     "serveis_mesos_exclosos_arxiu": sv["mesos_exclosos"]},
+            **{m: {k: v for k, v in p.items() if k.startswith(("cobertura", "excloure", "signe", "origen_"))}
+               for m, p in (("oci", p_oci), ("ingressos", p_inc))},
+        },
+    }
+    _publicar(destinacio, taules, manifest)
+    return manifest
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    for nom in ("t24", "t27", "t29", "moviments", "obligacions", "sortida"):
+        parser.add_argument(f"--{nom}", type=Path, required=True)
+    for nom in ("moviments-t24", "moviments-t27", "disponibilitat", "calibratge-t09", "factures",
+                "evidencia", "canvis-retributius"):
+        parser.add_argument(f"--{nom}", type=Path)
+    parser.add_argument("--origen", help="AAAA-MM-DD. Per defecte, es recupera de T29.2")
+    args = parser.parse_args(argv)
+    try:
+        destinacio = comprovar_destinacio_zip(args.sortida, ROOT)
+        if destinacio.exists():
+            raise FileExistsError
+        manifest = _emetre(args, destinacio)
+    except ContradiccioTemporal as error:
+        parser.exit(2, f"Diagnòstic aturat. Contradicció temporal: {error}.\n")
+    except FileExistsError:
+        parser.exit(2, "Diagnòstic aturat. Trieu un ZIP de sortida nou.\n")
+    except (ValueError, KeyError, TypeError, ArithmeticError, OSError, BadZipFile, csv.Error) as error:
+        parser.exit(2, f"Diagnòstic aturat. Reviseu fitxers i paràmetres ({type(error).__name__}).\n")
+    print(f"ZIP privat FIN-B06-T30. Mesos complets: {manifest['mesos_complets']}/{HORITZO}.")
+    for motor, estat in manifest["referencies"].items():
+        print(f"Registre de {motor}: {estat['estat']}.")
+
+
+if __name__ == "__main__":
+    main()

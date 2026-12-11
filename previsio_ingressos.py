@@ -28,6 +28,7 @@ BASE = "mitjana_12"
 ESTACIONAL = "mateix_mes_any_anterior"
 SELECCIO_INICIAL = "estructura_mediana_3"
 HIBRID = "estructura_mediana_3_estacional"
+SELECCIO_OPERATIVA = HIBRID
 ESTRUCTURALS = {SELECCIO_INICIAL: 3, "estructura_mediana_6": 6, HIBRID: 3}
 MODELS = (BASE, ESTACIONAL, *ESTRUCTURALS)
 ZERO_RESIDUAL = "zero_hipotesi"
@@ -468,7 +469,7 @@ def _etiqueta(cat):
 
 
 def predir_ingressos(font, *, origen, cobertura_r1_des_de=None, cobertura_r1_fins=None,
-                     excloure_mes_r1=(), canvis=(), model_nomina=SELECCIO_INICIAL):
+                     excloure_mes_r1=(), canvis=(), model_nomina=SELECCIO_OPERATIVA):
     """Emet punts, totals i acumulats H3/H6/H12 sense fitxers ni Streamlit."""
     origen, rang, exclosos = comprovar_origen(font, origen, cobertura_r1_des_de, cobertura_r1_fins,
                                              excloure_mes_r1, model_nomina)

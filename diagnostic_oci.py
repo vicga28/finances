@@ -134,7 +134,7 @@ def _seleccio_models(dades, etiquetes):
     return models
 
 
-def _calcular(font, clau_alias, args, seleccio, *, conservador=False, operatiu=False):
+def _calcular(font, clau_alias, args, seleccio, *, conservador=False, operatiu=False, detall_operatiu=None):
     referencia = data_iso(args.referencia)
     if referencia is None:
         raise ValueError("cal la data de referència")
@@ -245,6 +245,8 @@ def _calcular(font, clau_alias, args, seleccio, *, conservador=False, operatiu=F
                     seleccionar_punt_operatiu(c, prediccions[c][mes]).valor for c in sorted(entrenament)
                 )
             total = _sumar(valors_reals.values()) if "" not in categories else None
+            if detall_operatiu is not None:
+                detall_operatiu.append((data_origen, mes, punts_conjunt[COMPOSICIO_OPERATIVA], total, abast))
             per_origen[conjunt][h] = (
                 CasMensual(punts_conjunt, total, "complet_observat" if total is not None else "conjunt_incomplet",
                            abast=abast, coneguda=bool(entrenament)),
@@ -317,6 +319,14 @@ def _calcular(font, clau_alias, args, seleccio, *, conservador=False, operatiu=F
         "files_oci_sense_mes": sum(pd.isna(fila.mes) for fila in font.files),
         "models_composicio": {identificadors[c][1]: model for c, model in sorted(seleccio.items())},
     }
+
+
+def detall_avaluacio_oci(font, clau_alias, args):
+    detall = []
+    with localcontext() as context:
+        context.prec = precisio_oci(font.files)
+        _calcular(font, clau_alias, args, {}, operatiu=True, detall_operatiu=detall)
+    return detall
 
 
 def _sensibilitat(principal, conservador):
