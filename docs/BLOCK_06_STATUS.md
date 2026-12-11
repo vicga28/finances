@@ -1,14 +1,38 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T11.1) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T19.1) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
 
+## FIN-B06-T19 — Calendari contractual de Lloguer
+
+Primer motor mensual H1–H12 en EUR sobre moviments i configuració injectats. Aplica la disponibilitat contractual a l'origen, separada del tall R1 del registre. Cobreix quotes versionades, últim pagament inclòs, zeros posteriors, ajornaments, substitucions, càrrecs puntuals i conciliació signada. Retorna detalls, imports per concepte, total o subtotal conegut i acumulats 3/6/12. Els imports pendents d'IBI i assegurança continuen absents. Els extraordinaris es limiten als compromisos coneguts.
+
+DEC-055 fixa `Llibreta_estalvis/DATA` com a registre, proposa `Llibreta_estalvis/obligacions` com a fulla privada i manté `finances_streamlit` com a auxiliar. La lectura i presentació futures corresponen al Bloc 7. El diagnòstic local i la plantilla són al contracte operatiu. [Preparació privada i API](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t19--contracte-operatiu)
+
+**Proves sintètiques de Codex amb `ferms`.** Focals T19, 30 superades. Compatibilitat focal de normalització i Serveis, 15 superades i una prova del CLI ZIP de Serveis deseleccionada. Cada tanda mostra l'avís d'AnyIO/pytest. L'avaluació amb dades reals, les suites analítica completa, d'`app_next` i transversal i els models estadístics de Lloguer queden pendents.
+
+**T19.1.** La prova sintètica del CLI ZIP de Serveis que s'havia deseleccionat ha passat individualment amb `ferms` i l'avís conegut d'AnyIO/pytest. La fixture temporal d'aquesta execució hereta els permisos de Windows. La prova i el codi predictiu es mantenen intactes.
+
+## FIN-B06-T18 — Inici de la fase predictiva de Lloguer
+
+Auditoria i disseny documentats sobre el checkpoint `3ef3a9dfa4c7873a5ba984ac6e1a05454e860e80`. El registre i les vistes històriques donen suport al desglossament per concepte. `forecast.py` és un prototip amb la crida predictiva comentada. La proposta comença pel calendari d'obligacions conegudes, versionat per vigència i disponibilitat, i adapta la infraestructura temporal i d'avaluació de Serveis. El primer pas pendent és confirmar la font de Finances i les regles contractuals agrupades a l'auditoria. [Disseny predictiu de Lloguer](LLOGUER_DISSENY_PREDICTIU.md)
+
+## FIN-B06-T11.4 — Primera emissió operativa de Serveis
+
+El propietari comunica que la primera previsió operativa per a 2027 es va generar correctament. Origen 11/12/2026, política R1, registre original, horitzó H1–H12 de gener a desembre de 2027, darrer mes admissible octubre de 2026 i calibratge T09 compatible. Cap correcció aplicada.
+
+- 48 prediccions individuals disponibles, amb 36 imports positius i 12 zeros estructurals. 12 totals mensuals i 15 acumulats complets. Cap clau duplicada i totals recalculats correctament.
+- El SHA-256 d'EXP-36 coincideix amb T09, T10.1 i T11.2 segons el resum aportat. La referència és a l'apartat de resultats de T11.2.
+- 15 intervals mensuals empírics i 45 rangs mensuals orientatius del 80%, i un rang trimestral orientatiu de Gas. Cap interval del 95% ni anual.
+
+L'evidència correspon a l'emissió i als controls d'integritat comunicats pel propietari. La puntuació contra els reals de 2027 serà prospectiva, quan siguin admissibles. La primera versió de Serveis queda tancada sota DEC-054. La integració visual requereix coordinació amb el Bloc 7.
+
 ## FIN-B06-T11.3 — Tancament de la primera versió operativa de Serveis
 
-La primera versió operativa del motor de Serveis queda completada amb els baselines de T10. La integració visual queda pendent de coordinació amb el Bloc 7. El Bloc 6 global continua obert. DEC-054 recull les decisions i [la guia operativa](SERVEIS_OPERATIUS.md#prediccions-futures-amb-fonts-actualitzades) descriu la primera emissió futura, a càrrec del propietari.
+La primera versió operativa del motor de Serveis queda completada amb els baselines de T10. La integració visual queda pendent de coordinació amb el Bloc 7. El Bloc 6 global continua obert. DEC-054 recull les decisions i la guia operativa conserva el procediment d'emissió que el propietari va executar a T11.4. [Guia operativa](SERVEIS_OPERATIUS.md#prediccions-futures-amb-fonts-actualitzades)
 
 ### Resultats reals de T11.2 comunicats pel propietari
 

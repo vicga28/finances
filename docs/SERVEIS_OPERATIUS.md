@@ -58,7 +58,9 @@ Obriu el manifest i compareu els mesos, estats i absències d'OP-01–03 amb els
 
 ### Prediccions futures amb fonts actualitzades
 
-El propietari farà la primera emissió local amb el CSV original actualitzat i el ZIP complet T09.1 de l'experiment congelat. Trieu la data local efectiva d'emissió. H1 és el mes natural posterior al mes de l'origen i H12 és el dotzè mes posterior. Per exemple, un origen de desembre de 2026 cobreix de gener a desembre de 2027, amb novembre de 2026 fora del tall R1 i octubre com a màxim admissible. Declareu al JSON els buits o les dates de disponibilitat acreditades que afectin el tall. Per mantenir la via original en aquesta emissió, el JSON es limita a `snapshot_disponible_des_de` i `completesa` quan pertoqui.
+El propietari va completar la primera emissió local a T11.4 amb origen 11/12/2026, R1 i registre original. H1 és el mes natural posterior al mes de l'origen i H12 és el dotzè mes posterior. Aquella emissió cobreix de gener a desembre de 2027 i el darrer mes admissible és octubre de 2026. [Controls i resultats agregats de T11.4](BLOCK_06_STATUS.md#fin-b06-t114--primera-emissió-operativa-de-serveis)
+
+Per a cada emissió, feu servir el CSV original actualitzat i el ZIP complet T09.1 de l'experiment congelat, amb la data local efectiva d'emissió. Declareu al JSON els buits o les dates de disponibilitat acreditades que afectin el tall. En la via original, el JSON es limita a `snapshot_disponible_des_de` i `completesa` quan pertoqui.
 
 ```powershell
 Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'

@@ -623,3 +623,21 @@ $base = Join-Path ([System.IO.Path]::GetTempPath()) ('fin-b06-t145-analitica-' +
 - Partida `cd5f947d32b7974e6a540837da23c474c77370db` a `feature/forecasting`, amb 41,18 GiB lliures i deu modificacions preexistents fora de l'abast. El propietari va executar T11.2 i va aportar el resum de la revisió dels CSV i del manifest. Les mètriques agregades i els límits consten a `BLOCK_06_STATUS.md`.
 - DEC-054 consolida la primera versió del motor, amb els baselines i la política d'incertesa vigents. `SERVEIS_OPERATIUS.md` documenta l'emissió H1–H12 amb `predir`, revisada estàticament i pendent d'execució local pel propietari. `PROJECT_STATUS.md` inventaria Lloguer i proposa revisar el calendari d'obligacions i les necessitats d'estimació.
 - Comprovacions documentals de diff i privacitat. L'encàrrec es limita als sis documents. No s'han executat suites, CLI ni reserva, ni obert fonts financeres privades. Els detalls mensuals de moviments queden a l'evidència privada del propietari.
+
+## 2026-12-11 — FIN-B06-T11.4 i FIN-B06-T18 — Primera emissió de Serveis i inici de Lloguer
+
+- El propietari comunica que T11.4 va generar la primera emissió de Serveis per al 2027 amb registre original, R1, origen 11/12/2026 i calibratge T09 compatible. Els recomptes, controls de totals i empremta, i resultats d'incertesa consten a l'estat del Bloc 6. Es documenta l'evidència aportada pel propietari. [Resultats de T11.4](BLOCK_06_STATUS.md#fin-b06-t114--primera-emissió-operativa-de-serveis)
+- T18 parteix de `3ef3a9dfa4c7873a5ba984ac6e1a05454e860e80` a `feature/forecasting`, amb 41,17 GiB lliures i deu modificacions preexistents del Bloc 7. L'auditoria revisa el codi i les proves de Fixe/Lloguer i documenta el contracte de configuració, la projecció per component, la reutilització de Serveis i les confirmacions pendents. [Lliurable de T18](LLOGUER_DISSENY_PREDICTIU.md)
+- Validació documental i revisió estàtica. Cap suite focal, analítica, d'`app_next` o transversal executada. Tampoc s'ha repetit l'emissió T11.4 ni s'han obert les seves fonts o resultats privats.
+
+## 2026-12-11 — FIN-B06-T19 — Configuració i projecció contractual de Lloguer
+
+- Partida `3ef3a9dfa4c7873a5ba984ac6e1a05454e860e80` a `feature/forecasting`, amb 41,12 GiB lliures. A l'inici hi havia deu fitxers del Bloc 7 modificats i sis fitxers documentals locals de T18 i T11.4, inclòs el disseny nou de Lloguer. Les modificacions de T19 se sumen a la documentació prèvia de Bloc 6 en l'àmbit autoritzat. `SERVEIS_OPERATIUS.md` conserva els seus canvis locals de T11.4.
+- Afegits l'esquema CSV, la configuració versionada, la projecció mensual, la conciliació signada i un diagnòstic agregat local. DEC-055 recull la decisió de font i l'adaptació futura del Bloc 7. [Contracte operatiu](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t19--contracte-operatiu)
+- **Focals Codex en `ferms`.** `test_previsio_lloguer.py`, 30 superades. Compatibilitat focal amb `test_normalitzacio_moviments.py` i `test_previsio_serveis.py`, 15 superades i una deseleccionada del CLI ZIP de Serveis. Ambdues tandes presenten un avís d'AnyIO/pytest. Suites analítica completa, d'`app_next` i transversal pendents.
+- Validació limitada a configuració i moviments sintètics. El següent pas és capturar la configuració privada, verificar correspondències i cobertura localment, i preparar l'avaluació d'import i calendari per a IBI i assegurança.
+
+## 2026-12-11 — FIN-B06-T19.1 — Checkpoint local
+
+- Checkpoint coherent de T18, T18.1 i T19 amb la documentació de T11.4. Els documents d'auditoria i continuïtat ja incorporen el contracte operatiu de T19. Els deu canvis previs del Bloc 7 queden fora de l'índex.
+- La prova sintètica del CLI ZIP de Serveis, deseleccionada a T19 per evitar el problema de permisos de directoris temporals al sandbox de Windows, passa individualment amb una fixture d'execució que hereta permisos. Resultat amb `ferms`: 1 superada, 1 avís d'AnyIO/pytest. Es mantenen les regles predictives i la validació amb dades sintètiques.

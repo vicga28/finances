@@ -2,15 +2,18 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T11.3, a partir del checkpoint `cd5f947d32b7974e6a540837da23c474c77370db`.
+**Darrer treball del bloc 6** — FIN-B06-T19.1, checkpoint local «Implement contractual rent forecasting and configuration» a partir de `3ef3a9dfa4c7873a5ba984ac6e1a05454e860e80`. Inclou T18, T18.1, T19 i la documentació pendent de T11.4.
 
 ## Current state
 
+- **T19.** Motor de projecció de Lloguer H1–H12 amb configuració versionada, conciliació signada i totals parcials. 30 proves focals sintètiques de Codex superades. DEC-055 estableix l'esquema de la futura fulla `Llibreta_estalvis/obligacions`. El diagnòstic local accepta els CSV injectats i la futura integració amb `app_next` correspon al Bloc 7. [Contracte operatiu de Lloguer](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t19--contracte-operatiu)
+- **T18.** Inici de Lloguer amb auditoria estàtica i disseny. El primer increment proposat és el calendari contractual amb vigència i disponibilitat as-of, abans d'estimar quotes desconegudes. Es mantenen agrupades les confirmacions amb el propietari. [Auditoria i disseny de Lloguer](LLOGUER_DISSENY_PREDICTIU.md)
+- **T11.4.** Primera emissió operativa de Serveis per a 2027 completada segons el propietari. Origen 11/12/2026, R1, registre original, H1–H12, tall a octubre de 2026 i EXP-36 de T09 compatible. La primera versió de Serveis continua tancada. [Controls d'emissió](BLOCK_06_STATUS.md#fin-b06-t114--primera-emissió-operativa-de-serveis)
 - **T11.2 i T11.3.** El propietari va executar la reserva de maig–octubre de 2026 amb el protocol congelat a DEC-053. `docs/BLOCK_06_STATUS.md` en recull els resultats agregats i la procedència. DEC-054 tanca la primera versió del motor amb els baselines i la política d'incertesa vigents. L'actualització mensual permet incorporar informació nova amb R1. A la reserva, la previsió fixa va tenir menys MAE conjunt. La integració visual requereix coordinació amb el Bloc 7.
 - **T10.** `predir_serveis()` reutilitza els baselines de registre i el calibratge T09. R1 és la referència conservadora, amb R0 condicionada a completesa acreditada. El diagnòstic `predir` exporta OP-01–07. DEC-052 i `docs/SERVEIS_OPERATIUS.md` descriuen el contracte, l'adaptació futura a `app_next` i les comandes de T11.
 - **T09.1.** El propietari comunica 64/64 unitats i coincidència d'EXP-28 amb T17.1. La via original dóna suport a alguns rangs mensuals del 80%, amb 19/48 de cobertura orientativa R1 de WiFi. Els resultats agregats, l'efecte de les correccions i la procedència consten a `docs/BLOCK_06_STATUS.md`.
 - **T17.1.** El propietari comunica 128/128 unitats, coincidència de les 16 taules comunes amb T16.3, cap predicció elèctrica pura i cap millora conjunta consistent dels candidats de gas. EXP-31–34 i els agregats es documenten a `docs/BLOCK_06_STATUS.md`. L'evidència correspon a desenvolupament.
-- **Full de ruta del Bloc 6.** La consolidació de Serveis és una fita dins del recorregut global. Segueixen la revisió del treball de Lloguer, Fixe, totes les categories d'Oci, ingressos, els resultats financers conjunts i la seva incertesa, pressupostos i escenaris. `docs/PROJECT_STATUS.md` recull l'ordre acordat i preserva el tractament diferenciat de les transferències internes d'Estalvi.
+- **Full de ruta del Bloc 6.** Després de la fase de Lloguer segueixen la resta de Fixe, totes les categories d'Oci, ingressos, els resultats financers conjunts i la seva incertesa, pressupostos i escenaris. [Estat del projecte](PROJECT_STATUS.md)
 - **T16.1.** Els manifests de T15 i T16 conserven l'identificador, l'empremta del codi, la configuració efectiva, els temps de rellotge i de CPU de la sessió i els temps anteriors mesurats. Streamlit conserva el resum T15 després de baixar el ZIP. Les comandes de validació real i el procediment EXP-30 són a `docs/BLOCK_06_STATUS.md`. La validació de Codex és sintètica.
 
 - **Bloc 6, T16.** L'avaluació local ofereix consum mensual, consum per interval projectat, error de calendari i cobertura as-of, amb gas en m³/kWh i contrast de règim elèctric. L'execució econòmica usa només els baselines de registre R0/R1 fins a H12. El ZIP conjunt inclou EXP-24–EXP-29 i la persistència opcional reutilitza T15. El diagnòstic focal de gas genera EXP-30 en una actuació local separada.
@@ -22,11 +25,11 @@
 
 ## Interrupted work and limitations
 
-L'execució explicativa real completa anterior continua interrompuda per cost computacional. El diagnòstic focal de les cinc factures continua pendent. El desenvolupament acaba el 28/02/2026. T11.3 es basa en el resum de l'execució real aportat pel propietari i en revisió estàtica del repositori. Les proves sintètiques anteriors consten a `docs/WORK_LOG.md`. La reserva comparteix objectius i ha estat inspeccionada parcialment en fases anteriors, de manera que l'exactitud anual i la cobertura nominal queden obertes. L'ús de dades personals, PDFs, DATA, Drive, Sheets o secrets exigeix autorització explícita.
+L'execució explicativa real completa anterior continua interrompuda per cost computacional. El diagnòstic focal de les cinc factures continua pendent. El desenvolupament de Serveis acaba el 28/02/2026. T11.3 i T11.4 es documenten a partir de resums aportats pel propietari. T18 és una revisió estàtica, sense execució de proves. Les proves sintètiques anteriors consten a `docs/WORK_LOG.md`. La reserva comparteix objectius i ha estat inspeccionada parcialment en fases anteriors, de manera que l'exactitud anual i la cobertura nominal queden obertes. L'ús de dades personals, PDFs, DATA, Drive, Sheets o secrets exigeix autorització explícita.
 
 ## Next action
 
-El propietari farà la primera emissió futura H1–H12 amb `predir`, el registre original actualitzat, origen explícit, R1 i el calibratge congelat de T09.1, segons `docs/SERVEIS_OPERATIUS.md`. La següent fase del Bloc 6 és la revisió de Lloguer segons l'inventari i la proposta de `docs/PROJECT_STATUS.md`. EXP-30 continua disponible per a l'auditoria focal de gas.
+A Lloguer, preparar el primer snapshot privat i revisar localment la cobertura i les correspondències quan s'autoritzi l'ús de dades reals. Després, avaluar candidats separats per a import i calendari d'IBI i assegurança. A Serveis, conservar T11.4 per a la puntuació prospectiva quan els reals siguin admissibles. EXP-30 continua disponible per a l'auditoria focal de Gas. [Diagnòstic local de Lloguer](LLOGUER_DISSENY_PREDICTIU.md#diagnòstic-local)
 
 ## References
 
