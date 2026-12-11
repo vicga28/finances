@@ -1,5 +1,7 @@
 # Predicció operativa de Serveis
 
+La primera versió del motor queda operativa amb els quatre baselines de T10 i la política d'incertesa de T09/T10 (DEC-054). Es proposa emetre una previsió cada mes per incorporar informació nova quan sigui admissible sota R1. A la reserva, l'actualització va reduir el MAE d'Aigua i WiFi i va augmentar el d'Electricitat, Gas i conjunt. Els [resultats i límits de T11.2](BLOCK_06_STATUS.md#fin-b06-t113--tancament-de-la-primera-versió-operativa-de-serveis) es documentaren a T11.3.
+
 `previsio_serveis.predir_serveis()` rep fonts estructurades injectades i retorna un `PrevisioServeis` amb set DataFrames i la configuració efectiva. Reutilitza `construir_historic_pagaments()`, la selecció compartida de `predecir_pagaments()` i el calibrador de T09. Els imports en EUR representen sortides econòmiques del registre. H1 és el mes natural següent al mes de l'origen. H12 és el dotzè mes posterior. L'acumulat comença a H1.
 
 | Servei | Ocurrència | Import en un mes de pagament |
@@ -56,10 +58,14 @@ Obriu el manifest i compareu els mesos, estats i absències d'OP-01–03 amb els
 
 ### Prediccions futures amb fonts actualitzades
 
-Mantingueu el CSV original actualitzat i el mateix significat d'import. Trieu un origen real de previsió i indiqueu, si existeix, el JSON privat amb l'evidència coneguda en aquella data. El ZIP de desenvolupament T09.1 es pot conservar com a font de residuals per a la via compatible. La comanda següent és el procediment operatiu pendent d'execució.
+El propietari farà la primera emissió local amb el CSV original actualitzat i el ZIP complet T09.1 de l'experiment congelat. Trieu la data local efectiva d'emissió. H1 és el mes natural posterior al mes de l'origen i H12 és el dotzè mes posterior. Per exemple, un origen de desembre de 2026 cobreix de gener a desembre de 2027, amb novembre de 2026 fora del tall R1 i octubre com a màxim admissible. Declareu al JSON els buits o les dates de disponibilitat acreditades que afectin el tall. Per mantenir la via original en aquesta emissió, el JSON es limita a `snapshot_disponible_des_de` i `completesa` quan pertoqui.
 
 ```powershell
+Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
 $movimentsActuals = Read-Host 'Ruta del CSV original actualitzat'
+$t09 = Read-Host 'Ruta del ZIP de desenvolupament T09.1 complet i verificat'
+$privat = Read-Host 'Ruta del directori privat existent de resultats'
 $origenFutur = Read-Host 'Data local de previsió en format AAAA-MM-DD'
 $argumentsDisponibilitat = @()
 $disponibilitat = Read-Host 'Ruta del JSON privat de disponibilitat, o Retorn'
@@ -67,7 +73,9 @@ if ($disponibilitat) { $argumentsDisponibilitat = @('--disponibilitat', $disponi
 & $py -B .\diagnostic_previsio_operativa.py predir --moviments $movimentsActuals --calibratge-t09 $t09 --origen $origenFutur --horitzo 12 --politica R1 @argumentsDisponibilitat --sortida (Join-Path $privat "T11-serveis-$origenFutur.zip")
 ```
 
-El JSON admet les claus opcionals `snapshot_disponible_des_de`, `completesa` i `correccions`. `completesa` és un objecte amb `fins_mes` (`AAAA-MM`), `disponible_des_de` (`AAAA-MM-DD`), `evidencia` i, opcionalment, `mesos_exclosos` (llista). Cada element de `correccions` conté `id_correccio`, `disponible_des_de`, `font` i `justificacio`. Feu servir l'evidència existent i els IDs del motor. El CSV i aquest JSON es mantenen separats. L'export omet conceptes originals, justificacions lliures, rutes de font i files de l'històric. Amb completesa acreditada es pot demanar `--politica R0` amb el mateix procediment.
+`completesa` admet `fins_mes` (`AAAA-MM`), `disponible_des_de` (`AAAA-MM-DD`), `evidencia` i la llista opcional `mesos_exclosos`. El CSV, el JSON de disponibilitat i el ZIP de sortida es mantenen en fitxers separats. Feu servir un directori de sortida privat fora del repositori. En altres usos, el JSON també admet `correccions` amb `id_correccio`, `disponible_des_de`, `font` i `justificacio`. R0 requereix completesa acreditada del mes immediatament anterior a l'origen.
+
+El `predir` comprova que el ZIP de calibratge sigui de desenvolupament T09 complet i de la via original. Per confirmar la mostra congelada, reviseu al manifest de sortida `configuracio.experiment_t09` (`fin-b06-c96c45489d794247`) i `sha256_exp36` contra l'empremta independent de T10.1 documentada a [l'estat de T11.3](BLOCK_06_STATUS.md#resultats-reals-de-t112-comunicats-pel-propietari). La verificació automàtica contra el SHA-256 independent és pròpia de `avaluar-reserva`. Si el suport és incompatible, `configuracio.t09_utilitzable` serà fals i l'empremta de sortida quedarà buida. Preserveu la disponibilitat acreditada i consulteu el motiu i l'estat a OP-04. Reviseu els mesos, els punts absents o parcials i els rangs empírics, orientatius o absents a OP-01–04, amb l'evidència i la traça a OP-05–07. L'export omet conceptes originals, justificacions lliures, rutes de font i files de l'històric.
 
 ### Congelació per a l'avaluació final
 
@@ -115,7 +123,7 @@ El tall nominal aplica al mes de registre i la disponibilitat de cada fila o sna
 
 #### Preparació local de les fonts i execució de T11.2
 
-El propietari farà aquesta operació local quan autoritzi T11.2. Prepareu dos exports CSV originals de registre, amb separador `;` i camps `Any, Mes, Dia, Tipus, Categoria, Concepte, Import`. L'històric ha d'incloure la cobertura de què disposeu des de juliol de 2023 fins al darrer mes admès. La font separada de puntuació ha de representar el registre disponible a la seva `data_referencia`. Pot incloure altres mesos, que queden fora de la puntuació. Preserveu la columna opcional `data_disponibilitat` si és acreditada. Conserveu localment el ZIP complet T09.1 i el SHA-256 `sha256_exp36` del manifest T10.1 validat. L'empremta no s'ha d'obtenir del mateix fitxer que es vol verificar.
+El propietari va executar T11.2 localment. Aquest procediment conserva la traçabilitat de l'execució. Requereix dos exports CSV originals de registre, amb separador `;` i camps `Any, Mes, Dia, Tipus, Categoria, Concepte, Import`. L'històric ha d'incloure la cobertura disponible des de juliol de 2023 fins al darrer mes admès. La font separada de puntuació representa el registre disponible a la seva `data_referencia`. Pot incloure altres mesos, que queden fora de la puntuació. Preserveu la columna opcional `data_disponibilitat` si és acreditada. Conserveu localment el ZIP complet T09.1 i el SHA-256 `sha256_exp36` del manifest T10.1 validat. L'empremta de referència prové del manifest independent.
 
 Deseu un JSON privat de cobertura amb l'esquema següent. Substituïu les dates d'exemple per dates confirmades, indiqueu tots els buits dins de l'històric i afegiu a `mesos_complets` exclusivament els reals de la reserva que pugueu acreditar. La llista buida deixa tots els reals absents.
 

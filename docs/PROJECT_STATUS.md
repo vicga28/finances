@@ -2,12 +2,12 @@
 
 ## Full de ruta predictiu del Bloc 6 (2026-12-11)
 
-El propietari confirma que el sistema predictiu ha d'incloure totes les categories de la tipologia Oci. La consolidació de Serveis és una fita del Bloc 6. El Bloc 6 global continua obert. T17.1 dona evidència de desenvolupament a favor de conservar els baselines de Serveis. T09.1 aporta l'auditoria i la cobertura fins al 28/02/2026. T10 consolida el motor operatiu amb les limitacions estadístiques i prepara el contracte de consum i la simulació de T11.
+El Bloc 6 global continua obert. T11.3 tanca la primera versió operativa de Serveis amb els baselines de T10, l'evidència de desenvolupament de T17.1 i T09.1 i els resultats de la reserva T11.2. La primera emissió futura queda a càrrec del propietari i la integració visual requereix coordinació amb el Bloc 7.
 
 1. Infraestructura predictiva comuna amb objectius, dates de disponibilitat, backtesting i traçabilitat reutilitzables.
-2. Consolidació predictiva de Serveis amb l'auditoria T09.1, incertesa T10 i simulació de desenvolupament T10.1 superada segons el propietari. T11.1 congela el protocol R1 i prepara T11.2, l'avaluació temporal real pendent.
+2. Primera versió operativa de Serveis completada. T11.2 aporta evidència descriptiva de sis mesos i DEC-054 conserva els baselines i la incertesa.
 3. Revisió del treball existent sobre Lloguer i del seu estat abans d'obrir noves actuacions.
-4. Consolidació predictiva de totes les categories de Fixe.
+4. Consolidació predictiva de la resta de categories de Fixe.
 5. Caracterització i predicció de totes les categories d'Oci. Estudiar recurrència, freqüència i magnitud, estacionalitat, tendències, canvis estructurals, despesa esporàdica o extraordinària i despesa planificada.
 6. Predicció d'ingressos.
 7. Predicció financera conjunta del balanç, benefici acumulat i capacitat d'estalvi.
@@ -15,6 +15,25 @@ El propietari confirma que el sistema predictiu ha d'incloure totes les categori
 9. Pressupostos, simulació d'escenaris i suport a decisions.
 
 Una predicció estima un resultat futur a partir de l'evidència disponible. Un pressupost fixa un pla o límit i pot incorporar despeses decidides. Un escenari simula què passaria sota hipòtesis explícites. Les transferències internes històriques d'Estalvi mantenen el tractament diferenciat en el càlcul dels fluxos i de la capacitat d'estalvi. Les noves fases no tenen identificadors definitius fins que es revisin el treball de Lloguer i les categories existents.
+
+### Següent fase proposada — Revisió de Lloguer
+
+Inventari estàtic del checkpoint `cd5f947`. Les visualitzacions i les proves històriques aporten una base per revisar el tractament dels imports, els signes i els mesos absents. L'única referència directa a una predicció de Lloguer localitzada és una crida comentada.
+
+| Fitxers | Treball existent |
+|---|---|
+| [`forecast.py`](../forecast.py) | Exploració Streamlit de Fixe, amb agregació mensual per categoria i extracció de la sèrie de Lloguer. La crida `forecast_last_value(..., horizon=12)` està comentada. La taula dinàmica pot omplir combinacions absents amb zero i és un punt a revisar abans de reutilitzar-la. |
+| [`visavis_v8.py`](../visavis_v8.py) | `create_lloguer()` agrupa els imports registrats per mes i concepte, calcula mitjanes observades i alimenta les vistes anual i històrica. |
+| [`app_next/domain/finance.py`](../app_next/domain/finance.py), [`app_next/parity_charts.py`](../app_next/parity_charts.py) i [`app_next/validation/migrated.py`](../app_next/validation/migrated.py) | Resums de Fixe, desglossament per concepte i sèries de Lloguer a les vistes anual i històrica. |
+| [`test_app_next.py`](../test_app_next.py) i [`test_app_next_validation.py`](../test_app_next_validation.py) | Cobertura sintètica dels resums de Fixe, imports amb signe, mesos absents, agregació per categoria i ordenació mensual de Lloguer a la vista històrica. |
+| [`normalitzacio_moviments.py`](../normalitzacio_moviments.py), [`historic_pagaments.py`](../historic_pagaments.py), [`prediccio_pagaments.py`](../prediccio_pagaments.py), [`backtesting_pagaments.py`](../backtesting_pagaments.py) i [`app_next/services/forecasts.py`](../app_next/services/forecasts.py) | Referència de normalització, disponibilitat, ocurrència, import i avaluació temporal. Els contractes i adaptadors actuals d'aquest flux operen sobre els quatre Serveis canònics. |
+| [`test_normalitzacio_moviments.py`](../test_normalitzacio_moviments.py), [`test_historic_pagaments.py`](../test_historic_pagaments.py), [`test_prediccio_pagaments.py`](../test_prediccio_pagaments.py) i [`test_backtesting_pagaments.py`](../test_backtesting_pagaments.py) | Referències de prova per al flux de Serveis, amb cobertura de tall temporal, absències, periodicitat i mètriques. |
+| [`APP_AUDIT.md`](APP_AUDIT.md), [`APP_MIGRATION_PLAN.md`](APP_MIGRATION_PLAN.md) i [`BLOCK_07_STATUS.md`](BLOCK_07_STATUS.md) | Estat dels desglossaments de Fixe i de la paritat de Lloguer, inclosos ANN-CHT-03, ANN-MET-06 i HIS-CHT-03 / RES-07-06. |
+
+1. Revisar la classificació `Fixe/Lloguer` per concepte i la granularitat de sortida de caixa. Definir els criteris per distingir mesos incomplets, absències i zeros reals, i com tractar canvis d'import o ajustos.
+2. Per a obligacions amb import i venciment coneguts a l'origen, proposar una projecció per calendari amb font, vigència i data de disponibilitat. Distingir el venciment previst del càrrec efectivament registrat i definir com s'enllaçaran per evitar comptar-los dues vegades.
+3. Per a despeses recurrents amb import o data desconeguts, inventariar què cal estimar, quin històric és admissible i quins comparadors simples i mètriques per import i ocurrència es podrien fixar abans de l'avaluació.
+4. Tancar la revisió amb un contracte proposat d'entrades, sortides, estats i criteris d'acceptació, amb exemples sintètics de canvis coneguts, absències i conciliació. L'elecció i la implementació de models corresponen a una fase posterior.
 
 ## FIN-B06-T16 — Via predictiva operativa (2026-12-10)
 

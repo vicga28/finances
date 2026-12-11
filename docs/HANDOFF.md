@@ -2,11 +2,11 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T11.1, a partir de `b5d0b9b69168c052e1b10aedc8599ec81c841ef4`.
+**Darrer treball del bloc 6** — FIN-B06-T11.3, a partir del checkpoint `cd5f947d32b7974e6a540837da23c474c77370db`.
 
 ## Current state
 
-- **T11.1.** T10.1 superada segons el propietari. `docs/BLOCK_06_STATUS.md` conserva els resultats de desenvolupament i la seva procedència. DEC-053 congela R1, registre original, els baselines operatius de T10 i EXP-36 de T09.1 per puntuar la reserva en dues modalitats. `docs/SERVEIS_OPERATIUS.md` conté les claus, les regles d'absència, les mètriques i l'ordre de T11.2. Les proves de Codex són sintètiques i consten a `docs/WORK_LOG.md`.
+- **T11.2 i T11.3.** El propietari va executar la reserva de maig–octubre de 2026 amb el protocol congelat a DEC-053. `docs/BLOCK_06_STATUS.md` en recull els resultats agregats i la procedència. DEC-054 tanca la primera versió del motor amb els baselines i la política d'incertesa vigents. L'actualització mensual permet incorporar informació nova amb R1. A la reserva, la previsió fixa va tenir menys MAE conjunt. La integració visual requereix coordinació amb el Bloc 7.
 - **T10.** `predir_serveis()` reutilitza els baselines de registre i el calibratge T09. R1 és la referència conservadora, amb R0 condicionada a completesa acreditada. El diagnòstic `predir` exporta OP-01–07. DEC-052 i `docs/SERVEIS_OPERATIUS.md` descriuen el contracte, l'adaptació futura a `app_next` i les comandes de T11.
 - **T09.1.** El propietari comunica 64/64 unitats i coincidència d'EXP-28 amb T17.1. La via original dóna suport a alguns rangs mensuals del 80%, amb 19/48 de cobertura orientativa R1 de WiFi. Els resultats agregats, l'efecte de les correccions i la procedència consten a `docs/BLOCK_06_STATUS.md`.
 - **T17.1.** El propietari comunica 128/128 unitats, coincidència de les 16 taules comunes amb T16.3, cap predicció elèctrica pura i cap millora conjunta consistent dels candidats de gas. EXP-31–34 i els agregats es documenten a `docs/BLOCK_06_STATUS.md`. L'evidència correspon a desenvolupament.
@@ -22,11 +22,11 @@
 
 ## Interrupted work and limitations
 
-L'execució explicativa real completa anterior continua interrompuda per cost computacional. El diagnòstic focal de les cinc factures continua pendent. T10 consta de validació sintètica de Codex i evidència de desenvolupament T09.1 aportada pel propietari. El tall és el 28/02/2026. La reserva de maig–octubre de 2026 queda fora de T10 i ha estat inspeccionada parcialment en fases anteriors. L'ús de dades personals, PDFs, DATA, Drive, Sheets o secrets exigeix autorització explícita.
+L'execució explicativa real completa anterior continua interrompuda per cost computacional. El diagnòstic focal de les cinc factures continua pendent. El desenvolupament acaba el 28/02/2026. T11.3 es basa en el resum de l'execució real aportat pel propietari i en revisió estàtica del repositori. Les proves sintètiques anteriors consten a `docs/WORK_LOG.md`. La reserva comparteix objectius i ha estat inspeccionada parcialment en fases anteriors, de manera que l'exactitud anual i la cobertura nominal queden obertes. L'ús de dades personals, PDFs, DATA, Drive, Sheets o secrets exigeix autorització explícita.
 
 ## Next action
 
-Per a T11.2, el propietari prepararà l'inventari privat i els CSV separats d'entrenament i puntuació. L'ordre `avaluar-reserva` documentada genera les dues modalitats i el ZIP local quan s'autoritzi l'avaluació real. EXP-30 continua disponible per a l'auditoria focal de gas.
+El propietari farà la primera emissió futura H1–H12 amb `predir`, el registre original actualitzat, origen explícit, R1 i el calibratge congelat de T09.1, segons `docs/SERVEIS_OPERATIUS.md`. La següent fase del Bloc 6 és la revisió de Lloguer segons l'inventari i la proposta de `docs/PROJECT_STATUS.md`. EXP-30 continua disponible per a l'auditoria focal de gas.
 
 ## References
 

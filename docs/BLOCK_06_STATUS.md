@@ -6,6 +6,57 @@
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
 
+## FIN-B06-T11.3 — Tancament de la primera versió operativa de Serveis
+
+La primera versió operativa del motor de Serveis queda completada amb els baselines de T10. La integració visual queda pendent de coordinació amb el Bloc 7. El Bloc 6 global continua obert. DEC-054 recull les decisions i [la guia operativa](SERVEIS_OPERATIUS.md#prediccions-futures-amb-fonts-actualitzades) descriu la primera emissió futura, a càrrec del propietari.
+
+### Resultats reals de T11.2 comunicats pel propietari
+
+El propietari va executar la reserva de maig a octubre de 2026. Segons el resum aportat, ChatGPT va inspeccionar les deu taules CSV i el manifest i va recalcular les mètriques a partir del detall. T11.3 documenta aquesta evidència. La reserva aplica R1 al registre original, sense correccions ni context contractual documental, amb el calibratge congelat de T09.1. A emet H1–H6 a l'01/04/2026 i B emet sis H1 amb orígens mensuals d'abril a setembre.
+
+- 48/48 prediccions individuals i 12/12 conjuntes disponibles, amb 30/30 comparacions aparellades, 36 prediccions individuals positives i 12 zeros estructurals. Sis mesos reals complets declarats, sense prediccions ni reals absents.
+- Claus úniques a EF-01, EF-04 i EF-05, i totals conjunts coherents. Cap darrera observació d'entrenament posterior al tall admès ni cap data màxima de calibratge posterior a l'origen.
+- SHA-256 d'EXP-36 verificat en la revisió reportada contra T09.1 i el manifest de T10.1: `0ad32af56ccf7a73a78424a6712ce877b33d343edf706400b390cf189d861fa8`.
+
+Mètriques en EUR, amb sis mesos avaluats per sèrie i modalitat. El biaix mensual és predicció menys real.
+
+| Sèrie | MAE A | MAE B | RMSE A | RMSE B | Biaix A | Biaix B |
+|---|---:|---:|---:|---:|---:|---:|
+| Aigua | 1,8175 | 1,625833 | 3,282653 | 3,048487 | 0,9525 | 0,760833 |
+| Electricitat | 23,545 | 25,683333 | 38,031522 | 41,122475 | −18,381667 | −20,936667 |
+| Gas | 3,625 | 4,305 | 7,355154 | 8,348909 | 3,345 | 4,025 |
+| WiFi | 3 | 1 | 3 | 1,732051 | 3 | 1 |
+| Conjunt | 18,3475 | 20,805833 | 28,772412 | 32,566742 | −11,084167 | −15,150833 |
+
+| Sèrie | Real semestral (EUR) | Previsió A (EUR) | Previsió B (EUR) |
+|---|---:|---:|---:|
+| Aigua | 131,61 | 137,325 | 136,175 |
+| Electricitat | 303,31 | 193,02 | 177,69 |
+| Gas | 33,06 | 53,13 | 57,21 |
+| WiFi | 42 | 60 | 48 |
+| Conjunt | 509,98 | 443,475 | 419,075 |
+
+Els errors acumulats conjunts són −66,505 EUR amb A i −90,905 EUR amb B. L'actualització mensual millora Aigua i WiFi i empitjora Electricitat, Gas i conjunt en aquesta mostra.
+
+- **Aigua.** Periodicitat encertada en 6/6 mesos i error acumulat de +4,565 EUR amb B.
+- **Electricitat.** L'error es concentra al setembre i l'octubre, quan els imports reals pugen mentre B manté el mateix punt. La causa documental del valor d'octubre queda sense acreditar.
+- **Gas.** Hi ha cobrament real positiu al juny i l'agost. A l'octubre el real és zero i totes dues modalitats preveuen un cobrament. La causa de l'absència queda sense acreditar. L'octubre es manté a l'avaluació oficial.
+- **WiFi.** El real manté el mateix nivell durant els sis mesos. A manté el nivell anterior i B incorpora el nou nivell al juliol, amb el retard R1.
+
+### Incertesa observada a la reserva
+
+A emet 15 intervals mensuals empírics del 80%, amb 15 encerts, i 15 rangs orientatius, amb 10 encerts. B emet 30 intervals mensuals empírics del 80%, amb 25 encerts. Cap modalitat emet intervals del 95%. A queda sense intervals semestrals i B queda sense interval semestral conjunt.
+
+| Sèrie | Cobertura mensual A i B | Amplada mitjana A (EUR) | Amplada mitjana B (EUR) |
+|---|---:|---:|---:|
+| Aigua | 5/6 | 9,213333 | 7,555 |
+| Electricitat | 4/6 | 35,381667 | 27,82 |
+| Gas | 6/6 | 16,678333 | 18,705 |
+| WiFi | 6/6 | 16,935 | 11,87 |
+| Conjunt | 4/6 | 58,776667 | 39,125 |
+
+Els intervals elèctrics queden per sota dels increments de setembre i octubre. La reserva té sis mesos parcialment inspeccionats abans de l'avaluació. A i B puntuen els mateixos objectius i els errors del conjunt depenen dels errors individuals. L'evidència es limita a una avaluació temporal descriptiva, sense validació externa independent ni acreditació de cobertura nominal o exactitud anual.
+
 ## FIN-B06-T11.1 — Congelació i preparació de l'avaluació final de Serveis
 
 **T10.1 superada, segons l'auditoria de desenvolupament comunicada pel propietari.** Va comparar directament `T11-serveis-desenvolupament.zip` amb `T09-incertesa.zip` per al 01/02/2025, R1, registre original, H1–H12 de març de 2025 a febrer de 2026 i darrer mes admès desembre de 2024. Coincideixen amb EXP-36 les 48/48 prediccions individuals, 12/12 conjuntes i 15/15 acumulades dins la precisió numèrica. El SHA-256 d'EXP-36 coincideix amb el manifest. OP-04 coincideix amb EXP-38 en els 150/150 casos en estats, cohorts, recomptes, claus de calibratge, dates màximes i límits. No hi ha claus duplicades a OP-01–04 ni punts absents. Hi ha 36 imports positius, 12 zeros estructurals i tres correccions identificades, cap aplicada. Els totals i acumulats recalculats coincideixen. OP-05 és buida perquè a aquell origen no hi havia intervals R1 anteriors amb real avaluable disponible.
@@ -25,7 +76,7 @@ Construir infraestructura analítica i models explicatius/predictius. La priorit
 
 Els nou rangs mensuals orientatius del 80% són d'Electricitat, Gas i WiFi en H1–H3. Els nou reals queden dins. No hi havia intervals empírics, acumulats o del 95%. Aquesta mostra de desenvolupament no permet inferir cobertura general. L'auditoria comunicada no ha motivat cap ajust dels punts per la sobreestimació històrica.
 
-**Protocol congelat.** DEC-053 i `SERVEIS_OPERATIUS.md` fixen els baselines de T10, R1, el registre original i EXP-36 de T09.1 amb el calibratge de DEC-051. La comanda `avaluar-reserva` prepara un ZIP amb punts, traça i puntuació per a la previsió fixa del 01/04/2026 H1–H6 i sis H1 actualitzats amb orígens d'abril a setembre. La reserva de maig–octubre de 2026 ha estat parcialment inspeccionada en fases anteriors. El procediment local de T11.2, l'esquema de cobertura i l'inventari privat són a `SERVEIS_OPERATIUS.md`. La reserva real continua pendent. El full de ruta predictiu global, incloses totes les categories d'Oci, consta a `PROJECT_STATUS.md`.
+**Protocol congelat.** DEC-053 i `SERVEIS_OPERATIUS.md` fixen els baselines de T10, R1, el registre original i EXP-36 de T09.1 amb el calibratge de DEC-051. La comanda `avaluar-reserva` prepara un ZIP amb punts, traça i puntuació per a la previsió fixa del 01/04/2026 H1–H6 i sis H1 actualitzats amb orígens d'abril a setembre. La reserva de maig–octubre de 2026 ha estat parcialment inspeccionada en fases anteriors. El procediment local de T11.2, l'esquema de cobertura i l'inventari privat són a `SERVEIS_OPERATIUS.md`. Els resultats i el seu abast consten a T11.3. El full de ruta predictiu global, incloses totes les categories d'Oci, consta a `PROJECT_STATUS.md`.
 
 ## FIN-B06-T10 — Predicció operativa de Serveis
 
@@ -358,7 +409,7 @@ Procediment històric de T14.1. La secció de T14.5 descriu el flux actual per a
 - EXP-09 reporta una regularització Naturgy de +29,63 € i CMP-03 reporta -29,63 € per DOC-001. No s'ha verificat que siguin el mateix document; parser, hash/identificadors i signe documental s'han de contrastar localment abans d'interpretar-ho com a canvi de signe.
 - Les dates de registre i les correspondències documentals no acrediten per si soles pagaments bancaris; els marges d'incertesa anteriors tampoc no són garantia de cobertura futura.
 
-## Tasca següent
+## Continuïtat de l'experimentació documental de Serveis
 
 1. El propietari pot regenerar el ZIP de desenvolupament amb el lot complet i comprovar els camps de T14.5.
 2. En una tasca posterior, quantificar la cobertura real amb una execució reduïda que conservi la política temporal i R0/R1. Mantenir l'avaluació ordinària separada de les comparacions de totals i registre. El baseline de pagaments continua sent la referència operativa.
