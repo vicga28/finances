@@ -1,0 +1,58 @@
+# Primera previsió operativa d'Ingressos
+
+## Evidència de partida
+
+T28 i T28.1 provenen del resum del propietari. DATA conté Nomina, Altres, Transferencia i Ticketswap. Nomina representa el 99,80% dels ingressos dels darrers dotze mesos. El canvi de font salarial se situa a finals de 2023. El propietari confirma 14 pagues, amb l'equivalent pràctic de 15, i condicions contractuals estables amb variacions sobretot per increments retributius. Les dades suggereixen pagues al juny i al desembre i un possible complement a l'abril. Els mesos, la recurrència i les magnituds es tornen a inferir a cada origen. La prova real ha de verificar si el registre dóna suport a aquesta lectura.
+
+Els triennis s'esperen a partir de 2027, amb data i import encara pendents d'acreditació. Tampoc hi ha altres modificacions retributives futures confirmades. L'emissió base funciona sobre el CSV d'origen sense configuració salarial.
+
+## Contracte i selecció provisional
+
+`previsio_ingressos.predir_ingressos()` rep una font preparada per `preparar_font_ingressos()` i l'origen explícit. Retorna les taules mensual i acumulada. Els imports EUR signats s'orienten a ingressos positius i mantenen el mes de registre de DATA. H1 és el mes natural següent al de l'origen. El tall R1 és el mes de l'origen menys dos. S'aplica [DEC-058](TECHNICAL_DECISIONS.md#dec-058--coherència-temporal-del-registre-fin-b06-t221) a la captura, la disponibilitat de còpia i fila, i la cobertura declarada per puntuar. Sense dates de disponibilitat acreditades, una captura posterior només permet una reconstrucció aproximada amb R1. Es poden declarar rangs diferents per a l'entrenament reconstruït i els reals de puntuació.
+
+- **Font i nivell.** `Concepte` és el senyal per inferir la font salarial. Una columna opcional `font_salarial` permet identificar-la explícitament quan DATA ja en disposa. La substitució en dos mesos consecutius obre un règim independent. Durant una substitució pendent manca el punt. Les liquidacions identificables de la font anterior queden fora de l'ajust. Un concepte que canvia sovint o una font ambigua pot deixar el model sense suport. Tres mesos consecutius amb valors entre si dins d'un 5% i un canvi d'almenys un 8% sobre el nivell de referència permeten detectar un esglaó. Els canvis més petits poden passar a la mediana a mesura que entren observacions. La tria provisional és `estructura_mediana_3` perquè segueix el nivell recent amb menys historial que la variant de sis. Exigeix tres observacions ordinàries i suport ordinari durant els darrers quatre mesos admissibles.
+- **Components.** Els excessos mensuals del 5% al 150% del nivell ordinari són candidats a recurrència. Un excés d'almenys el 60% es tracta com a paga potencial i un d'inferior com a complement potencial. Calen dues observacions del mateix mes en anys diferents, dins de tres anys i amb ràtios que es diferenciïn com a màxim per un factor 1,5. El suport més recent de la parella ha de ser dels últims 19 mesos admissibles. La ràtio mediana s'aplica al nivell ordinari observat. Les regularitzacions etiquetades, els pics i els excessos sense suport queden fora del punt estructural. Un import excepcional combinat amb l'ordinari en una sola línia pot ser difícil de separar. Les inferències de paga i complement es mostren amb la mida de la mostra i la seva naturalesa estimada.
+- **Comparadors.** `mitjana_12` exigeix dotze mesos de la font vigent amb nòmina observada. `mateix_mes_any_anterior` requereix el mateix mes de la font vigent sota R1. El calendari R1 impedeix que aquest candidat tingui suport a H11 i H12. `estructura_mediana_6` demana sis observacions. La tria es pot revisar amb `--model-nomina` després de l'avaluació real. Els comparadors basats en totals observats inclouen els imports puntuals d'aquests mesos i publiquen el punt amb la seva procedència.
+- **Canvis acreditats.** Un JSON privat opcional pot aportar una llista de deltes nets ordinaris mensuals, amb els camps `disponible_des_de`, `data_efectiva` (AAAA-MM-DD) i `increment_mensual_net_eur` (cadena decimal signada). Acumuleu en un delta els canvis amb la mateixa data efectiva. Cada model estructural aplica els deltes visibles des del primer mes íntegrament efectiu i alinea només les observacions prèvies al canvi. La descomposició mostra l'ajust separat. El mes en què el canvi té efecte parcial queda fora de la inferència del nivell. Les pagues i els complements s'escalen amb el nivell observat amb suport històric.
+- **Residuals i abast.** Les categories residuals visibles tenen `zero_hipotesi` mentre siguin residuals sense recurrència detectada i sense incidències recents. Un mateix concepte amb ingressos en tres dels darrers sis mesos, inclosos dos dels darrers tres, activa una possible font recurrent i deixa la previsió pendent. Les categories noves sense tractament també queden pendents. DATA es conserva tal com arriba i la columna opcional `naturalesa` permet resumir evidència etiquetada d'ingrés genuí, devolució, compensació, moviment de diners, regularització o extraordinari puntual. La resta queda indeterminada a la traça de naturalesa. La mitjana residual de 12 mesos requereix cobertura i es publica com a comparador del zero.
+
+El total mensual i els acumulats d'H1 a H3, H6 i H12 exigeixen punts per a tota la composició visible, amb Nomina com a categoria obligatòria. Si falta un punt es publica el subtotal conegut, el recompte de punts absents i l'estat parcial o absent. Un zero residual projectat és una hipòtesi. Un real igual a zero requereix un mes cobert i admissible.
+
+## Avaluació temporal i fitxers del ZIP
+
+Els orígens mòbils són l'1 de cada mes. El desenvolupament acaba amb els objectius de febrer de 2026. Març i abril queden fora i maig–octubre de 2026 es publica com a validació temporal inspeccionada, separada de la tria inicial. Per a cada candidat es donen MAE, RMSE, biaix (predicció menys real), cobertura i errors aparellats amb `mitjana_12`. Al conjunt els comparadors comparteixen el mateix zero residual. El règim a l'origen identifica les cohorts de Nomina i Income. Per puntuar-les s'exigeix font salarial comparable i, per a Income, abast comparable de categories. Els acumulats exigeixen tots els mesos dins la mateixa fase i mostres completes. El tram de validació només admet finestres fins a sis mesos. Les finestres veïnes comparteixen mesos i les mostres de pagues i complements són petites. L'emissió sintètica valida el contracte del motor. El rendiment, el biaix real i l'estabilitat de les inferències queden pendents del ZIP privat i de les emissions prospectives.
+
+| Fitxer | Contingut |
+|---|---|
+| INC-P01 | Avaluació mensual i acumulada, amb denominadors, errors i comparació aparellada. |
+| INC-P02 | Emissió H1–H12 per categoria i conjunt, amb procedència, model, descomposició estructural i aptitud. |
+| INC-P03 | Acumulats H3, H6 i H12 amb recompte de mesos complets i punts absents. |
+| INC-P04 | Cobertura i aptitud per origen, suport de règim i recurrència, i agregats de naturalesa amb evidència. |
+| `manifest.json` | Paràmetres, inventari i empremtes de les fonts i el codi. |
+
+El ZIP és privat. Inclou imports agregats i àlies per a categories addicionals. Els conceptes, les etiquetes salarials i les rutes de fitxers queden fora de l'exportació. El directori de destinació ha d'existir, estar fora del repositori i admetre enllaços durs per publicar el ZIP de manera exclusiva.
+
+## Ordre PowerShell
+
+```powershell
+Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$csv = Read-Host 'Ruta del CSV original de DATA'
+$privat = Read-Host 'Directori privat existent fora del repositori'
+$captura = Read-Host 'Data de captura del CSV (AAAA-MM-DD)'
+$referencia = Read-Host 'Data de referència per puntuar els reals (AAAA-MM-DD)'
+$origen = Read-Host 'Origen de la previsió (AAAA-MM-DD)'
+$signe = Read-Host 'Signe dels ingressos al CSV (1 o -1)'
+$realInici = Read-Host 'Primer mes complet per puntuar (AAAA-MM)'
+$realFi = Read-Host 'Darrer mes complet per puntuar (AAAA-MM)'
+$r1Inici = Read-Host 'Primer mes complet reconstruïble amb R1 (AAAA-MM, o Retorn)'
+$r1Fi = Read-Host 'Darrer mes complet reconstruïble amb R1 (AAAA-MM, o Retorn)'
+$canvis = Read-Host 'Ruta del JSON privat de canvis acreditats (o Retorn)'
+if (($r1Inici -xor $r1Fi) -or !$realInici -or !$realFi) { throw 'Calen els dos extrems de cada rang que es declari.' }
+$opcions = @()
+if ($r1Inici) { $opcions += @('--cobertura-r1-des-de', $r1Inici, '--cobertura-r1-fins', $r1Fi) }
+if ($canvis) { $opcions += @('--canvis-retributius', $canvis) }
+& $py -B .\diagnostic_ingressos.py --moviments $csv --data-captura $captura --referencia $referencia `
+  --origen $origen --signe-ingres $signe --cobertura-des-de $realInici --cobertura-fins $realFi `
+  --sortida (Join-Path $privat 'T29-ingressos.zip') @opcions
+```

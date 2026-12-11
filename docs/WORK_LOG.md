@@ -708,6 +708,13 @@ $base = Join-Path ([System.IO.Path]::GetTempPath()) ('fin-b06-t145-analitica-' +
 - **Focals T27.** 22 proves sintètiques superades en 6,51 s amb `ferms` a `test_diagnostic_oci.py`. Inclouen la reconstrucció independent des d'OCI-P04, proves d'aptitud i totals amb decimals, la traça de Transferencies i el ZIP reproduïble. La primera passada restringida va topar amb permisos de temporals de Windows. La repetició amb directori temporal exclusiu va donar codi 0. L'ordre PowerShell documentada també ha generat el ZIP amb la mateixa font sintètica.
 - **Regressions directes.** 67 proves sintètiques superades en 65,97 s amb `ferms` a `test_diagnostic_fixe.py`, `test_previsio_fixe.py`, `test_estimacions_lloguer.py`, `test_normalitzacio_moviments.py` i `test_avaluacio_reserva_serveis.py`. Les dues tandes finals tenen un avís conegut del connector AnyIO de pytest. La primera emissió privada i la nova execució real del contrast queden pendents. Les suites analítica completa, d'`app_next` i transversal queden fora d'aquesta passada.
 
+## 2026-12-11 — FIN-B06-T29 — Primera previsió operativa d'Ingressos
+
+- Partida `d34837f` a `feature/forecasting`. 40,85 GiB lliures i deu modificacions preexistents del Bloc 7 fora de l'abast. El propietari comunica els controls de tancament d'Oci T27.1 i les conclusions d'Ingressos T28 i T28.1. [Estat del Bloc 6](BLOCK_06_STATUS.md)
+- Emissió R1 des d'un origen explícit, comparació temporal de la nòmina, zero residual com a hipòtesi i controls de règim, cobertura i totals. Un ZIP privat conté INC-P01–04 i el manifest. [Contracte i ordre local](INGRESSOS_OPERATIUS.md)
+- **Focals T29.** 14 proves amb `ferms`, incloses les dues variants del CSV, captura i disponibilitat, canvis de font i nivell, components, residuals, puntuació i ZIP de creació exclusiva. L'ordre PowerShell documentada ha generat un ZIP sintètic amb els 12 totals mensuals i les cinc entrades correctes.
+- **Regressions directes.** 96 proves amb `ferms` a `test_diagnostic_oci.py`, `test_previsio_fixe.py`, `test_diagnostic_fixe.py`, `test_normalitzacio_moviments.py` i `test_previsio_lloguer.py`. Les dues tandes finals han donat codi 0 i l'avís conegut d'AnyIO/pytest amb directoris de prova exclusius i permisos heretats. La suite analítica completa, `app_next` i la transversal queden fora d'aquesta passada. L'emissió amb DATA i la selecció a partir del contrast real queden pendents.
+
 ## 2026-12-11 — FIN-B06-T26.2 — Ajust focal d'Oci
 
 - Partida `cf726776cef74b4f00f2c8216eba43e625f46936` a `feature/forecasting`, amb 41,17 GiB lliures i deu modificacions preexistents del Bloc 7 fora de l'abast. T26.1 és una execució real comunicada pel propietari.

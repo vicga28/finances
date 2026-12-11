@@ -1,16 +1,20 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T27) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T29) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
 
-## FIN-B06-T26.3 i T27 — Primera versió operativa d'Oci
+## FIN-B06-T28, T28.1 i T29 — Primera versió operativa d'Ingressos
+
+El propietari comunica que la nòmina representa el 99,80% dels ingressos recents, amb canvi de font a finals de 2023 i la recurrència pràctica equivalent a 15 pagues. T29 emet punts R1 H1–H12 i acumulats H3/H6/H12 amb estimació de components, canvis acreditats opcionals, referència zero dels residuals i avís per a categories pendents. La tria provisional és la mediana de tres observacions ordinàries amb components inferits. Els triennis queden pendents d'acreditació. La validació de maig–octubre de 2026 queda separada de la selecció inicial. La verificació de Codex és sintètica i el contrast privat queda pendent. [Contracte, limitacions i ordre local](INGRESSOS_OPERATIUS.md)
+
+## FIN-B06-T26.3, T27 i T27.1 — Primera versió operativa d'Oci
 
 La revisió externa comunicada pel propietari confirma la recuperació dels 32 mesos de desenvolupament amb real conjunt complet, de les 30, 27 i 21 finestres acumulades i dels sis reals mensuals complets de la validació. Va reconstruir la tria amb OCI-P04 i va observar una reducció del MAE aparellat en desenvolupament del 17,4% a H1 i del 33,2%, 40,6% i 45,0% als acumulats, amb 18, 16, 13 i 7 casos. Persisteix el biaix positiu del conjunt. La finestra inspeccionada ofereix resultats mixtos i s'ha mantingut al marge de l'ajust de la selecció.
 
-T27 emet punts R1 per a dotze mesos amb els predictors i les dues alternatives explícites, i exposa aptitud, procedència, zeros estimats i inactivitat. Una categoria sense predictor deixa el conjunt parcial o absent segons els punts disponibles. El ZIP local combina OCI-OP01–03 amb un subconjunt d'OCI-P03 i el manifest. La implementació es valida amb fonts sintètiques. L'emissió futura i la repetició del contrast amb fonts privades queden pendents del propietari. [Selecció provisional i procediment](OCI_PREDICTIU.md#fin-b06-t27--selecció-operativa-provisional)
+T27 emet punts R1 per a dotze mesos amb aptitud, procedència, zeros estimats i inactivitat. T27.1 tanca la primera versió operativa a partir del resultat real comunicat pel propietari. Hi ha 132/132 punts, 12/12 totals, 3/3 acumulats, zero categories sense predictor, empremta de DATA coincident amb T26.3 i mètriques coincidents en el contrast retrospectiu. Les finestres solapades i el suport anual escàs limiten la inferència. Es mantenen obertes la puntuació prospectiva i la calibració d'un interval conjunt. [Tancament i procedència](OCI_PREDICTIU.md#fin-b06-t271--tancament-operatiu)
 
 ## FIN-B06-T26.2 — Coincidències, Subscripcions i composició d'Oci
 

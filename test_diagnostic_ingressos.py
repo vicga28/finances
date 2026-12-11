@@ -1,0 +1,259 @@
+import argparse
+from decimal import Decimal
+import json
+from zipfile import ZipFile
+
+import pandas as pd
+import pytest
+
+from diagnostic_ingressos import TAULA_APTITUD, TAULA_METRIQUES, TAULA_MENSUAL, avaluar_i_emetre, main
+from previsio_ingressos import (
+    BASE, ESTACIONAL, SELECCIO_INICIAL, ZERO_RESIDUAL, llegir_canvis, predir_ingressos, preparar_font_ingressos,
+)
+from temporalitat_registre import ContradiccioTemporal
+
+
+def moviment(mes, valor="100", concepte="Font sintètica", categoria="Nomina", **camps):
+    mes = pd.Period(mes, freq="M")
+    return {"Any": mes.year, "Mes": mes.month, "Dia": 10, "Tipus": "Income", "Categoria": categoria,
+            "Concepte": concepte, "Import": valor, **camps}
+
+
+def mensual(inici, final, **camps):
+    return [moviment(mes, **camps) for mes in pd.period_range(inici, final, freq="M")]
+
+
+def font(files, **opcions):
+    return preparar_font_ingressos(pd.DataFrame(files), data_captura="2026-12-10", **opcions)
+
+
+def punt(mensual, mes, categoria="Nomina"):
+    return mensual.loc[mensual.mes_objectiu.astype(str).eq(mes) & mensual.categoria.eq(categoria)].iloc[0]
+
+
+def cas(taula, model, h=1, **filtres):
+    files = taula.loc[taula.model.eq(model) & taula.horitzo.eq(h)]
+    for camp, valor in filtres.items():
+        files = files.loc[files[camp].astype(str).eq(valor)]
+    return files.iloc[0]
+
+
+def avaluar(files, **opcions):
+    args = argparse.Namespace(**{
+        "origen": "2026-12-11", "referencia": "2026-12-11",
+        "cobertura_des_de": "2023-01", "cobertura_fins": "2026-10",
+        "cobertura_r1_des_de": "2023-01", "cobertura_r1_fins": "2026-10",
+        "excloure_mes": [], "excloure_mes_r1": [], "origen_des_de": "2024-01",
+        "origen_fins": "2026-09", "model_nomina": SELECCIO_INICIAL, **opcions,
+    })
+    return avaluar_i_emetre(font(files), args, bytes(range(32)))
+
+
+def test_canvi_de_font_i_liquidacio_de_la_font_anterior():
+    files = mensual("2022-01", "2024-02", concepte="Font anterior", valor="80")
+    files += mensual("2024-03", "2024-08", concepte="Font següent", valor="115")
+    files += [moviment("2024-08", "700", "Font anterior")]
+    preparada = font(files)
+    abans, _ = predir_ingressos(preparada, origen="2024-04-01")
+    pendent, _ = predir_ingressos(preparada, origen="2024-05-01")
+    despres, _ = predir_ingressos(preparada, origen="2024-10-01")
+    assert punt(abans, "2024-05").prediccio_eur == 80
+    assert punt(pendent, "2024-06").aptitud == "font_salarial_pendent"
+    assert punt(pendent, "2024-06").prediccio_eur is None
+    assert punt(despres, "2024-11").prediccio_eur == 115
+    assert str(punt(despres, "2024-11").inici_regim_salarial) == "2024-03"
+    estacional, _ = predir_ingressos(preparada, origen="2024-10-01", model_nomina=ESTACIONAL)
+    assert punt(estacional, "2024-11").prediccio_eur is None
+
+
+def test_font_explicita_agrupa_conceptes_variables():
+    files = [moviment(mes, concepte=f"Concepte {mes}", font_salarial="Font de prova")
+             for mes in pd.period_range("2026-01", "2026-10", freq="M")]
+    resultat, _ = predir_ingressos(font(files), origen="2026-12-11")
+    assert punt(resultat, "2027-01").prediccio_eur == 100
+
+
+def test_pagues_complements_i_regularitzacions_amb_mesos_inferits():
+    files = mensual("2024-01", "2026-10")
+    for any_ in (2024, 2025, 2026):
+        files += [moviment(f"{any_}-04", "25", "Complement sintètic"),
+                  moviment(f"{any_}-06", "85")]
+        if any_ < 2026:
+            files.append(moviment(f"{any_}-12", "80"))
+    files += [moviment("2025-02", "150"), moviment("2026-04", "300", naturalesa="regularització"),
+              moviment("2026-06", "-12", naturalesa="regularització"),
+              moviment("2026-09", "900"), moviment("2026-10", "15", naturalesa="devolució")]
+    resultat, acumulats = predir_ingressos(font(files), origen="2026-12-11")
+    febrer, abril, juny, desembre = (punt(resultat, f"2027-{mes}") for mes in ("02", "04", "06", "12"))
+    assert febrer.prediccio_eur == 100 and febrer.puntual_projectat_eur == 0
+    assert abril.prediccio_eur == 125 and abril.n_complement == 3 and abril.paga_inferida_eur == 0
+    assert juny.prediccio_eur == 185 and juny.n_paga == 3
+    assert desembre.prediccio_eur == 180 and desembre.n_paga == 2
+    assert acumulats.loc[acumulats.horitzo.eq(12), "prediccio_eur"].item() == 1390
+
+
+def test_no_extrapola_dos_pics_anuals_de_magnitud_incompatible():
+    files = mensual("2024-01", "2026-10")
+    files += [moviment("2024-04", "28"), moviment("2025-04", "55"), moviment("2026-04", "600")]
+    resultat, _ = predir_ingressos(font(files), origen="2026-12-11")
+    assert punt(resultat, "2027-04").complement_inferit_eur == 0
+
+
+def test_canvi_sostingut_i_medianes_del_regim_vigent():
+    files = mensual("2025-01", "2026-04")
+    files += mensual("2026-05", "2026-10", valor="123")
+    preparada = font(files)
+    incipient, _ = predir_ingressos(preparada, origen="2026-08-01")
+    confirmat, _ = predir_ingressos(preparada, origen="2026-09-01")
+    sis, _ = predir_ingressos(preparada, origen="2026-12-11", model_nomina="estructura_mediana_6")
+    assert punt(incipient, "2026-09").prediccio_eur == 100
+    assert punt(confirmat, "2026-10").prediccio_eur == 123
+    assert punt(sis, "2027-01").prediccio_eur == 123
+    assert punt(sis, "2027-01").n_ordinari == 6
+
+
+def test_canvi_acreditat_as_of_data_efectiva_i_sense_doble_comput():
+    canvis = llegir_canvis([{"disponible_des_de": "2026-04-08", "data_efectiva": "2026-06-15",
+                            "increment_mensual_net_eur": "18"}])
+    files = mensual("2025-01", "2026-05")
+    files += [moviment("2026-06", "110")]
+    files += mensual("2026-07", "2026-10", valor="118")
+    preparada = font(files)
+    abans, _ = predir_ingressos(preparada, origen="2026-04-07", canvis=canvis)
+    conegut, _ = predir_ingressos(preparada, origen="2026-04-08", canvis=canvis)
+    visible, _ = predir_ingressos(preparada, origen="2026-11-11", canvis=canvis)
+    assert punt(abans, "2026-07").prediccio_eur == 100
+    assert punt(conegut, "2026-06").prediccio_eur == 100
+    assert punt(conegut, "2026-07").ajust_acreditat_eur == 18
+    assert punt(visible, "2026-12").prediccio_eur == 118
+
+
+def test_zero_residual_naturalesa_acreditada_i_noves_fonts():
+    files = mensual("2024-01", "2026-10")
+    files += [moviment("2026-03", "12", "Concepte de devolució", "Altres", naturalesa="devolució"),
+              moviment("2026-05", "9", "Compensació etiquetada", "Altres", naturalesa="compensació"),
+              moviment("2026-08", "7", "Font residual", "Altres", naturalesa="ingrés genuí"),
+              moviment("2026-09", "7", "Font residual", "Altres"),
+              moviment("2026-10", "7", "Font residual", "Altres"),
+              moviment("2026-10", "3", "Moviment etiquetat", "Transferencia", naturalesa="moviment_diners"),
+              moviment("2026-10", "4", "Dada nova", "Categoria nova sintètica")]
+    preparada = font(files)
+    abans, _ = predir_ingressos(preparada, origen="2026-09-01")
+    despres, acumulats = predir_ingressos(preparada, origen="2026-12-11")
+    zero = punt(abans, "2026-10", "Altres")
+    assert zero.prediccio_eur == 0 and zero.model_efectiu == ZERO_RESIDUAL
+    assert zero.procedencia == "hipotesi_residual"
+    assert punt(despres, "2027-01", "Altres").aptitud == "possible_font_recurrent"
+    assert punt(despres, "2027-01", "Transferencia").prediccio_eur == 0
+    assert punt(despres, "2027-01", "Categoria sense tractament").prediccio_eur is None
+    total = punt(despres, "2027-01", "Income")
+    assert total.prediccio_eur is None and total.subtotal_conegut_eur == 100 and total.n_punts_absents == 2
+    assert acumulats.n_mesos_complets.tolist() == [0, 0, 0]
+    assert acumulats.subtotal_conegut_eur.tolist() == [300, 600, 1200]
+    p04 = avaluar(files)[TAULA_APTITUD]
+    altre = p04.loc[p04.tipus_origen.eq("emissio") & p04.categoria.eq("Altres")].iloc[0]
+    assert altre.n_devolucio == 1 and altre.devolucio_observat_eur == 12
+    assert altre.n_compensacio == 1 and altre.n_ingres_genui == 1 and altre.n_indeterminada == 2
+
+
+def test_retard_individual_i_tall_r1():
+    files = mensual("2024-01", "2026-10")
+    files += [moviment("2026-02", "10", categoria="Ticketswap", data_disponibilitat="2026-04-02"),
+              moviment("2026-03", "10", categoria="Altres")]
+    preparada = font(files)
+    abans, _ = predir_ingressos(preparada, origen="2026-04-01")
+    despres, _ = predir_ingressos(preparada, origen="2026-04-02")
+    assert set(abans.categoria) == {"Income", "Nomina"}
+    assert set(despres.categoria) == {"Income", "Nomina", "Ticketswap"}
+    assert str(punt(despres, "2026-05").tall_nominal_r1) == "2026-02"
+    assert punt(despres, "2026-05").prediccio_eur == 100
+    tardana = avaluar(files, referencia="2026-04-01", cobertura_fins="2026-02",
+                      origen_des_de="2026-01", origen_fins="2026-01")[TAULA_METRIQUES]
+    assert "Ticketswap" in set(tardana.categoria)
+    assert not tardana.loc[tardana.categoria.eq("Ticketswap"), "n_reals"].any()
+
+
+def test_snapshot_no_disponible_i_contradiccions_temporals():
+    files = mensual("2025-01", "2026-10")
+    preparada = font(files, snapshot_disponible_des_de="2026-12-12")
+    resultat, _ = predir_ingressos(preparada, origen="2026-12-11",
+                                   cobertura_r1_des_de="2025-01", cobertura_r1_fins="2026-10")
+    assert punt(resultat, "2027-01").aptitud == "font_no_disponible"
+    assert punt(resultat, "2027-01").mesos_coberts_12 == 0
+    assert punt(resultat, "2027-01", "Income").estat_prediccio == "absent"
+    with pytest.raises(ContradiccioTemporal, match="cobertura"):
+        predir_ingressos(preparada, origen="2026-12-11", cobertura_r1_des_de="2026-01", cobertura_r1_fins="2026-12")
+    with pytest.raises(ContradiccioTemporal, match="registre"):
+        font(files + [moviment("2027-01", Tipus="Oci")])
+    with pytest.raises(ContradiccioTemporal, match="disponibilitat"):
+        font(files + [moviment("2026-01", data_disponibilitat="2026-12-11")])
+
+
+def test_decimal_signat_i_entrada_preservada():
+    valor = "101.123456789012345678901234567891"
+    files = mensual("2025-01", "2026-10", valor=f"-{valor}")
+    originals = pd.DataFrame(files)
+    preparada = preparar_font_ingressos(originals, data_captura="2026-12-10", signe_ingres=-1)
+    resultat, _ = predir_ingressos(preparada, origen="2026-12-11")
+    assert punt(resultat, "2027-01").prediccio_eur == Decimal(valor)
+    pd.testing.assert_frame_equal(originals, pd.DataFrame(files))
+
+
+def test_avaluacio_temporal_aparellada_i_validacio_sense_h12():
+    files = mensual("2023-01", "2026-10")
+    files += [moviment("2025-04", "24", "Residual puntual", "Ticketswap"),
+              moviment("2026-05", "20", "Residual puntual", "Ticketswap")]
+    taula = avaluar(files)[TAULA_METRIQUES]
+    fases = {"desenvolupament", "validacio_temporal_inspeccionada"}
+    assert set(taula.fase) == fases
+    validacio = taula.loc[taula.fase.ne("desenvolupament")]
+    assert set(validacio.loc[validacio.finestra.eq("acumulada"), "horitzo"]) == {3, 6}
+    criteris = {"categoria": "Nomina", "fase": "desenvolupament", "finestra": "acumulada",
+                "inici_regim_salarial": "2023-01"}
+    for h in (3, 6, 12):
+        fila = cas(taula, SELECCIO_INICIAL, h, **criteris)
+        assert fila.n_aparellats >= 1
+        assert fila.mae_eur == fila.rmse_eur == fila.biaix_eur == fila.delta_mae_eur == 0
+    residual = cas(taula, ZERO_RESIDUAL, categoria="Ticketswap", fase="validacio_temporal_inspeccionada",
+                   finestra="mensual")
+    assert residual.n_aparellats == residual.n_avaluats == 6
+    assert residual.biaix_eur < 0 and residual.rmse_eur > residual.mae_eur > 0
+    assert residual.model_referencia == BASE
+
+
+def test_puntuacio_separa_cobertura_real_ambits_i_origen():
+    files = mensual("2023-01", "2026-10")
+    files += [moviment("2026-05", "3", categoria="Categoria nova sintètica")]
+    criteris = {"categoria": "Income", "fase": "validacio_temporal_inspeccionada", "finestra": "mensual"}
+    sense_declaracio = avaluar(files, cobertura_des_de=None, cobertura_fins=None)[TAULA_METRIQUES]
+    sense_reals = cas(sense_declaracio, SELECCIO_INICIAL, **criteris)
+    assert sense_reals.n_prediccions > 0 and sense_reals.n_reals == 0
+    taula = avaluar(files, excloure_mes=["2026-08"])[TAULA_METRIQUES]
+    total = cas(taula, SELECCIO_INICIAL, **criteris)
+    assert total.n_casos == 6 and total.n_prediccions == 3 and total.n_reals == 5
+    assert total.n_avaluats == 2
+
+
+@pytest.mark.parametrize("separador,import_", [(",", "100.25"), (";", "100,25")])
+def test_zip_reproduible_privacitat_i_creacio_exclusiva(tmp_path, separador, import_):
+    files = mensual("2024-01", "2026-10", valor=import_, concepte="Concepte confidencial sintètic")
+    files += [moviment("2026-10", "8", "Una altra dada sintètica", "Categoria confidencial sintètica")]
+    csv = tmp_path / "font-sintetica.csv"
+    pd.DataFrame(files).to_csv(csv, sep=separador, index=False, encoding="utf-8-sig")
+    config = ["--moviments", str(csv), "--data-captura", "2026-12-10", "--origen", "2026-12-11",
+              "--referencia", "2026-12-11", "--cobertura-des-de", "2024-01", "--cobertura-fins", "2026-10"]
+    primer, segon = tmp_path / "primer.zip", tmp_path / "segon.zip"
+    main(config + ["--sortida", str(primer)])
+    main(config + ["--sortida", str(segon)])
+    assert primer.read_bytes() == segon.read_bytes()
+    with ZipFile(primer) as zip_:
+        manifest = json.loads(zip_.read("manifest.json"))
+        assert manifest["tasca"] == "FIN-B06-T29" and len(manifest["taules"]) == 4
+        assert manifest["parametres"]["model_nomina"] == SELECCIO_INICIAL
+        files = "\n".join(zip_.read(nom).decode("utf-8-sig") for nom in zip_.namelist())
+        assert "Concepte confidencial" not in files and "Categoria confidencial" not in files
+        assert str(csv) not in files
+        assert "100.25" in zip_.read(f"{TAULA_MENSUAL}.csv").decode("utf-8-sig")
+    with pytest.raises(SystemExit) as error:
+        main(config + ["--sortida", str(primer)])
+    assert error.value.code == 2 and primer.read_bytes() == segon.read_bytes()

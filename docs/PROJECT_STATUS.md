@@ -8,8 +8,8 @@ El Bloc 6 global continua obert. La primera versió operativa de Serveis queda t
 2. Primera versió operativa de Serveis completada. T11.2 aporta evidència descriptiva de sis mesos i DEC-054 conserva els baselines i la incertesa.
 3. Primera versió operativa de Lloguer tancada segons DEC-057, amb l'emissió T20.1 per a 2027 i la comparació retrospectiva T21.1 comunicades pel propietari i revisades externament. Pendent puntuar emissions prospectives i coordinar la integració amb el Bloc 7.
 4. Primera versió operativa de Fixe tancada després de la validació conjunta T24.3 comunicada pel propietari. [Emissió de Fixe](FIXE_OPERATIU.md)
-5. Oci disposa de la primera versió operativa R1 amb tria provisional per categoria i contrast compacte. Pendent la primera emissió futura privada de T27 i la seva revisió. [Previsió d'Oci](OCI_PREDICTIU.md#fin-b06-t27--selecció-operativa-provisional)
-6. Predicció d'ingressos.
+5. Primera versió operativa d'Oci tancada amb la validació T27.1 comunicada pel propietari. Continuen oberts la puntuació prospectiva i l'interval conjunt. [Tancament d'Oci](OCI_PREDICTIU.md#fin-b06-t271--tancament-operatiu)
+6. Primera versió d'Ingressos implementada i verificada en sintètic a T29. La tria inicial de nòmina és provisional i el contrast privat està pendent. [Previsió d'Ingressos](INGRESSOS_OPERATIUS.md)
 7. Predicció financera conjunta del balanç, benefici acumulat i capacitat d'estalvi.
 8. Incertesa conjunta respectant les dependències de les sèries i el suport temporal comú.
 9. Pressupostos, simulació d'escenaris i suport a decisions.

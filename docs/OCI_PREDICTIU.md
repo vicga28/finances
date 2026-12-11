@@ -1,5 +1,11 @@
 # Avaluació i primera previsió operativa d'Oci
 
+## FIN-B06-T27.1 — Tancament operatiu
+
+El propietari comunica 132/132 prediccions individuals disponibles, 12/12 totals mensuals i 3/3 acumulats complets, zero categories sense predictor, empremta de DATA coincident amb T26.3 i contrast retrospectiu coincident amb les mètriques comunicades. Es tanca la primera versió operativa amb la tria de T27.
+
+Persisteix el biaix positiu en desenvolupament. Les mostres acumulades inclouen finestres solapades i el suport anual aparellat és escàs. Maig–octubre de 2026 és una validació temporal inspeccionada amb resultats mixtos. La puntuació prospectiva i l'evidència per a un interval conjunt continuen obertes.
+
 ## FIN-B06-T27 — Selecció operativa provisional
 
 La revisió externa comunicada pel propietari confirma que T26.3 conserva les fonts i els paràmetres de T26.1, amb claus úniques i cap registre d'Oci sense mes. La correcció recupera els 32 mesos de desenvolupament amb real conjunt complet i les 30, 27 i 21 finestres de 3, 6 i 12 mesos. La validació de maig–octubre de 2026 disposa de sis reals mensuals complets. Els moviments originals vàlids es conserven, llevat de duplicats acreditats.
