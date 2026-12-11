@@ -1,4 +1,4 @@
-"""Avaluació operativa local sobre fitxers seleccionats explícitament (T16/T17/T09)."""
+"""Avaluació i predicció operatives sobre fitxers seleccionats explícitament."""
 
 import argparse
 import hashlib
@@ -33,6 +33,7 @@ from backtesting_explicatiu import (
     generar_origens_desenvolupament,
 )
 from backtesting_fisic import TALL, construir_avaluador_fisic, resumir_errors_fisics
+from calibratge_operatiu_serveis import MostraT09
 from candidats_economics_operatius import CANDIDATS, avaluar_candidats_origen
 from incertesa_serveis import PROTOCOL, auditar_origen, taules_incertesa
 from models_components_energia_gas import carregar_components_mas09_zip
@@ -43,6 +44,7 @@ from models_explicatius import (
     carregar_moviments_csv_estructurat,
 )
 from normalitzacio_moviments import preparar_moviments_economics
+from previsio_serveis import CompletesaMoviments, EvidenciaCorreccio, predir_serveis
 
 
 ROOT = Path(__file__).resolve().parent
@@ -504,6 +506,80 @@ def _check_economic_reference(path, detail):
             "sha256_exp28": hashlib.sha256(payload).hexdigest()}
 
 
+def _read_t09(path):
+    with ZipFile(path) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        protocol = manifest.get("incertesa", {})
+        if (manifest.get("tasca") != "FIN-B06-T09" or manifest.get("estat") != "complete"
+                or manifest.get("tall_desenvolupament") != TALL.date().isoformat()
+                or protocol.get("via_calibratge") != PROTOCOL["via_calibratge"]
+                or protocol.get("versio") != PROTOCOL["versio"]):
+            raise ValueError("Cal un ZIP complet de desenvolupament T09 de la via original")
+        payload = archive.read("EXP-36_residuals.csv")
+    cases = pd.read_csv(BytesIO(payload), float_precision="round_trip")
+    return MostraT09(cases, manifest["experiment_id"], TALL), hashlib.sha256(payload).hexdigest()
+
+
+def _predir(opts):
+    origin = pd.Timestamp(opts.origen)
+    if opts.desenvolupament and (
+        origin < INICI or origin.to_period("M") + opts.horitzo > TALL.to_period("M")
+    ):
+        raise ValueError("L'origen i els mesos objectiu han de quedar dins del desenvolupament")
+    movements = _read_movements(opts.moviments)
+    invoices = _read_invoices(opts.factures)
+    sample, fingerprint = _read_t09(opts.calibratge_t09) if opts.calibratge_t09 else (None, None)
+    availability = (json.loads(opts.disponibilitat.read_text(encoding="utf-8-sig"))
+                    if opts.disponibilitat else {})
+    if not isinstance(availability, dict) or availability.keys() - {
+        "snapshot_disponible_des_de", "completesa", "correccions",
+    }:
+        raise ValueError("Camps desconeguts al JSON de disponibilitat")
+    completeness = availability.get("completesa")
+    forecast = predir_serveis(
+        movements, origen=origin, horitzo=opts.horitzo, politica=opts.politica,
+        font_moviments="moviments_csv", factures=invoices, font_factures="factures_estructurades",
+        snapshot_disponible_des_de=availability.get("snapshot_disponible_des_de"),
+        completesa=CompletesaMoviments(**completeness) if completeness is not None else None,
+        correccions=tuple(EvidenciaCorreccio(**row) for row in availability.get("correccions", [])),
+        mostra_t09=sample,
+    )
+    return {
+        "OP-01_prediccions_servei": forecast.mensual, "OP-02_conjunt_mensual": forecast.conjunt,
+        "OP-03_acumulats": forecast.acumulats, "OP-04_incertesa": forecast.intervals,
+        "OP-05_cobertura": forecast.cobertura, "OP-06_fonts": forecast.fonts,
+        "OP-07_correccions": forecast.correccions,
+    }, {
+        "tasca": "FIN-B06-T10", "diagnostic": "prediccio_serveis",
+        "mode": "desenvolupament" if opts.desenvolupament else "operatiu",
+        "configuracio": forecast.configuracio,
+        "sha256_exp36": fingerprint if forecast.configuracio["t09_utilitzable"] else None,
+    }
+
+
+def _read_invoices(path):
+    if path is None:
+        return None
+    loaders = {".json": carregar_factures_json_estructurat, ".csv": carregar_factures_csv_estructurat}
+    if path.suffix.lower() not in loaders:
+        raise ValueError("Les factures s'han d'indicar com a JSON o CSV estructurat")
+    invoices = loaders[path.suffix.lower()](path.read_bytes())
+    if not {"servei", "companyia", "data_inici", "data_fi", "data_emissio", "unitat_consum"}.issubset(invoices):
+        raise ValueError("El fitxer de factures ha de tenir l'esquema estructurat de diagnòstic")
+    return invoices
+
+
+def _read_movements(path):
+    if path is None:
+        return None
+    if path.suffix.lower() != ".csv":
+        raise ValueError("Els moviments s'han d'indicar com a CSV")
+    movements = carregar_moviments_csv_estructurat(path.read_bytes())
+    if not {"Any", "Mes", "Dia", "Tipus", "Categoria", "Concepte", "Import"}.issubset(movements):
+        raise ValueError("El fitxer de moviments ha de tenir l'esquema original del CSV local")
+    return movements
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -523,16 +599,28 @@ def main(argv=None):
     run.add_argument("--incertesa", action="store_true", help="calibra T09 amb moviments, sense recalcular la física")
     run.add_argument("--referencia-economica", type=Path, help="ZIP T16/T17 opcional per comprovar EXP-28 en T09")
     run.add_argument("--sortida", required=True, type=Path)
+    predict = commands.add_parser("predir", help="previsió dels baselines econòmics en un origen")
+    predict.add_argument("--moviments", required=True, type=Path)
+    predict.add_argument("--factures", type=Path)
+    predict.add_argument("--calibratge-t09", type=Path)
+    predict.add_argument("--disponibilitat", type=Path)
+    predict.add_argument("--origen", required=True)
+    predict.add_argument("--horitzo", type=int, default=12)
+    predict.add_argument("--politica", choices=("R0", "R1"), default="R1")
+    predict.add_argument("--desenvolupament", action="store_true")
+    predict.add_argument("--sortida", required=True, type=Path)
     gas = commands.add_parser("diagnosticar-gas")
     gas.add_argument("--pdf", type=Path, action="append", required=True)
     gas.add_argument("--emissions-manuals", type=Path)
     gas.add_argument("--sortida", required=True, type=Path)
     opts = parser.parse_args(argv)
     destination = _check_destination(opts.sortida)
-    inputs = (
-        [*opts.pdf, opts.emissions_manuals] if opts.command == "diagnosticar-gas"
-        else [opts.factures, opts.moviments, opts.mas09, opts.referencia_economica]
-    )
+    if opts.command == "diagnosticar-gas":
+        inputs = [*opts.pdf, opts.emissions_manuals]
+    elif opts.command == "predir":
+        inputs = [opts.moviments, opts.factures, opts.calibratge_t09, opts.disponibilitat]
+    else:
+        inputs = [opts.factures, opts.moviments, opts.mas09, opts.referencia_economica]
     if any(source is not None and source.resolve() == destination for source in inputs):
         parser.error("El ZIP de sortida ha de tenir una ruta diferent de les fonts")
     if opts.command == "diagnosticar-gas":
@@ -543,6 +631,8 @@ def main(argv=None):
         known = json.loads(opts.emissions_manuals.read_text(encoding="utf-8-sig")) if opts.emissions_manuals else None
         tables = _diagnose_gas(opts.pdf, known)
         metadata = {"tasca": "FIN-B06-T16", "diagnostic": "gas", "tall_desenvolupament": TALL.date().isoformat()}
+    elif opts.command == "predir":
+        tables, metadata = _predir(opts)
     else:
         if opts.incertesa and (not opts.moviments or opts.mas09 or opts.candidats_economics):
             parser.error("--incertesa requereix --moviments i admet --factures per al context contractual")
@@ -552,19 +642,11 @@ def main(argv=None):
             parser.error("Els candidats econòmics necessiten --moviments")
         if opts.mas09 and not opts.factures:
             parser.error("MAS-09 necessita les factures per enllaçar plantilles")
-        invoices = None
-        if opts.factures:
-            if opts.factures.suffix.lower() not in {".json", ".csv"}:
-                parser.error("Les factures s'han d'indicar com a JSON o CSV estructurat")
-            loader = carregar_factures_json_estructurat if opts.factures.suffix.lower() == ".json" else carregar_factures_csv_estructurat
-            invoices = loader(opts.factures.read_bytes())
-            if not {"servei", "companyia", "data_inici", "data_fi", "data_emissio", "unitat_consum"}.issubset(invoices):
-                parser.error("El fitxer de factures ha de tenir l'esquema estructurat de diagnòstic")
-        if opts.moviments and opts.moviments.suffix.lower() != ".csv":
-            parser.error("Els moviments s'han d'indicar com a CSV")
-        movements = carregar_moviments_csv_estructurat(opts.moviments.read_bytes()) if opts.moviments else None
-        if movements is not None and not {"Any", "Mes", "Dia", "Tipus", "Categoria", "Concepte", "Import"}.issubset(movements):
-            parser.error("El fitxer de moviments ha de tenir l'esquema original del CSV local")
+        try:
+            invoices = _read_invoices(opts.factures)
+            movements = _read_movements(opts.moviments)
+        except ValueError as exc:
+            parser.error(str(exc))
         if opts.mas09 and opts.mas09.suffix.lower() != ".zip":
             parser.error("MAS-09 s'ha d'indicar com a ZIP")
         components = carregar_components_mas09_zip(opts.mas09.read_bytes()) if opts.mas09 else None

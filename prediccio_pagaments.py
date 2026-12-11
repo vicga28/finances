@@ -22,6 +22,12 @@ MODELS_IMPORT = [
     MODEL_MEDIANA_3, MODEL_MEDIANA_6, MODEL_ESTACIONAL,
     MODEL_NIVELL_ESTABLE, MODEL_ULTIM,
 ]
+BASELINES_SERVEIS = {
+    "Aigua": (MODEL_BIMENSUAL, MODEL_MEDIANA_6),
+    "Electricitat": (MODEL_MENSUAL, MODEL_MEDIANA_3),
+    "Gas": (MODEL_BIMENSUAL, MODEL_MEDIANA_3),
+    "WiFi": (MODEL_MENSUAL, MODEL_ULTIM),
+}
 
 _MONTHLY_REQUIRED = {
     "servei", "mes_clau", "periode_historic", "estat_completesa",
@@ -602,6 +608,22 @@ def predecir_pagaments(
             "No s'implementa backtesting ni selecció definitiva de models en aquesta fase.",
         ],
     }
+
+
+def seleccionar_prediccions_baseline(historic, origin, horizon):
+    """Selecciona les combinacions de referència del motor compartit."""
+    predictions = predecir_pagaments(
+        historic, data_referencia=origin, horitzo_meses=horizon,
+        incloure_transicio=False, finestra_ocurrencia_meses=12,
+    )["prediccions_mensuals"]
+    if predictions.empty:
+        return predictions
+    return pd.concat([
+        predictions.loc[predictions["servei"].eq(service)
+                        & predictions["model_ocurrencia"].eq(occurrence)
+                        & predictions["model_import"].eq(amount)]
+        for service, (occurrence, amount) in BASELINES_SERVEIS.items()
+    ], ignore_index=True)
 
 
 def agregar_totals_prediccio_per_servei(

@@ -1,10 +1,30 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T09) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T10) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T10 — Predicció operativa de Serveis
+
+El motor reutilitza els baselines de T09. R1 queda com a política conservadora de referència i R0 és disponible amb completesa acreditada. Els candidats estacionals, explicatius i de règim vigent continuen experimentals. `SERVEIS_OPERATIUS.md` descriu prediccions, conjunts, acumulats, incertesa, identificadors OP-01–07, contracte amb `app_next` i comandes de desenvolupament i de producció de T11. DEC-052 fixa la política operativa.
+
+### T09.1, resultats de desenvolupament comunicats pel propietari
+
+L'experiment `fin-b06-c96c45489d794247` va completar 64/64 unitats, 32 orígens i H1–H12 amb tall el 28/02/2026. Va consumir 453,30 s de rellotge i 243,91 s de CPU. EXP-28 coincideix íntegrament amb T17.1. EXP-35 té 2.448 files, EXP-36 té 3.810 casos i EXP-38 té 7.620 files. El propietari no va detectar claus duplicades ni dates de calibratge posteriors a l'origen als camps exportats.
+
+L'auditoria assenyala tres correccions. La reassignació d'un moviment de gas dotze mesos enrere canvia materialment el predictor en 24 casos i quatre orígens per política, amb diferències de 7,58 a 13,23 EUR. Hi ha deu casos amb el real modificat en un únic mes objectiu.
+
+| Sèrie | MAE global R1 via original, EUR | Rangs orientatius R1 del 80% dins/avaluats |
+|---|---:|---:|
+| Aigua | 1,9923 | 33/45 |
+| Electricitat | 10,5789 | 47/48 |
+| Gas | 7,8293 | 58/61 |
+| WiFi | 5,6176 | 19/48 |
+| Conjunt | 19,5379 | 37/39 |
+
+El MAE conjunt acumulat R1 de la via original és 30,015 EUR a 3 mesos, 75,8364 EUR a 6 i 251,775 EUR a 12. En total hi ha 15 intervals empírics del 80%, amb 14 casos dins, i 548 rangs orientatius del 80%, amb 440 casos dins. El suport observat va deixar absents tots els intervals del 95% i tots els acumulats. La cobertura orientativa de WiFi és especialment desfavorable. Aquestes xifres corresponen a l'evidència interna de desenvolupament aportada pel propietari.
 
 ## FIN-B06-T09 — Incertesa predictiva de Serveis
 
@@ -17,7 +37,7 @@ La referència provisional és R1 fins que es pugui acreditar la completesa que 
 | EXP-37 | Descripció per servei, política i horitzó, any i semestre de fi d'objectiu, ocurrència real i context conegut a l'origen. Mostra quantils, errors, dispersió, asimetria, casos, orígens i mesos diferents, parelles de finestres solapades i màxim de finestres per mes. |
 | EXP-38 | Intervals o motiu d'absència per cas i nivell sol·licitat. Inclou mètode, cohort i claus dels residuals utilitzats. El resum distingeix estat, horitzó, cobertura observada, errors de cada cua, amplada i casos sense interval. |
 
-EXP-28/29 continuen oferint les referències consolidades de T16/T17. EXP-35 distingeix l'efecte d'entrenar amb i sense correccions comparant sobre el mateix real corregit. La tercera via canvia també el real a registre original per poder auditar per separat l'efecte sobre l'objectiu. Un canvi d'absència o de com a mínim mig cèntim es marca com a material a la clau corresponent. L'impacte operatiu es valora amb cobertura i errors dins de cada via i en la intersecció de les tres. Els comptatges i imports reals de l'auditoria queden pendents de l'execució del propietari.
+EXP-28/29 continuen oferint les referències consolidades de T16/T17. EXP-35 distingeix l'efecte d'entrenar amb i sense correccions comparant sobre el mateix real corregit. La tercera via canvia també el real a registre original per poder auditar per separat l'efecte sobre l'objectiu. Un canvi d'absència o de com a mínim mig cèntim es marca com a material a la clau corresponent. L'impacte operatiu es valora amb cobertura i errors dins de cada via i en la intersecció de les tres.
 
 EXP-36–38 utilitzen el registre original tant per entrenar com per obtenir el real admissible sota R0/R1. La data de disponibilitat és el primer dia del mes següent al final del suport, més el retard. L'ajust exigeix un origen de predicció anterior i tots els reals de la finestra tancats i disponibles. R0/R1 són proxies de completesa. Sense snapshots, la reconstrucció no acredita la visibilitat històrica de cada fila. Un real complet de zero és una observació i una predicció zero és un zero estructural. Una predicció absent no puntua com a zero. La disponibilitat documental elèctrica permet estratificar per vigència i canvi acreditats a l'origen quan n'hi ha evidència. No s'atribueix un règim a un moviment sense vinculació. Els canvis sense evidència es declaren desconeguts.
 
@@ -36,7 +56,7 @@ $privat = Read-Host 'Ruta del directori privat existent de resultats'
 & $py -B .\diagnostic_previsio_operativa.py avaluar --incertesa --moviments $movimentsT163 --factures $facturesT163 --referencia-economica $refT17 --origen-inici 2023-07-01 --origen-fi 2026-02-01 --horitzo 12 --mode complete --segons 1800 --checkpoints (Join-Path $privat 'checkpoints-t09') --sortida (Join-Path $privat 'T09-incertesa.zip')
 ```
 
-El subsistema Serveis té referències provisionals i procediment sintètic verificable. L'auditoria real i la lectura de la cobertura temporal són necessàries per valorar-ne la consolidació. El Bloc 6 global continua obert i inclou Fixe, totes les categories d'Oci, ingressos i predicció financera conjunta segons `PROJECT_STATUS.md`.
+El Bloc 6 global continua obert i inclou la revisió de Lloguer, Fixe, totes les categories d'Oci, ingressos i predicció financera conjunta segons `PROJECT_STATUS.md`.
 
 ## FIN-B06-T17 — Candidats per a sortides mensuals registrades
 

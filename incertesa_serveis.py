@@ -32,12 +32,27 @@ PROTOCOL = {
 }
 
 
+def context_contractual_serveis(invoices, origin):
+    evidence = _electric_evidence(invoices, origin)
+    regime, start, end, previous, _ = _electric_contract(evidence, origin)
+    structural = f"{previous} a {regime} des de {start:%Y-%m-%d}" if previous and previous != regime else None
+    latest = pd.to_datetime(evidence.get("data_disponibilitat"), format="mixed").max() if not evidence.empty else pd.NaT
+
+    def context(service, target):
+        known = service == "Electricitat" and pd.notna(start) and (
+            pd.isna(end) or target + pd.offsets.MonthBegin() <= end
+        )
+        return (regime if known else "no_acreditat",
+                structural if known and structural else "no_acreditat")
+
+    return context, latest
+
+
 def auditar_origen(rows, context, invoices, origin, delay):
     prediction, original_actual, originals, corrected = context
     by_key = {(row.servei, row.mes_objectiu): row.prediccio_baseline_eur
               for row in prediction.itertuples(index=False)}
-    regime, start, end, previous, _ = _electric_contract(_electric_evidence(invoices, origin), origin)
-    structural = f"{previous} a {regime} des de {start:%Y-%m-%d}" if previous and previous != regime else None
+    contractual_context, _ = context_contractual_serveis(invoices, origin)
     last_complete = origin - pd.DateOffset(months=delay + 1)
     audit = []
     for before, after in zip(originals.itertuples(index=False), corrected.itertuples(index=False)):
@@ -65,14 +80,12 @@ def auditar_origen(rows, context, invoices, origin, delay):
         service, target = row["servei"], row["mes_objectiu"]
         # Règim contractual conegut a l'origen per al mes complet, sense
         # atribuir el moviment de registre a cap factura o tarifa.
-        context_known = service == "Electricitat" and pd.notna(start) and (
-            pd.isna(end) or target + pd.offsets.MonthBegin() <= end
-        )
+        regime, structural = contractual_context(service, target)
         detail.append({
             **row, "prediccio_original_eur": by_key.get((service, target)),
             "real_original_eur": original_actual.get((service, target)),
-            "regim_asof": regime if context_known else "no_acreditat",
-            "canvi_estructural_asof": structural if context_known and structural else "no_acreditat",
+            "regim_asof": regime,
+            "canvi_estructural_asof": structural,
         })
     return detail, audit
 

@@ -2,10 +2,10 @@
 
 ## Full de ruta predictiu del Bloc 6 (2026-12-11)
 
-El propietari confirma que el sistema predictiu ha d'incloure totes les categories de la tipologia Oci. La consolidació de Serveis és una fita del Bloc 6. El Bloc 6 global continua obert. T17.1 dona evidència de desenvolupament a favor de conservar els baselines de Serveis. T09 prepara l'auditoria de les correccions i la validació temporal d'intervals amb desenvolupament fins al 28/02/2026. La passada real de T09 queda pendent.
+El propietari confirma que el sistema predictiu ha d'incloure totes les categories de la tipologia Oci. La consolidació de Serveis és una fita del Bloc 6. El Bloc 6 global continua obert. T17.1 dona evidència de desenvolupament a favor de conservar els baselines de Serveis. T09.1 aporta l'auditoria i la cobertura fins al 28/02/2026. T10 consolida el motor operatiu amb les limitacions estadístiques i prepara el contracte de consum i la simulació de T11.
 
 1. Infraestructura predictiva comuna amb objectius, dates de disponibilitat, backtesting i traçabilitat reutilitzables.
-2. Consolidació predictiva de Serveis amb revisió de l'auditoria T09, completesa R0/R1 i abast de la incertesa.
+2. Consolidació predictiva de Serveis amb l'auditoria T09.1, completesa R0/R1 i incertesa T10. Simulació local i congelació de configuració abans de l'avaluació final.
 3. Revisió del treball existent sobre Lloguer i del seu estat abans d'obrir noves actuacions.
 4. Consolidació predictiva de totes les categories de Fixe.
 5. Caracterització i predicció de totes les categories d'Oci. Estudiar recurrència, freqüència i magnitud, estacionalitat, tendències, canvis estructurals, despesa esporàdica o extraordinària i despesa planificada.
@@ -30,7 +30,7 @@ El diagnòstic massiu classifica tot el lot i ofereix un ZIP calculat exclusivam
 
 El treball actiu es divideix en dues línies independents al mateix repositori: **bloc 6**, infraestructura analítica i models explicatius/predictius (`BLOCK_06_STATUS.md`), i **bloc 7**, arquitectura, migració i interfície (`BLOCK_07_STATUS.md`). Abans de reprendre una línia, llegiu el seu document d'estat; després de cada tasca completada, actualitzeu-lo. Les sessions no comparteixen automàticament `session_state` i no han de modificar en paral·lel fitxers compartits. Els documents específics són la guia de continuïtat d'aquests blocs; el registre històric d'aquest fitxer es conserva.
 
-**Bloc 6:** el candidat d'aigua continua experimental. T16 i T09 reutilitzen el progrés, l'exportació parcial i la represa T15. El propietari ha comunicat els resultats de desenvolupament T16.3 i T17.1. T09 té una via local per avaluar incertesa i auditar els baselines R0/R1 amb els exports de desenvolupament. Els benchmarks i resultats sintètics de T15 es conserven a `WORK_LOG.md`.
+**Bloc 6:** el candidat d'aigua continua experimental. T16 i T09 reutilitzen el progrés, l'exportació parcial i la represa T15. El propietari ha comunicat els resultats de desenvolupament T16.3, T17.1 i T09.1. T10 exposa les prediccions de Serveis en un servei i en un diagnòstic local, amb el contracte a `SERVEIS_OPERATIUS.md`. Els benchmarks i resultats sintètics de T15 es conserven a `WORK_LOG.md`.
 
 **Bloc 7:** la segona iteració de paritat amb `visavis_v8.py` encara no s'ha executat. La valoració favorable de l'estructura, colors i majoria de gràfics conviu amb mancances funcionals, numèriques i visuals documentades a `BLOCK_07_STATUS.md`; la migració definitiva no està aprovada.
 

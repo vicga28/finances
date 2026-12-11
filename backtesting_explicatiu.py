@@ -19,7 +19,7 @@ from models_explicatius import (
 )
 from normalitzacio import construir_esdeveniments_factura_df, normalitzar_factures
 from normalitzacio_moviments import preparar_moviments_economics
-from prediccio_pagaments import predecir_pagaments
+from prediccio_pagaments import BASELINES_SERVEIS as _BASELINE, seleccionar_prediccions_baseline
 from conciliacio_economica import (
     aplicar_correccions_manuals_moviments,
     generar_candidats_conciliacio,
@@ -27,12 +27,6 @@ from conciliacio_economica import (
 )
 
 
-_BASELINE = {
-    "Aigua": ("periodicitat_bimestral_fase_inferida", "mediana_ultims_6_pagaments"),
-    "Electricitat": ("periodicitat_mensual", "mediana_ultims_3_pagaments"),
-    "Gas": ("periodicitat_bimestral_fase_inferida", "mediana_ultims_3_pagaments"),
-    "WiFi": ("periodicitat_mensual", "ultim_pagament_valid"),
-}
 _RESERVA_INICI = pd.Timestamp("2026-05-01")
 _RESERVA_FI = pd.Timestamp("2026-10-01")
 _DEV_FINAL_PER_DEFECTE = pd.Timestamp("2026-02-01")
@@ -118,35 +112,23 @@ def _filter_raw_as_of(raw: pd.DataFrame, origin: pd.Timestamp, policy: str) -> t
 def _selected_baseline_predictions(
     historic: dict, origin: pd.Timestamp, horizon: int, *, include_diagnostics=False,
 ) -> pd.DataFrame:
-    result = predecir_pagaments(
-        historic, data_referencia=origin, horitzo_meses=horizon,
-        incloure_transicio=False, finestra_ocurrencia_meses=12,
-    )
-    predictions = result.get("prediccions_mensuals", pd.DataFrame())
-    if predictions.empty:
-        return pd.DataFrame()
+    predictions = seleccionar_prediccions_baseline(historic, origin, horizon)
     rows = []
-    for service, (occurrence, amount) in _BASELINE.items():
-        group = predictions.loc[
-            predictions["servei"].eq(service)
-            & predictions["model_ocurrencia"].eq(occurrence)
-            & predictions["model_import"].eq(amount)
-        ]
-        for _, row in group.iterrows():
-            rows.append({
-                "servei": service,
-                "data_origen": origin,
-                "mes_objectiu": pd.Timestamp(row["mes_objectiu"]).to_period("M").to_timestamp(),
-                "horitzo_meses": int((pd.Timestamp(row["mes_objectiu"]).to_period("M") - origin.to_period("M")).n),
-                "prediccio_baseline_eur": _finite(row.get("import_calendari_mes_probable_eur")),
-                "model_ocurrencia_baseline": occurrence,
-                "model_import_baseline": amount,
-                **({field: row[field] for field in (
-                    "ultim_mes_complet", "probabilitat_ocurrencia_sortida", "fase_bimestral_inferida",
-                    "estat_model_ocurrencia", "estat_suficiencia_import",
-                    "n_observacions_entrenament_ocurrencia", "n_observacions_entrenament_import",
-                )} if include_diagnostics else {}),
-            })
+    for row in predictions.to_dict("records"):
+        rows.append({
+            "servei": row["servei"],
+            "data_origen": origin,
+            "mes_objectiu": pd.Timestamp(row["mes_objectiu"]).to_period("M").to_timestamp(),
+            "horitzo_meses": int((pd.Timestamp(row["mes_objectiu"]).to_period("M") - origin.to_period("M")).n),
+            "prediccio_baseline_eur": _finite(row.get("import_calendari_mes_probable_eur")),
+            "model_ocurrencia_baseline": row["model_ocurrencia"],
+            "model_import_baseline": row["model_import"],
+            **({field: row[field] for field in (
+                "ultim_mes_complet", "probabilitat_ocurrencia_sortida", "fase_bimestral_inferida",
+                "estat_model_ocurrencia", "estat_suficiencia_import",
+                "n_observacions_entrenament_ocurrencia", "n_observacions_entrenament_import",
+            )} if include_diagnostics else {}),
+        })
     return pd.DataFrame(rows)
 
 

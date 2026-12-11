@@ -797,11 +797,14 @@ _CORRECCIONS_MANUALS = (
 )
 
 
-def aplicar_correccions_manuals_moviments(moviments_df: pd.DataFrame | None):
+def aplicar_correccions_manuals_moviments(
+    moviments_df: pd.DataFrame | None, *, ids_autoritzats=None,
+):
     """Aplica només correccions explícites i inequívocament localitzades.
 
     Retorna (moviments corregits, traçabilitat). La font mai no es modifica;
     els ordinales són exclusivament referències d'aquesta execució.
+    Si es restringeixen els IDs, una parella de correccions requereix tots dos.
     """
     source = moviments_df.copy(deep=True) if isinstance(moviments_df, pd.DataFrame) else pd.DataFrame()
     result = source.copy(deep=True).reset_index(drop=True)
@@ -832,12 +835,18 @@ def aplicar_correccions_manuals_moviments(moviments_df: pd.DataFrame | None):
 
     found = [find(spec) for spec in _CORRECCIONS_MANUALS]
     swap_ok = len(found[0]) == 1 and len(found[1]) == 1
+    both_authorized = ids_autoritzats is None or all(
+        spec["id"] in ids_autoritzats for spec in _CORRECCIONS_MANUALS[:2]
+    )
     applied_rows = set()
     audit = []
     for n, (spec, matches) in enumerate(zip(_CORRECCIONS_MANUALS, found)):
         is_swap = n in (0, 1)
-        applied = swap_ok if is_swap else len(matches) == 1
+        eligible = swap_ok if is_swap else len(matches) == 1
+        authorized = both_authorized if is_swap else ids_autoritzats is None or spec["id"] in ids_autoritzats
+        applied = eligible and authorized
         status = "aplicada" if applied else (
+            "disponibilitat_no_acreditada" if eligible else
             "no_aplicada_parella_no_inequivoca" if is_swap else
             "no_aplicada_signatura_no_trobada" if not matches else
             "no_aplicada_signatura_ambigua"
@@ -864,6 +873,7 @@ def aplicar_correccions_manuals_moviments(moviments_df: pd.DataFrame | None):
             "files_coincidents": len(matches), "referencies_fila_execucio": selected,
             "estat_aplicacio": status,
             "valors_originals_conservats": bool(applied),
+            **({"consolidable": eligible} if ids_autoritzats is not None else {}),
             "valors_originals": {
                 "Any_Mes_Dia": spec["data"], "Tipus": spec["tipus"],
                 "Categoria": spec["categoria"], "Concepte": spec["concepte"],

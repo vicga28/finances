@@ -2,11 +2,12 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T09, a partir de `32d60d2`.
+**Darrer treball del bloc 6** — FIN-B06-T10, a partir de `ae8ba5e`.
 
 ## Current state
 
-- **T09.** EXP-35 separa efectes de les correccions manuals sobre entrenament i reals. EXP-36–38 caracteritzen errors i avaluen intervals empírics temporals del registre original per R0/R1, amb totals conjunts i acumulats comuns i límits de mostra explícits. Es mantenen les regles de referència, amb R1 provisional conservadora. DEC-051 descriu la metodologia. L'execució real T09 amb la comanda local continua pendent.
+- **T10.** `predir_serveis()` reutilitza els baselines de registre i el calibratge T09. R1 és la referència conservadora, amb R0 condicionada a completesa acreditada. El diagnòstic `predir` exporta OP-01–07. DEC-052 i `docs/SERVEIS_OPERATIUS.md` descriuen el contracte, l'adaptació futura a `app_next` i les comandes de T11.
+- **T09.1.** El propietari comunica 64/64 unitats i coincidència d'EXP-28 amb T17.1. La via original dóna suport a alguns rangs mensuals del 80%, amb 19/48 de cobertura orientativa R1 de WiFi. Els resultats agregats, l'efecte de les correccions i la procedència consten a `docs/BLOCK_06_STATUS.md`.
 - **T17.1.** El propietari comunica 128/128 unitats, coincidència de les 16 taules comunes amb T16.3, cap predicció elèctrica pura i cap millora conjunta consistent dels candidats de gas. EXP-31–34 i els agregats es documenten a `docs/BLOCK_06_STATUS.md`. L'evidència correspon a desenvolupament.
 - **Full de ruta del Bloc 6.** La consolidació de Serveis és una fita dins del recorregut global. Segueixen la revisió del treball de Lloguer, Fixe, totes les categories d'Oci, ingressos, els resultats financers conjunts i la seva incertesa, pressupostos i escenaris. `docs/PROJECT_STATUS.md` recull l'ordre acordat i preserva el tractament diferenciat de les transferències internes d'Estalvi.
 - **T16.1.** Els manifests de T15 i T16 conserven l'identificador, l'empremta del codi, la configuració efectiva, els temps de rellotge i de CPU de la sessió i els temps anteriors mesurats. Streamlit conserva el resum T15 després de baixar el ZIP. Les comandes de validació real i el procediment EXP-30 són a `docs/BLOCK_06_STATUS.md`. La validació de Codex és sintètica.
@@ -20,11 +21,11 @@
 
 ## Interrupted work and limitations
 
-L'execució explicativa real completa anterior continua interrompuda per cost computacional. Queden pendents l'auditoria real T09, la lectura de la cobertura preqüencial i el diagnòstic focal de les cinc factures. El tall és el 28/02/2026. La reserva continua fora del desenvolupament. L'ús de dades personals, PDFs, DATA, Drive, Sheets o secrets exigeix autorització explícita.
+L'execució explicativa real completa anterior continua interrompuda per cost computacional. El diagnòstic focal de les cinc factures continua pendent. T10 consta de validació sintètica de Codex i evidència de desenvolupament T09.1 aportada pel propietari. El tall és el 28/02/2026. La reserva de maig–octubre de 2026 queda fora de T10 i ha estat inspeccionada parcialment en fases anteriors. L'ús de dades personals, PDFs, DATA, Drive, Sheets o secrets exigeix autorització explícita.
 
 ## Next action
 
-Executar localment FIN-B06-T09 amb les fonts de desenvolupament i la comanda de `docs/BLOCK_06_STATUS.md`. Comprovar EXP-35 abans d'interpretar el calibratge del registre original. Llegir la cobertura, amplada, absències i suport sense solapament d'EXP-38 per política i horitzó abans de consolidar la incertesa de Serveis. EXP-30 continua disponible per a l'auditoria focal de gas.
+Per a T11, executar la simulació local de desenvolupament de `docs/SERVEIS_OPERATIUS.md`, revisar OP-01–07 i congelar la configuració abans de l'avaluació amb la reserva. El procediment per obtenir prediccions actuals també hi consta. EXP-30 continua disponible per a l'auditoria focal de gas.
 
 ## References
 
