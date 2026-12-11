@@ -150,6 +150,15 @@ def _selected_baseline_predictions(
     return pd.DataFrame(rows)
 
 
+def _actual_payment_map(historic):
+    monthly = historic["historic_mensual"]
+    complete = monthly.loc[monthly["estat_completesa"].eq("complet")]
+    return {
+        (row.servei, pd.Timestamp(row.mes_clau)): _finite(row.import_sortides_observades_eur)
+        for row in complete.itertuples(index=False)
+    }
+
+
 def _metric_rows(details: pd.DataFrame) -> pd.DataFrame:
     columns = ["servei", "politica_disponibilitat", "horitzo_meses", "model",
                "casos_potencials", "casos_disponibles", "cobertura", "casos_aparellats",
@@ -424,6 +433,7 @@ def executar_backtesting_rolling_origin_explicatiu(
     progress_callback: Callable[[dict], None] | None = None,
     stop_requested: Callable[[], bool] | None = None,
     incloure_context_economic: bool = False,
+    incloure_auditoria_correccions: bool = False,
 ) -> dict[str, pd.DataFrame]:
     """Avalua un callback candidat contra el baseline sobre origins/mesos iguals.
 
@@ -485,16 +495,13 @@ def executar_backtesting_rolling_origin_explicatiu(
     candidate_historic = construir_historic_pagaments(
         movements_for_development, data_referencia=evaluation,
         retard_mesos_complets=retard_mesos_complets, aplicar_correccions=False,
-    ) if incloure_context_economic else None
-    monthly_actual = historic.get("historic_mensual", pd.DataFrame()).copy(deep=True)
-    monthly_actual["_month"] = pd.to_datetime(monthly_actual.get("mes_clau"), errors="coerce").dt.to_period("M").dt.to_timestamp()
-    actual_map = {
-        (str(row["servei"]), row["_month"]): _finite(row.get("import_sortides_observades_eur"))
-        for _, row in monthly_actual.loc[
-            monthly_actual.get("estat_completesa", pd.Series(index=monthly_actual.index, dtype="object")).eq("complet")
-            & monthly_actual["_month"].notna()
-        ].iterrows()
-    }
+    ) if incloure_context_economic or incloure_auditoria_correccions else None
+    actual_map = _actual_payment_map(historic)
+    if incloure_auditoria_correccions:
+        original_actual = _actual_payment_map(candidate_historic)
+        corrected_individual = historic["moviments_individuals"]
+        corrected_rows = corrected_individual.loc[corrected_individual["id_correccio_manual"].notna()]
+        original_rows = candidate_historic["moviments_individuals"].loc[corrected_rows.index]
     initial_partial_rows = initial_partial_rows or {}
     detail_rows = list(initial_partial_rows.get("detall", []))
     audit_rows = list(initial_partial_rows.get("auditoria_entrenament", []))
@@ -853,6 +860,12 @@ def executar_backtesting_rolling_origin_explicatiu(
                     origin, 1, include_diagnostics=True,
                 ) if baseline_horizon > 0 else pd.DataFrame()
                 event["context_economic"] = (baseline, occurrence, visible_months, visible_movements)
+                duration = time.perf_counter() - origin_started_at
+            if incloure_auditoria_correccions:
+                original_baseline = _selected_baseline_predictions(
+                    candidate_historic, origin, baseline_horizon,
+                ) if baseline_horizon > 0 else pd.DataFrame()
+                event["auditoria_correccions"] = (original_baseline, original_actual, original_rows, corrected_rows)
                 duration = time.perf_counter() - origin_started_at
             progress_callback({
                 **event, "duration_seconds": duration, "elapsed_seconds": time.perf_counter() - started_at,

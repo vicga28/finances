@@ -1,16 +1,58 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T17) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T09) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
 
+## FIN-B06-T09 — Incertesa predictiva de Serveis
+
+La referència provisional és R1 fins que es pugui acreditar la completesa que pressuposa R0. Es mantenen les dues polítiques. Les regles provisionals són periodicitat consolidada i mediana dels sis darrers pagaments per a Aigua, mediana dels tres darrers per a Electricitat, periodicitat consolidada i mediana dels tres darrers per a Gas i darrer pagament vàlid per a WiFi. Els altres candidats continuen experimentals.
+
+| Taula | Contingut |
+|---|---|
+| EXP-35 | Correccions aplicades que toquen Serveis, detall per origen/R0/R1 i mes amb comparació de les tres vies i resum de cobertura de predicció, residuals i errors aparellats. |
+| EXP-36 | Registre dels casos individuals i conjunts, mensuals H1–H12 i acumulats 3/6/12, amb objectiu, predicció, residual i disponibilitat del real. |
+| EXP-37 | Descripció per servei, política i horitzó, any i semestre de fi d'objectiu, ocurrència real i context conegut a l'origen. Mostra quantils, errors, dispersió, asimetria, casos, orígens i mesos diferents, parelles de finestres solapades i màxim de finestres per mes. |
+| EXP-38 | Intervals o motiu d'absència per cas i nivell sol·licitat. Inclou mètode, cohort i claus dels residuals utilitzats. El resum distingeix estat, horitzó, cobertura observada, errors de cada cua, amplada i casos sense interval. |
+
+EXP-28/29 continuen oferint les referències consolidades de T16/T17. EXP-35 distingeix l'efecte d'entrenar amb i sense correccions comparant sobre el mateix real corregit. La tercera via canvia també el real a registre original per poder auditar per separat l'efecte sobre l'objectiu. Un canvi d'absència o de com a mínim mig cèntim es marca com a material a la clau corresponent. L'impacte operatiu es valora amb cobertura i errors dins de cada via i en la intersecció de les tres. Els comptatges i imports reals de l'auditoria queden pendents de l'execució del propietari.
+
+EXP-36–38 utilitzen el registre original tant per entrenar com per obtenir el real admissible sota R0/R1. La data de disponibilitat és el primer dia del mes següent al final del suport, més el retard. L'ajust exigeix un origen de predicció anterior i tots els reals de la finestra tancats i disponibles. R0/R1 són proxies de completesa. Sense snapshots, la reconstrucció no acredita la visibilitat històrica de cada fila. Un real complet de zero és una observació i una predicció zero és un zero estructural. Una predicció absent no puntua com a zero. La disponibilitat documental elèctrica permet estratificar per vigència i canvi acreditats a l'origen quan n'hi ha evidència. No s'atribueix un règim a un moviment sense vinculació. Els canvis sense evidència es declaren desconeguts.
+
+Els intervals descriuen imports futurs individuals o totals, amb cues empíriques potencialment asimètriques (DEC-051). Els punts continuen sent els dels estimadors consolidats aplicats a la via corresponent. L'avaluació revisa cobertura observada al desenvolupament i no acredita cobertura futura. Amb 32 orígens, la sol·licitud del 95% queda per sota del mínim de 40 unitats fins i tot per a un rang orientatiu. Nou finestres anuals conjuntes R0 i vuit R1, tal com ha comunicat el propietari de T16.3, tenen solapament fort i són insuficients per publicar un interval anual rigorós. Les limitacions i els denominadors també s'exporten quan no hi ha intervals.
+
+### Execució local T09 amb les fonts habituals
+
+Executeu des de l'arrel. Trieu només els exports de desenvolupament fins al 28/02/2026. Podeu ometre `--factures $facturesT163` si no voleu desglossar per contracte. `--referencia-economica` és opcional i comprova les claus i els valors reproduïts d'EXP-28 contra el ZIP complet T16/T17, sense incorporar-ne prediccions a la via operativa. El manifest conserva l'ID i el SHA-256 de la taula verificada. T09 usa només els dos escenaris econòmics. El ZIP MAS-09 i els càlculs físics queden fora d'aquesta passada. Per reprendre un lot parcial, afegiu `--repren 'ID_mostrat'` a la mateixa invocació.
+
+```powershell
+$py = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+$movimentsT163 = Read-Host 'Ruta del CSV original de moviments de desenvolupament'
+$facturesT163 = Read-Host 'Ruta del JSON o CSV estructurat de factures de desenvolupament'
+$refT17 = Read-Host 'Ruta del ZIP de referència complet T17.1'
+$privat = Read-Host 'Ruta del directori privat existent de resultats'
+& $py -B .\diagnostic_previsio_operativa.py avaluar --incertesa --moviments $movimentsT163 --factures $facturesT163 --referencia-economica $refT17 --origen-inici 2023-07-01 --origen-fi 2026-02-01 --horitzo 12 --mode complete --segons 1800 --checkpoints (Join-Path $privat 'checkpoints-t09') --sortida (Join-Path $privat 'T09-incertesa.zip')
+```
+
+El subsistema Serveis té referències provisionals i procediment sintètic verificable. L'auditoria real i la lectura de la cobertura temporal són necessàries per valorar-ne la consolidació. El Bloc 6 global continua obert i inclou Fixe, totes les categories d'Oci, ingressos i predicció financera conjunta segons `PROJECT_STATUS.md`.
+
 ## FIN-B06-T17 — Candidats per a sortides mensuals registrades
 
 **T16.3, resultats de desenvolupament comunicats pel propietari.** El lot va completar 128/128 unitats, amb 32 orígens, H1–H12, quatre escenaris i tall el 28/02/2026. Va consumir 380,39 s de rellotge i 249,64 s de CPU. Segons l'auditoria comunicada, cap mes objectiu supera el tall i no hi ha claus duplicades. En la política d'emissió aproximada, electricitat té cobertura de 159/248, MAE de 23,88 kWh i biaix de +9,14 kWh. Gas té cobertura de 28/144, MAE de 29,44 kWh i biaix de −13,57 kWh. Cap estacional pur va obtenir predicció. El màxim d'observacions del mateix mes va ser de dues per a electricitat i una per a gas. Les 117 parelles elèctriques comunes amb històric físic compatible complet i restringit al règim obtenen les mateixes prediccions. Gas té set intervals físics aptes de 27. Les lectures absents o no aptes limiten la reconstrucció, i el model físic conserva els filtres, les unitats originals i l'històric compatible de Tempo Happy.
 
-Els MAE econòmics globals R1 són 1,992 EUR en 192 casos d'aigua, 10,579 EUR en 198 d'electricitat, 7,281 EUR en 222 de gas i 5,618 EUR en 198 de WiFi. L'error absolut anual conjunt comunicat és de 213,38 EUR en nou orígens comuns per a R0 i de 246,09 EUR en vuit per a R1. Totes aquestes finestres mostren sobreestimació. Els orígens de R0 i R1 es mantenen com a mostres de cada política. Codex ha treballat amb dades sintètiques. L'avaluació real de T17 i la selecció de model són pendents.
+Els MAE econòmics globals R1 són 1,992 EUR en 192 casos d'aigua, 10,579 EUR en 198 d'electricitat, 7,281 EUR en 222 de gas i 5,618 EUR en 198 de WiFi. L'error absolut anual conjunt comunicat és de 213,38 EUR en nou orígens comuns per a R0 i de 246,09 EUR en vuit per a R1. Totes aquestes finestres mostren sobreestimació. Els orígens de R0 i R1 es mantenen com a mostres de cada política.
+
+**T17.1, resultats de desenvolupament comunicats pel propietari.** L'experiment `fin-b06-ac51af5d2702425e` va completar 128/128 unitats, 32 orígens i H1–H12 fins al 28/02/2026, en 498,81 s de rellotge i 283,88 s de CPU. Les 16 taules comunes amb T16.3 coincideixen íntegrament. EXP-31 té 1.836 files sense claus duplicades. Electricitat té zero prediccions pures i 210 fallbacks R0 i 198 R1, principalment per `vigencia_contractual_no_acreditada`.
+
+| Gas amb fallback | MAE aparellat R0 (EUR) | MAE aparellat R1 (EUR) | MAE anual conjunt R0 (EUR) | MAE anual conjunt R1 (EUR) |
+|---|---:|---:|---:|---:|
+| Baseline | 7,0738 | 7,2806 | 213,38 | 246,09 |
+| Semestral | 8,1236 | 8,4156 | 225,85 | 252,82 |
+| Trimestral | 8,6279 | 8,7698 | 231,82 | 261,985 |
+
+En mesos R1 amb pagament positiu i predicció pura, el gas semestral obté 16,9972 EUR de MAE contra 14,5269 de baseline en 102 parelles. El trimestral obté 18,8204 contra 14,6880 en 80 parelles. Els candidats estacionals no milloren consistentment la referència global i el candidat elèctric pur queda sense mostra avaluable. L'evidència correspon a desenvolupament del propietari.
 
 ### Regles fixades per a l'experiment
 

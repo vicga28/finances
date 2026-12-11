@@ -64,12 +64,11 @@ def _electric_evidence(invoices, origin):
     return visible
 
 
-def _electric_model(invoices, monthly, movements, origin):
-    evidence = _electric_evidence(invoices, origin)
+def _electric_contract(evidence, origin):
     contracts = evidence.loc[evidence["inici_contracte"].notna()]
     started = contracts.loc[contracts["inici_contracte"].le(origin)]
     if started.empty:
-        return REGIM_DESCONEGUT, None, None, None, 0, "vigencia_contractual_no_acreditada"
+        return REGIM_DESCONEGUT, pd.NaT, pd.NaT, None, "vigencia_contractual_no_acreditada"
     start = started["inici_contracte"].max()
     latest = started.loc[started["inici_contracte"].eq(start)]
     regimes = latest["regim"].unique()
@@ -79,13 +78,23 @@ def _electric_model(invoices, monthly, movements, origin):
     overlapping = started["inici_contracte"].lt(start) & started["fi_contracte"].gt(start)
     if (len(regimes) != 1 or pd.isna(regimes[0]) or len(ends) > 1
             or latest["fi_invalid"].any() or overlapping.any()):
-        return REGIM_DESCONEGUT, None, None, None, 0, "vigencia_contractual_ambigua"
+        return REGIM_DESCONEGUT, pd.NaT, pd.NaT, None, "vigencia_contractual_ambigua"
     end = pd.Timestamp(ends[0]) if len(ends) else pd.NaT
     if pd.notna(end) and end <= origin:
-        return REGIM_DESCONEGUT, None, None, None, 0, "vigencia_contractual_finalitzada"
+        return REGIM_DESCONEGUT, pd.NaT, pd.NaT, None, "vigencia_contractual_finalitzada"
     future_start = contracts.loc[contracts["inici_contracte"].gt(origin), "inici_contracte"].min()
     projection_end = min((date for date in (end, future_start) if pd.notna(date)), default=pd.NaT)
-    regime = regimes[0]
+    earlier = started.loc[started["inici_contracte"].lt(start)]
+    previous = earlier.loc[earlier["inici_contracte"].eq(earlier["inici_contracte"].max()), "regim"].unique()
+    previous_regime = previous[0] if len(previous) == 1 and pd.notna(previous[0]) else None
+    return regimes[0], start, projection_end, previous_regime, None
+
+
+def _electric_model(invoices, monthly, movements, origin):
+    evidence = _electric_evidence(invoices, origin)
+    regime, start, projection_end, _, contract_state = _electric_contract(evidence, origin)
+    if contract_state is not None:
+        return REGIM_DESCONEGUT, None, None, None, 0, contract_state
     payments = _clean_payments(monthly, "Electricitat")
     doc_ids = _column(evidence, "hash_pdf").astype("string").str.strip().str.lower()
     invoice_start, invoice_end = _date(evidence, "data_inici"), _date(evidence, "data_fi")

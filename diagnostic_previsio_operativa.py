@@ -1,6 +1,8 @@
-"""Avaluació operativa local sobre fitxers seleccionats explícitament (T16/T17)."""
+"""Avaluació operativa local sobre fitxers seleccionats explícitament (T16/T17/T09)."""
 
 import argparse
+import hashlib
+from io import BytesIO
 import json
 import os
 import shutil
@@ -32,6 +34,7 @@ from backtesting_explicatiu import (
 )
 from backtesting_fisic import TALL, construir_avaluador_fisic, resumir_errors_fisics
 from candidats_economics_operatius import CANDIDATS, avaluar_candidats_origen
+from incertesa_serveis import PROTOCOL, auditar_origen, taules_incertesa
 from models_components_energia_gas import carregar_components_mas09_zip
 from models_explicatius import (
     POLITIQUES_DISPONIBILITAT,
@@ -39,6 +42,7 @@ from models_explicatius import (
     carregar_factures_json_estructurat,
     carregar_moviments_csv_estructurat,
 )
+from normalitzacio_moviments import preparar_moviments_economics
 
 
 ROOT = Path(__file__).resolve().parent
@@ -208,7 +212,7 @@ def _calendar_summary(rows):
 def executar_avaluacio_operativa(
     *, factures=None, moviments=None, components=None, origins, horizon=12, mode="complete",
     budget_seconds=None, checkpoint_root=None, resume_id=None, progress_callback=None,
-    candidats_economics=False,
+    candidats_economics=False, incertesa=False,
 ):
     """Calcula només els escenaris demanats i conserva una unitat T15 per origen."""
     trace = ExecutionTrace()
@@ -222,11 +226,23 @@ def executar_avaluacio_operativa(
         raise ValueError("Cal indicar el directori de checkpoints també en reprendre")
     if candidats_economics and moviments is None:
         raise ValueError("Els candidats econòmics necessiten moviments")
+    if incertesa and (moviments is None or components is not None or candidats_economics):
+        raise ValueError("T09 requereix moviments i admet factures només com a evidència contractual")
+    if incertesa:
+        # Per delimitar la font es miren només les dates, abans del fingerprint
+        # i abans de normalitzar imports, categories o documents.
+        dates = preparar_moviments_economics(moviments.reindex(columns=["Any", "Mes", "Dia"]))
+        moviments = moviments.loc[dates["data_registre_economic"].le(TALL)].copy()
+        if factures is not None:
+            emission = pd.to_datetime(factures.get("data_emissio", pd.Series(pd.NaT, index=factures.index)),
+                                      format="mixed", errors="coerce")
+            factures = factures.loc[emission.le(TALL)].copy()
     sources = {
         key: frame for key, frame in (("factures", factures), ("moviments", moviments), ("mas09", components))
         if frame is not None
     }
-    scenarios = [f"fisic_{p}" for p in POLITIQUES_DISPONIBILITAT] if factures is not None else []
+    physical = factures is not None and not incertesa
+    scenarios = [f"fisic_{p}" for p in POLITIQUES_DISPONIBILITAT] if physical else []
     if moviments is not None:
         scenarios.extend(("baseline_R0", "baseline_R1"))
     if not scenarios:
@@ -234,11 +250,14 @@ def executar_avaluacio_operativa(
     origin_keys = [o.isoformat() for o in origins]
     experiment_id = resume_id or new_experiment_id()
     store = None
-    code = (*CODI, "candidats_economics_operatius.py") if candidats_economics else CODI
+    code = (*CODI, "candidats_economics_operatius.py") if candidats_economics or incertesa else CODI
+    if incertesa:
+        code = (*code, "incertesa_serveis.py", "incertesa_predictiva.py", "incertesa_pagaments.py")
     identity = build_execution_identity(
         sources, parameters={
             "origenes": origin_keys, "horitzo_meses": horizon, "escenaris": scenarios,
             **({"candidats_economics": list(CANDIDATS)} if candidats_economics else {}),
+            **({"incertesa": PROTOCOL} if incertesa else {}),
         },
         code_files={name: ROOT / name for name in code},
     )
@@ -267,7 +286,7 @@ def executar_avaluacio_operativa(
 
     invoice_rows = []
     try:
-        if factures is not None and not control.should_stop():
+        if physical and not control.should_stop():
             evaluate, invoice_rows = construir_avaluador_fisic(factures, components)
             for policy in POLITIQUES_DISPONIBILITAT:
                 scenario = f"fisic_{policy}"
@@ -307,6 +326,10 @@ def executar_avaluacio_operativa(
                         occurrence, monthly, movements, factures, rows, origin,
                     )
                     origin_tables["arrencada"] = _startup_baseline(reference, rows, origin, delay)
+                if incertesa:
+                    origin_tables["incertesa"], origin_tables["correccions"] = auditar_origen(
+                        rows, event["auditoria_correccions"], factures, origin, delay,
+                    )
                 save_origin(scenario, event["origin"], origin_tables,
                             event["duration_seconds"] + time.perf_counter() - start)
 
@@ -318,6 +341,7 @@ def executar_avaluacio_operativa(
                 completed_origin_keys=complete[scenario], progress_callback=on_progress,
                 stop_requested=control.should_stop,
                 incloure_context_economic=candidats_economics,
+                incloure_auditoria_correccions=incertesa,
             )
             trace.scenario(None)
     except KeyboardInterrupt:
@@ -332,7 +356,7 @@ def executar_avaluacio_operativa(
         for name, rows in saved[scenario].items():
             all_rows[name].extend(rows)
     tables = {}
-    if factures is not None:
+    if physical:
         tables.update({
             "EXP-24_mensual": pd.DataFrame(all_rows["mensual"]),
             "EXP-24_metriques": resumir_errors_fisics(all_rows["mensual"]),
@@ -355,6 +379,8 @@ def executar_avaluacio_operativa(
         })
         if candidats_economics:
             tables.update(_candidate_tables(all_rows["candidats"], detail, all_rows["arrencada"], horizon))
+        if incertesa:
+            tables.update(taules_incertesa(all_rows["incertesa"], all_rows["correccions"], tall=TALL, horitzo=horizon))
     status = "complete" if all(len(keys) == len(origins) for keys in complete.values()) else "partial"
     execution = execution_metadata(
         identity=identity, experiment_id=experiment_id, trace=trace, store=store,
@@ -363,7 +389,7 @@ def executar_avaluacio_operativa(
             "mode": mode, "budget_seconds": control.budget_seconds, "horizon_months": horizon,
             "status": status, "stop_reason": control.stop_reason, "development_cutoff": TALL.date().isoformat(),
             "models": (["nivell_recent", "estacional_mateix_mes", "estacional_si_disponible",
-                        "nivell_recent_regim_vigent"] if factures is not None else [])
+                        "nivell_recent_regim_vigent"] if physical else [])
             + (["baseline"] if moviments is not None else [])
             + (list(CANDIDATS) if candidats_economics else []),
             "scenario_configuration": {
@@ -379,7 +405,7 @@ def executar_avaluacio_operativa(
     if store:
         store.set_state(status, execution_session=execution["current_session"])
     metadata = {
-        "tasca": "FIN-B06-T17" if candidats_economics else "FIN-B06-T16",
+        "tasca": "FIN-B06-T09" if incertesa else "FIN-B06-T17" if candidats_economics else "FIN-B06-T16",
         "estat": status, "motiu_aturada": control.stop_reason,
         "experiment_id": experiment_id, "tall_desenvolupament": TALL.date().isoformat(),
         "horitzo_maxim": horizon, "origenes_configurats": origin_keys,
@@ -387,6 +413,17 @@ def executar_avaluacio_operativa(
         "lead_fisic": "1 = mes de l'origen", "lead_economic": "1 = mes següent a l'origen",
         "execution": execution,
     }
+    if incertesa:
+        audit = tables["EXP-35_correccions"]
+        comparison = tables["EXP-35_comparacio"]
+        metadata["incertesa"] = {
+            **PROTOCOL,
+            "correccions_serveis_diferents": audit["id_correccio"].nunique(),
+            "casos_canvi_material_prediccio": int(comparison.get("canvi_material_prediccio", pd.Series(dtype=bool)).sum()),
+            "casos_canvi_material_objectiu": int(comparison.get("canvi_material_objectiu", pd.Series(dtype=bool)).sum()),
+            "empremtes_fonts": identity["source_fingerprints"],
+            "abast_empremtes_fonts": "files amb data de registre o emissió dins del desenvolupament",
+        }
     return tables, metadata
 
 
@@ -437,6 +474,36 @@ def _diagnose_gas(paths, manual_dates):
     }
 
 
+def _check_economic_reference(path, detail):
+    """Comprova la referència arxivada sobre cada clau de desenvolupament reproduïda."""
+    with ZipFile(path) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        if (manifest.get("tasca") not in {"FIN-B06-T16", "FIN-B06-T17"} or manifest.get("estat") != "complete"
+                or manifest.get("tall_desenvolupament") != TALL.date().isoformat()):
+            raise ValueError("Cal un ZIP complet de desenvolupament T16/T17 amb el mateix tall")
+        payload = archive.read("EXP-28_detall_baseline.csv")
+    keys = [*CLAU_MENSUAL, "politica_completesa_moviments"]
+    reference = pd.read_csv(BytesIO(payload), parse_dates=["data_origen", "mes_objectiu"], float_precision="round_trip")
+    if reference["mes_objectiu"].isna().any() or reference["mes_objectiu"].gt(TALL).any():
+        raise ValueError("El ZIP de referència conté objectius fora del tall o desconeguts")
+    archived = reference.set_index(keys)
+    if not archived.index.is_unique:
+        raise ValueError("El ZIP de referència conté claus EXP-28 duplicades")
+    observed = detail.set_index(keys) if not detail.empty else None
+    if observed is not None:
+        archived = archived.reindex(observed.index) if observed.index.isin(archived.index).all() else None
+        fields = ["prediccio_baseline_eur", "actual_eur", "cas_potencial",
+                  "model_ocurrencia_baseline", "model_import_baseline"]
+        if archived is None or not all(
+            (observed[field].eq(archived[field])
+             | (observed[field].isna() & archived[field].isna())).fillna(False).all()
+            for field in fields
+        ):
+            raise ValueError("La referència EXP-28 arxivada difereix del suport o dels valors reproduïts")
+    return {"experiment_id": manifest.get("experiment_id"), "files_comprovades": len(detail),
+            "sha256_exp28": hashlib.sha256(payload).hexdigest()}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -453,6 +520,8 @@ def main(argv=None):
     run.add_argument("--checkpoints", type=Path)
     run.add_argument("--repren")
     run.add_argument("--candidats-economics", action="store_true", help="avalua els candidats de desenvolupament T17")
+    run.add_argument("--incertesa", action="store_true", help="calibra T09 amb moviments, sense recalcular la física")
+    run.add_argument("--referencia-economica", type=Path, help="ZIP T16/T17 opcional per comprovar EXP-28 en T09")
     run.add_argument("--sortida", required=True, type=Path)
     gas = commands.add_parser("diagnosticar-gas")
     gas.add_argument("--pdf", type=Path, action="append", required=True)
@@ -462,7 +531,7 @@ def main(argv=None):
     destination = _check_destination(opts.sortida)
     inputs = (
         [*opts.pdf, opts.emissions_manuals] if opts.command == "diagnosticar-gas"
-        else [opts.factures, opts.moviments, opts.mas09]
+        else [opts.factures, opts.moviments, opts.mas09, opts.referencia_economica]
     )
     if any(source is not None and source.resolve() == destination for source in inputs):
         parser.error("El ZIP de sortida ha de tenir una ruta diferent de les fonts")
@@ -475,6 +544,10 @@ def main(argv=None):
         tables = _diagnose_gas(opts.pdf, known)
         metadata = {"tasca": "FIN-B06-T16", "diagnostic": "gas", "tall_desenvolupament": TALL.date().isoformat()}
     else:
+        if opts.incertesa and (not opts.moviments or opts.mas09 or opts.candidats_economics):
+            parser.error("--incertesa requereix --moviments i admet --factures per al context contractual")
+        if opts.referencia_economica and not opts.incertesa:
+            parser.error("--referencia-economica requereix --incertesa")
         if opts.candidats_economics and not opts.moviments:
             parser.error("Els candidats econòmics necessiten --moviments")
         if opts.mas09 and not opts.factures:
@@ -511,8 +584,12 @@ def main(argv=None):
             factures=invoices, moviments=movements, components=components, origins=origins,
             horizon=opts.horitzo, mode=opts.mode, budget_seconds=opts.segons,
             checkpoint_root=opts.checkpoints, resume_id=opts.repren, progress_callback=display,
-            candidats_economics=opts.candidats_economics,
+            candidats_economics=opts.candidats_economics, incertesa=opts.incertesa,
         )
+        if opts.referencia_economica:
+            metadata["incertesa"]["referencia_arxivada"] = _check_economic_reference(
+                opts.referencia_economica, tables["EXP-28_detall_baseline"],
+            )
     _write_zip(opts.sortida, tables, metadata)
     print(json.dumps(metadata, ensure_ascii=False), flush=True)
     return 2 if metadata.get("estat") == "partial" else 0

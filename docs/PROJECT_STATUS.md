@@ -1,8 +1,24 @@
 # Estat del projecte
 
+## Full de ruta predictiu del Bloc 6 (2026-12-11)
+
+El propietari confirma que el sistema predictiu ha d'incloure totes les categories de la tipologia Oci. La consolidació de Serveis és una fita del Bloc 6. El Bloc 6 global continua obert. T17.1 dona evidència de desenvolupament a favor de conservar els baselines de Serveis. T09 prepara l'auditoria de les correccions i la validació temporal d'intervals amb desenvolupament fins al 28/02/2026. La passada real de T09 queda pendent.
+
+1. Infraestructura predictiva comuna amb objectius, dates de disponibilitat, backtesting i traçabilitat reutilitzables.
+2. Consolidació predictiva de Serveis amb revisió de l'auditoria T09, completesa R0/R1 i abast de la incertesa.
+3. Revisió del treball existent sobre Lloguer i del seu estat abans d'obrir noves actuacions.
+4. Consolidació predictiva de totes les categories de Fixe.
+5. Caracterització i predicció de totes les categories d'Oci. Estudiar recurrència, freqüència i magnitud, estacionalitat, tendències, canvis estructurals, despesa esporàdica o extraordinària i despesa planificada.
+6. Predicció d'ingressos.
+7. Predicció financera conjunta del balanç, benefici acumulat i capacitat d'estalvi.
+8. Incertesa conjunta respectant les dependències de les sèries i el suport temporal comú.
+9. Pressupostos, simulació d'escenaris i suport a decisions.
+
+Una predicció estima un resultat futur a partir de l'evidència disponible. Un pressupost fixa un pla o límit i pot incorporar despeses decidides. Un escenari simula què passaria sota hipòtesis explícites. Les transferències internes històriques d'Estalvi mantenen el tractament diferenciat en el càlcul dels fluxos i de la capacitat d'estalvi. Les noves fases no tenen identificadors definitius fins que es revisin el treball de Lloguer i les categories existents.
+
 ## FIN-B06-T16 — Via predictiva operativa (2026-12-10)
 
-L'avaluació del bloc 6 prioritza els predictors físics i els baselines econòmics consolidats. Es pot executar localment amb un ZIP conjunt de mètriques i auditories. Els candidats econòmics estricte i ordinari continuen experimentals. T14.8 acredita l'execució reduïda del propietari i disponibilitat física sota el proxy d'emissió. La cobertura econòmica explicativa i l'avaluació real de T16 queden pendents. Vegeu `BLOCK_06_STATUS.md` i DEC-049.
+L'avaluació del bloc 6 prioritza els predictors físics i els baselines econòmics consolidats. Es pot executar localment amb un ZIP conjunt de mètriques i auditories. Els candidats econòmics estricte i ordinari continuen experimentals. T14.8 documenta l'execució reduïda del propietari i la disponibilitat física sota el proxy d'emissió. El propietari ha comunicat l'execució T16.3. La cobertura econòmica explicativa continua pendent. Vegeu `BLOCK_06_STATUS.md` i DEC-049.
 
 ## FIN-B06-T14.5 — Cost ordinari i evidència documental (2026-12-10)
 
@@ -14,7 +30,7 @@ El diagnòstic massiu classifica tot el lot i ofereix un ZIP calculat exclusivam
 
 El treball actiu es divideix en dues línies independents al mateix repositori: **bloc 6**, infraestructura analítica i models explicatius/predictius (`BLOCK_06_STATUS.md`), i **bloc 7**, arquitectura, migració i interfície (`BLOCK_07_STATUS.md`). Abans de reprendre una línia, llegiu el seu document d'estat; després de cada tasca completada, actualitzeu-lo. Les sessions no comparteixen automàticament `session_state` i no han de modificar en paral·lel fitxers compartits. Els documents específics són la guia de continuïtat d'aquests blocs; el registre històric d'aquest fitxer es conserva.
 
-**Bloc 6:** el candidat d'aigua continua experimental. T16 reutilitza el progrés, l'exportació parcial i la represa T15. El propietari pot executar l'avaluació local física i dels baselines R0/R1 amb els exports de desenvolupament. La selecció i el calibratge continuen pendents. Els benchmarks i resultats sintètics de T15 es conserven a `WORK_LOG.md`.
+**Bloc 6:** el candidat d'aigua continua experimental. T16 i T09 reutilitzen el progrés, l'exportació parcial i la represa T15. El propietari ha comunicat els resultats de desenvolupament T16.3 i T17.1. T09 té una via local per avaluar incertesa i auditar els baselines R0/R1 amb els exports de desenvolupament. Els benchmarks i resultats sintètics de T15 es conserven a `WORK_LOG.md`.
 
 **Bloc 7:** la segona iteració de paritat amb `visavis_v8.py` encara no s'ha executat. La valoració favorable de l'estructura, colors i majoria de gràfics conviu amb mancances funcionals, numèriques i visuals documentades a `BLOCK_07_STATUS.md`; la migració definitiva no està aprovada.
 

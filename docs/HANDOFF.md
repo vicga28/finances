@@ -2,11 +2,13 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T17, a partir de `1dcddae`.
+**Darrer treball del bloc 6** — FIN-B06-T09, a partir de `32d60d2`.
 
 ## Current state
 
-- **T17.** L'avaluació operativa optativa incorpora una mediana elèctrica per vigència acreditada i dues medianes estacionals de moviments bimestrals de gas. EXP-31–EXP-34 recullen cobertura pura i amb fallback, mètriques aparellades, acumulats individuals i conjunts i la causa de l'arrencada sense baselines el 2023. Validació sintètica de Codex amb 32 proves focals i 386 de la suite analítica. El resultat complet T16.3 és comunicat pel propietari i es documenta a `docs/BLOCK_06_STATUS.md`.
+- **T09.** EXP-35 separa efectes de les correccions manuals sobre entrenament i reals. EXP-36–38 caracteritzen errors i avaluen intervals empírics temporals del registre original per R0/R1, amb totals conjunts i acumulats comuns i límits de mostra explícits. Es mantenen les regles de referència, amb R1 provisional conservadora. DEC-051 descriu la metodologia. L'execució real T09 amb la comanda local continua pendent.
+- **T17.1.** El propietari comunica 128/128 unitats, coincidència de les 16 taules comunes amb T16.3, cap predicció elèctrica pura i cap millora conjunta consistent dels candidats de gas. EXP-31–34 i els agregats es documenten a `docs/BLOCK_06_STATUS.md`. L'evidència correspon a desenvolupament.
+- **Full de ruta del Bloc 6.** La consolidació de Serveis és una fita dins del recorregut global. Segueixen la revisió del treball de Lloguer, Fixe, totes les categories d'Oci, ingressos, els resultats financers conjunts i la seva incertesa, pressupostos i escenaris. `docs/PROJECT_STATUS.md` recull l'ordre acordat i preserva el tractament diferenciat de les transferències internes d'Estalvi.
 - **T16.1.** Els manifests de T15 i T16 conserven l'identificador, l'empremta del codi, la configuració efectiva, els temps de rellotge i de CPU de la sessió i els temps anteriors mesurats. Streamlit conserva el resum T15 després de baixar el ZIP. Les comandes de validació real i el procediment EXP-30 són a `docs/BLOCK_06_STATUS.md`. La validació de Codex és sintètica.
 
 - **Bloc 6, T16.** L'avaluació local ofereix consum mensual, consum per interval projectat, error de calendari i cobertura as-of, amb gas en m³/kWh i contrast de règim elèctric. L'execució econòmica usa només els baselines de registre R0/R1 fins a H12. El ZIP conjunt inclou EXP-24–EXP-29 i la persistència opcional reutilitza T15. El diagnòstic focal de gas genera EXP-30 en una actuació local separada.
@@ -18,11 +20,11 @@
 
 ## Interrupted work and limitations
 
-L'execució explicativa real completa anterior continua interrompuda per cost computacional. L'avaluació real T17, el diagnòstic de les cinc factures, la selecció de models i el calibratge continuen pendents. El tall és el 28/02/2026. La reserva continua fora del desenvolupament. L'ús de dades personals, PDFs, DATA, Drive, Sheets o secrets exigeix autorització explícita.
+L'execució explicativa real completa anterior continua interrompuda per cost computacional. Queden pendents l'auditoria real T09, la lectura de la cobertura preqüencial i el diagnòstic focal de les cinc factures. El tall és el 28/02/2026. La reserva continua fora del desenvolupament. L'ús de dades personals, PDFs, DATA, Drive, Sheets o secrets exigeix autorització explícita.
 
 ## Next action
 
-Executar localment FIN-B06-T17 amb les mateixes fonts explícites de T16.3 i la comanda de `docs/BLOCK_06_STATUS.md`. Revisar cobertura, errors aparellats i totals comuns abans de decidir si algun candidat mereix validació addicional. EXP-30 permet comprovar independentment la causa de les línies de gas.
+Executar localment FIN-B06-T09 amb les fonts de desenvolupament i la comanda de `docs/BLOCK_06_STATUS.md`. Comprovar EXP-35 abans d'interpretar el calibratge del registre original. Llegir la cobertura, amplada, absències i suport sense solapament d'EXP-38 per política i horitzó abans de consolidar la incertesa de Serveis. EXP-30 continua disponible per a l'auditoria focal de gas.
 
 ## References
 
