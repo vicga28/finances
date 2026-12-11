@@ -641,3 +641,8 @@ $base = Join-Path ([System.IO.Path]::GetTempPath()) ('fin-b06-t145-analitica-' +
 
 - Checkpoint coherent de T18, T18.1 i T19 amb la documentació de T11.4. Els documents d'auditoria i continuïtat ja incorporen el contracte operatiu de T19. Els deu canvis previs del Bloc 7 queden fora de l'índex.
 - La prova sintètica del CLI ZIP de Serveis, deseleccionada a T19 per evitar el problema de permisos de directoris temporals al sandbox de Windows, passa individualment amb una fixture d'execució que hereta permisos. Resultat amb `ferms`: 1 superada, 1 avís d'AnyIO/pytest. Es mantenen les regles predictives i la validació amb dades sintètiques.
+
+## 2026-12-11 — FIN-B06-T19.2a — Export reproduïble de Lloguer
+
+- Partida `bc2dbe7e9ade54705799f3f3eba198a2f8f66f32` a `feature/forecasting`, amb 41,05 GiB lliures i els deu fitxers preexistents del Bloc 7 fora de l'abast. El ZIP opcional LL-01–06 fa servir l'exportador atòmic compartit amb Serveis. El manifest identifica les entrades, l'entorn i el codi. La conciliació exportada conserva el mes i els imports necessaris amb àlies.
+- Validació sintètica amb `ferms`: 34 proves de `test_previsio_lloguer.py`. També 16 proves de `test_previsio_serveis.py` i `test_normalitzacio_moviments.py`, inclòs el ZIP de Serveis amb fixture temporal que hereta permisos. Cada tanda presenta un avís d'AnyIO/pytest. Es conserva el contracte del motor de Lloguer, inclosa la limitació preexistent dels extres que no tenen una quota visible. [Diagnòstic i exemples](LLOGUER_DISSENY_PREDICTIU.md#diagnòstic-local)

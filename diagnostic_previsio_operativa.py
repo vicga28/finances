@@ -5,14 +5,11 @@ import hashlib
 from importlib.metadata import version
 from io import BytesIO
 import json
-import os
 import platform
-import shutil
-import tempfile
 import time
 from collections import defaultdict
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZipFile
 
 import pandas as pd
 
@@ -37,6 +34,7 @@ from backtesting_explicatiu import (
 from backtesting_fisic import TALL, construir_avaluador_fisic, resumir_errors_fisics
 from calibratge_operatiu_serveis import MostraT09
 from candidats_economics_operatius import CANDIDATS, avaluar_candidats_origen
+from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
 from incertesa_serveis import PROTOCOL, auditar_origen, taules_incertesa
 from models_components_energia_gas import carregar_components_mas09_zip
 from models_explicatius import (
@@ -432,31 +430,11 @@ def executar_avaluacio_operativa(
 
 
 def _check_destination(destination):
-    destination = destination.resolve()
-    if destination.is_relative_to(ROOT) or destination.suffix.lower() != ".zip":
-        raise ValueError("La sortida ha de ser un ZIP fora del repositori")
-    if shutil.disk_usage(destination.parent).free < MIN_FREE_BYTES_FOR_CHECKPOINT:
-        raise OSError("Espai lliure inferior a 15 GiB")
-    return destination
+    return comprovar_destinacio_zip(destination, ROOT, MIN_FREE_BYTES_FOR_CHECKPOINT)
 
 
 def _write_zip(destination, tables, metadata):
-    destination = _check_destination(destination)
-    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
-        temporary = Path(handle.name)
-    try:
-        with ZipFile(temporary, "w", ZIP_DEFLATED) as archive:
-            inventory = {}
-            for name, frame in tables.items():
-                filename = f"{name}.csv" if len(frame.columns) else None
-                inventory[name] = {"files": len(frame), "csv": filename}
-                if filename is not None:
-                    archive.writestr(filename, frame.to_csv(index=False).encode("utf-8-sig"))
-            contents = {**metadata, "taules": inventory}
-            archive.writestr("manifest.json", json.dumps(contents, ensure_ascii=False, indent=2))
-        os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
+    escriure_zip(_check_destination(destination), tables, metadata)
 
 
 def _diagnose_gas(paths, manual_dates):

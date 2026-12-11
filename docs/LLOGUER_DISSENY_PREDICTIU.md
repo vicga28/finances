@@ -113,24 +113,35 @@ La [plantilla buida](obligacions_plantilla.csv) té una fila per quota recurrent
 | Camp | Quan cal omplir-lo | Ús |
 |---|---|---|
 | `id_obligacio` | Sempre | Clau estable del compromís, repetida a les seves quotes, revisions i excepcions. |
-| `id_fila` | Sempre | Clau única i immutable de la fila. Els dos identificadors admeten lletres ASCII, números, punt, guió i guió baix. |
-| `accio` | En esdeveniments | Buit equival a `quota`. Altres valors: `extra`, `substituir`, `ajornar`, `anullar`. |
-| `tipus`, `categoria` | Si difereixen dels valors inicials | Per defecte `Fixe` i `Lloguer`. Les claus permeten reutilitzar la fulla en el futur. T19 selecciona `Fixe/Lloguer`. |
-| `concepte` | En una quota o quan un extra no el pot heretar | Etiqueta de DATA. Les excepcions a quotes hereten la de la quota base i els extres poden declarar la seva pròpia etiqueta. |
-| `disponible_des_de` | En revisions i en fets que cal distingir dins d'un mateix export | Data `YYYY-MM-DD` en què el fet ja era conegut. En blanc es pren la data de captura declarada del CSV. |
+| `id_fila` | Sempre | Clau única i immutable de la fila. Els dos identificadors comencen per lletres ASCII o números i després també admeten punt, guió i guió baix. |
+| `accio` | Inferible o obligatori per a esdeveniments | Valors admesos `quota`, `extra`, `substituir`, `ajornar`, `anullar`. Buit equival a `quota`. |
+| `tipus`, `categoria` | Opcionals, amb valors per defecte | Text lliure. Per defecte `Fixe` i `Lloguer`. Aquest motor selecciona `Fixe/Lloguer` amb normalització de majúscules i espais. |
+| `concepte` | Obligatori en quota. Inferible en esdeveniments quan hi ha un vincle inequívoc | Etiqueta de DATA. Les excepcions hereten el concepte de la quota base. Els extres poden declarar la seva pròpia etiqueta. El motor actual requereix una quota visible per a l'obligació d'un extra, fins i tot si l'extra indica un concepte. |
+| `disponible_des_de` | Opcional, amb valor per defecte | Data vàlida `YYYY-MM-DD` en què el fet ja era conegut. En blanc es pren la data de captura declarada del CSV. Indiqueu-la si cal distingir la disponibilitat de diverses revisions. |
 | `vigent_des_de` | En canvis nous de quota amb data d'efecte | Primer mes de les condicions `YYYY-MM`. En una quota inicial buida es pren el mes de disponibilitat. Una correcció amb `revisa` pot heretar la vigència corregida. |
-| `interval_mesos` | Si la cadència és coneguda | `1` mensual, `3` trimestral, `12` anual, o un altre nombre enter positiu de mesos. Buit deixa el calendari indeterminat. |
-| `mes_ancora` | Per a intervals de més d'un mes si `primer_mes` no n'estableix la fase | Mes `YYYY-MM` que fixa la fase. Es pot donar explícitament quan el primer càrrec queda fora de la fase ordinària. |
-| `primer_mes`, `ultim_mes` | Quan es coneixen | Càrrecs inclusius, encara que quedin fora de fase. `ultim_mes` acredita un venciment confirmat. Un primer mes declarat implica que abans de l'alta no hi ha quota. |
+| `interval_mesos` | Opcional en quotes | Enter positiu, també amb decimals zeros com `3.0`. `1` mensual, `3` trimestral, `12` anual. Buit deixa el calendari indeterminat. |
+| `mes_ancora` | Opcional en quotes. Fase inferible de `primer_mes` | Mes `YYYY-MM` que fixa la fase per intervals superiors a un mes. Sense àncora ni primer mes, la fase queda desconeguda. Una àncora explícita permet que el primer càrrec quedi fora de la fase ordinària. |
+| `primer_mes`, `ultim_mes` | Opcionals en quotes, tret del venciment confirmat | Mesos `YYYY-MM` inclusius, encara que quedin fora de fase. Si hi són tots dos, el primer ha de precedir o coincidir amb l'últim. `ultim_mes` acredita un venciment confirmat. Un primer mes declarat implica que abans de l'alta no hi ha quota. |
 | `estat_venciment` | Per declarar continuïtat indefinida, si escau | `confirmat`, `indefinit` o `desconegut`. Buit equival a `confirmat` amb `ultim_mes` i a `desconegut` quan falta. Una quota oberta amb import i fase coneguts es projecta com a hipòtesi i conserva l'estat del venciment. |
-| `import_eur` | Si se sap l'import per càrrec | Percentatges o prorratejos es resolen a la font, en EUR per pagament. Quota ordinària positiva o zero. En esdeveniments, signe positiu per a sortida i negatiu per a abonament. En `ajornar`, buit conserva l'import base; en `substituir` o `extra`, buit vol dir import pendent. |
-| `mes_base` | En `substituir`, `ajornar` i `anullar` | Identifica el càrrec ordinari del mes per a l'obligació. S'admet una sola excepció visible per clau. |
-| `mes_carrec` | Si es coneix el mes de l'extra o el destí de l'ajornament | En `substituir`, buit conserva el mes base. Un extra conegut sense mes deixa el total parcial a tota la finestra fins que es pugui situar. |
+| `import_eur` | Opcional. Buit obligatori en `anullar` | Decimal exacte a cèntims en EUR amb punt o coma, signe opcional i sense separadors de milers. La quota admet zero o valors positius. En esdeveniments, positiu és sortida i negatiu és abonament. En `ajornar`, buit conserva l'import base. En quota, `substituir` o `extra`, buit vol dir import pendent. |
+| `mes_base` | Obligatori en `substituir`, `ajornar` i `anullar` | Mes `YYYY-MM` del càrrec ordinari per a l'obligació. S'admet una sola excepció visible per clau. Buit obligatori en quota i `extra`. |
+| `mes_carrec` | Obligatori en `ajornar`, opcional en `extra`, inferible en `substituir` | Mes `YYYY-MM`. En ajornar ha de ser posterior a `mes_base`. En substituir, buit conserva el mes base. Un extra conegut sense mes deixa el total parcial a tota la finestra fins que es pugui situar. Buit obligatori en quota i `anullar`. |
 | `revisa` | Quan es corregeix una fila anterior | ID de la fila corregida, que es manté abans de la nova al CSV. A cada origen s'aplica l'última revisió visible. Un canvi ordinari de condicions crea una nova fila de quota amb vigència pròpia i deixa `revisa` buit. |
 
 Els canvis de quota representen un nou tram complet. Dupliqueu la fila vigent amb un altre `id_fila`, manteniu `id_obligacio` i els termes encara aplicables, i indiqueu el mes d'efecte i la data acreditada de coneixement. Un canvi anunciat amb import pendent pot deixar `import_eur` buit. En canvi, una correcció es fa afegint una fila completa amb `revisa`. Manteniu les files anteriors i encadeneu les correccions; el carregador rebutja identificadors duplicats, branques de revisió i esquemes incoherents. El motor rebutja vigències simultànies i excepcions incompatibles visibles al mateix origen.
 
 Per a la primera captura, podeu deixar buida la disponibilitat de les condicions actuals i passar al lector la data real de la captura. Conserveu aquella còpia amb la data i un identificador de snapshot. Quan feu una nova captura, podeu anotar en les files inicials la data de la primera captura com a evidència que ja eren conegudes. Doneu una data pròpia als fets posteriors quan pugueu acreditar-la. Les cel·les sense data es valoren segons la data de captura de l'export concret. L'efecte d'una quota, el mes previst de càrrec i la data del registre són camps independents de la disponibilitat.
+
+### Exemples sintètics de configuració
+
+Cada exemple és una fila de quota amb `accio` buit i els camps omesos buits. Per als dos darrers, deixeu també buits `mes_ancora` i `primer_mes`. L'interval queda declarat, però el motor retorna `calendari_desconegut` per als mesos sense càrrec explícit. El motor pot representar els quatre casos sense inferir una fase ni convertir l'import desconegut en zero.
+
+| Cas | `id_obligacio` | `id_fila` | `concepte` | `vigent_des_de` | `interval_mesos` | `ultim_mes` | `estat_venciment` | `import_eur` |
+|---|---|---|---|---|---|---|---|---|
+| Préstec mensual, últim càrrec inclòs | `prestec-exemple` | `prestec-v1` | `Reformes` | `2031-02` | `1` | `2031-07` | `confirmat` | `125.00` |
+| Quota mensual indefinida | `comunitat-exemple` | `comunitat-v1` | `Comunitat veïns` | `2031-02` | `1` | | `indefinit` | `32.50` |
+| Trimestral, import i fase desconeguts | `trimestral-exemple` | `trimestral-v1` | `Ajuntament de Barcelona` | `2031-02` | `3` | | `desconegut` | |
+| Anual, import i fase desconeguts | `anual-exemple` | `anual-v1` | `Seguro hogar` | `2031-02` | `12` | | `desconegut` | |
 
 ### Preparar les cinc obligacions inicials
 
@@ -160,12 +171,26 @@ Per a conciliació acreditada, l'adaptador pot aportar `id_moviment`, `id_obliga
 Prepareu les dues exportacions en una carpeta privada fora del repositori. Amb `ferms` i des de l'arrel del repositori, indiqueu les rutes dels CSV, la data d'emissió i la data real de captura de les obligacions.
 
 ```powershell
-$python = 'C:/Users/gullonav/AppData/Local/miniconda3/envs/ferms/python.exe'
-& $python -B diagnostic_lloguer.py --obligacions $csvObligacions --moviments $csvMoviments `
-    --id-snapshot $idSnapshot --data-snapshot $dataCaptura --origen $dataEmissio --horitzo 12
+Set-Location 'C:\Users\gullonav\Documents\GitHub\finances-codex'
+$python = 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe'
+& $python -B .\diagnostic_lloguer.py --obligacions $csvObligacions --moviments $csvMoviments `
+    --id-snapshot $idSnapshot --data-snapshot $dataCaptura --origen $dataEmissio --horitzo 12 `
+    --sortida $zipLloguer
 ```
 
-La sortida només mostra recomptes. Reviseu LL-02–04 per veure la cobertura, LL-05 per localitzar duplicats, ambigüitats i desplaçaments i LL-06 per saber-ne la causa. Si cal revisar correspondències fila a fila, inspeccioneu localment `resultat.conciliacio` de la mateixa API mitjançant la referència ordinal de la lectura; es pot inspeccionar `resultat.carrecs` per contrastar imports programats i pendents. Feu servir `--moviments-disponibles-des-de` quan conegueu la disponibilitat del snapshot, `--excloure-mes YYYY-MM` per declarar buits i `--signe-sortida -1` quan el registre acrediti sortides negatives. Els CSV privats poden contenir identificadors i imports. Manteniu tant les entrades com els resultats detallats fora del repositori. T19 ha validat el procediment amb dades sintètiques.
+Assigneu les rutes dels dos CSV i un identificador intern a `$idSnapshot`. `$dataCaptura` i `$dataEmissio` tenen format `YYYY-MM-DD`. `$zipLloguer` és una ruta amb extensió `.zip` en una carpeta privada existent fora del repositori. El ZIP es publica mitjançant substitució atòmica a la ruta escollida. Si ometeu `--sortida`, el CLI mostra els mateixos recomptes a la consola i no escriu el ZIP. Feu servir `--moviments-disponibles-des-de` quan conegueu la disponibilitat del snapshot, `--excloure-mes YYYY-MM` per declarar buits i `--signe-sortida -1` quan el registre acrediti sortides negatives.
+
+| Fitxer al ZIP | Contingut |
+|---|---|
+| `LL-01_calendari_carrecs.csv` | Línies per càrrec i obligació, mesos base i objectiu, naturalesa, imports programats, aplicats i pendents, disponibilitat, vigència, estat i motiu. |
+| `LL-02_previsio_concepte.csv` | Una fila per mes i concepte, amb import complet o subtotal conegut, estat, zero estructural, procedència i causes. |
+| `LL-03_totals_mensuals.csv` | Total o subtotal de Lloguer, disponibilitat i extraordinaris pendents per mes. |
+| `LL-04_acumulats.csv` | Total o subtotal des d'H1 fins a H3, H6 i H12, segons la finestra disponible. |
+| `LL-05_conciliacio.csv` | Una fila per moviment diagnosticat amb àlies, mes de registre i previst, import signat per a moviments no exclosos, import aplicat, candidatures, desplaçament en mesos, estat i motiu. |
+| `LL-06_incidencies_conciliacio.csv` | Recompte de moviments per parella d'estat i motiu. `sense_incidencia` representa un motiu buit. |
+| `manifest.json` | Tasca, origen, horitzó, política R1 i tall, paràmetres efectius, versió de l'esquema i de l'export, SHA-256 dels CSV llegits i del codi, versions de l'entorn i inventari amb nombre de files per taula. L'ID opac del snapshot deriva de l'empremta del CSV d'obligacions i la data de captura. |
+
+El ZIP és reproduïble byte a byte amb les mateixes dades, paràmetres, codi i versions de l'entorn. Els CSV són UTF-8 amb BOM, imports decimals en EUR i arrays JSON per a llistes de causes o candidatures. Una cel·la d'import buida és absència; un zero conserva el seu valor i l'estat que indica si és estructural. Els àlies d'obligació, càrrec, versió, moviment i conceptes no canònics tenen abast dins del ZIP. Es conserven les cinc etiquetes canòniques de Lloguer. El detall original de conciliació, inclosos el dia de registre i la referència a la fila font, és a `resultat.conciliacio` de l'API local. Manteniu els CSV d'entrada i el ZIP fora del repositori, ja que els imports exportats també són informació privada.
 
 ### Fase següent per a IBI i assegurança
 

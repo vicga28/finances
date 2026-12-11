@@ -3,9 +3,12 @@
 import csv
 from datetime import date
 from decimal import Decimal
+from hashlib import sha256
+import json
 from pathlib import Path
 from tempfile import gettempdir
 from uuid import uuid4
+from zipfile import ZipFile
 
 import pandas as pd
 import pytest
@@ -201,6 +204,14 @@ def test_calendari_desconegut_i_rebut_confirmat_amb_excepcio():
     assert fila_carrec(resultat, "ibi:2027-03")["origen_import"] == "contractual"
 
 
+@pytest.mark.parametrize("interval", [3, 12])
+def test_cadencia_coneguda_amb_import_i_fase_desconeguts(interval):
+    resultat = predir([quota(interval_mesos=interval)])
+    mensual = resultat.mensual[resultat.mensual["concepte"] == "EVO Banc"]
+    assert mensual["import_eur"].isna().all()
+    assert mensual["motius"].tolist() == [("calendari_desconegut",)] * 12
+
+
 def test_extra_amb_import_o_mes_pendents_i_revision_conserva_identitat():
     files = [
         *cinc_quotes(),
@@ -359,6 +370,136 @@ def test_plantilla_csv_i_diagnostic_local_sense_imports(capsys, testdir_local):
     assert all(dada not in sortida for dada in ("alias-sintetic", "73.91", "73,91", "Comunitat", "2026-11-07"))
 
 
+def escriure_csv(cami, capcalera, files):
+    with cami.open("w", newline="", encoding="utf-8-sig") as fitxer:
+        writer = csv.DictWriter(fitxer, fieldnames=capcalera)
+        writer.writeheader()
+        writer.writerows(files)
+
+
+def arguments_export(carpeta, quotes, moviments):
+    obligacions = carpeta / "obligacions.csv"
+    registre = carpeta / "moviments.csv"
+    escriure_csv(obligacions, CAMPS_PLANTILLA, quotes)
+    escriure_csv(
+        registre, [*CAMPS_DATA, "id_carrec", "id_moviment", "Obs", "Compte"], moviments,
+    )
+    return [
+        "--obligacions", str(obligacions), "--moviments", str(registre),
+        "--id-snapshot", "snapshot-intern-sintetic", "--data-snapshot", "2027-01-05",
+        "--origen", "2027-01-15",
+    ]
+
+
+def llegir_taules_zip(cami):
+    with ZipFile(cami) as zip_:
+        manifest = json.loads(zip_.read("manifest.json"))
+        csvs = {
+            nom: list(csv.DictReader(zip_.read(entrada["csv"]).decode("utf-8-sig").splitlines()))
+            for nom, entrada in manifest["taules"].items()
+        }
+        assert zip_.namelist() == [*(f"{nom}.csv" for nom in csvs), "manifest.json"]
+        assert all(entrada.date_time == (1980, 1, 1, 0, 0, 0) for entrada in zip_.infolist())
+        continguts = b"\n".join(zip_.read(nom) for nom in zip_.namelist())
+    return manifest, csvs, continguts
+
+
+def test_export_zip_reproduible_minimitzat_i_coherent(capsys, testdir_local):
+    nom_privat = "=CONCEPTE-PRIVAT-SINTETIC"
+    codi_extra = "extra-intern-sintetic"
+    codi_moviment = "moviment-intern-sintetic"
+    nota = "nota-privada-sintetica"
+    compte = "numero-compte-sintetic"
+    quotes = [
+        *cinc_quotes(),
+        quota("altre", nom_privat, import_eur="0.00"),
+        excepcio(codi_extra, "extra", obligacio="com", mes_carrec="2027-04"),
+        excepcio("extra-personal-sintetic", "extra", obligacio="altre", concepte=nom_privat,
+                 mes_carrec="2027-02", import_eur="1.25"),
+    ]
+    moviments = [
+        moviment("2026-11-06", "42.10", id_carrec="hip:2027-02", id_moviment=codi_moviment, Obs=nota, Compte=compte),
+        moviment("2026-11-07", "-5.01", nom_privat),
+        moviment("2026-12-01", "89.23"),
+    ]
+    args = arguments_export(testdir_local, quotes, moviments)
+    resultat = predir(quotes, moviments)
+    main(args)
+    consola_sense_zip = capsys.readouterr().out
+    assert not list(testdir_local.glob("*.zip"))
+    desti = testdir_local / "detall.zip"
+    altre = testdir_local / "detall-repetit.zip"
+    main([*args, "--sortida", str(desti)])
+    assert capsys.readouterr().out == consola_sense_zip
+    main([*args, "--sortida", str(altre)])
+    assert desti.read_bytes() == altre.read_bytes()
+
+    manifest, csvs, continguts = llegir_taules_zip(desti)
+    assert tuple(csvs) == (
+        "LL-01_calendari_carrecs", "LL-02_previsio_concepte", "LL-03_totals_mensuals",
+        "LL-04_acumulats", "LL-05_conciliacio", "LL-06_incidencies_conciliacio",
+    )
+    assert manifest["tasca"] == "FIN-B06-T19.2a"
+    assert manifest["origen"] == "2027-01-15"
+    assert manifest["horitzo"] == 12
+    assert manifest["politica_moviments"] == "R1"
+    assert manifest["darrer_mes_admes"] == "2026-11"
+    assert manifest["data_snapshot"] == "2027-01-05"
+    assert manifest["versio_esquema"] == manifest["versio_export"] == 1
+    assert manifest["id_snapshot"].startswith("snapshot-")
+    assert manifest["sha256_fonts"] == {
+        nom: sha256((testdir_local / f"{nom}.csv").read_bytes()).hexdigest()
+        for nom in ("obligacions", "moviments")
+    }
+    assert "diagnostic_lloguer.py" in manifest["sha256_codi"]
+    for nom, empremta in manifest["sha256_codi"].items():
+        assert empremta == sha256(Path(__file__).with_name(nom).read_bytes()).hexdigest()
+    assert set(manifest["versions_entorn"]) >= {"python", "pandas", "numpy", "zlib"}
+    assert {nom: entrada["files"] for nom, entrada in manifest["taules"].items()} == {
+        nom: len(files) for nom, files in csvs.items()
+    }
+
+    for taula, files in zip(
+        (resultat.carrecs, resultat.mensual, resultat.conjunt, resultat.acumulats), csvs.values(),
+    ):
+        assert len(taula) == len(files)
+        for esperada, llegida in zip(taula.to_dict("records"), files):
+            for camp in ("estat", "import_eur", "subtotal_conegut_eur", "zero_estructural"):
+                if camp in esperada:
+                    assert llegida[camp] == ("" if esperada[camp] is None else str(esperada[camp]))
+
+    calendari, mensual, totals, acumulats, diag, incidencies = csvs.values()
+    assert {fila["estat"] for fila in totals} >= {"disponible", "parcial"}
+    abril = next(fila for fila in totals if fila["mes_objectiu"] == "2027-04")
+    assert abril["import_eur"] == "" and Decimal(abril["subtotal_conegut_eur"]) > 0
+    extra, = json.loads(abril["extres_pendents"])
+    assert any(fila["id_carrec"] == extra and fila["estat"] == "absent" for fila in calendari)
+    assert any(fila["zero_estructural"] == "True" and Decimal(fila["import_eur"]) == 0 for fila in mensual)
+    assert [fila["horitzo"] for fila in acumulats] == ["3", "6", "12"]
+    assert diag[0]["mes_registre"] == "2026-11" and diag[0]["aplicat_eur"] == "42.10"
+    assert diag[1]["import_signat_eur"] == "-5.01" and diag[2]["import_signat_eur"] == ""
+    assert any(
+        fila["id_carrec"] == diag[0]["id_carrec"] and fila["aplicat_registre_eur"] == diag[0]["aplicat_eur"]
+        for fila in calendari
+    )
+    assert sum(int(fila["files"]) for fila in incidencies) == len(diag)
+    for privat in (nom_privat, codi_moviment, codi_extra, nota, compte, "hip:2027-02", "hip-v1",
+                   "2026-11-06", "import_original", "referencia_fila", "snapshot-intern-sintetic", testdir_local.name):
+        assert privat.encode("utf-8") not in continguts
+    assert any(fila["concepte"].startswith("concepte-") for fila in mensual)
+
+
+def test_export_zip_taules_buides_i_sortida_protegida(testdir_local):
+    args = arguments_export(testdir_local, [], [])
+    desti = testdir_local / "detall.zip"
+    main([*args, "--horitzo", "1", "--sortida", str(desti)])
+    _, taules, _ = llegir_taules_zip(desti)
+    assert [len(files) for files in taules.values()] == [0, 5, 1, 0, 0, 0]
+    with pytest.raises(SystemExit) as error:
+        main([*args, "--sortida", str(Path(__file__).with_name("detall.zip"))])
+    assert error.value.code == 2
+
+
 @pytest.fixture
 def testdir_local():
     # Hereta els permisos del temporal compartit també al sandbox Windows.
@@ -367,6 +508,6 @@ def testdir_local():
     try:
         yield carpeta
     finally:
-        for fitxer in ("obligacions.csv", "moviments.csv"):
+        for fitxer in ("obligacions.csv", "moviments.csv", "detall.zip", "detall-repetit.zip"):
             (carpeta / fitxer).unlink(missing_ok=True)
         carpeta.rmdir()

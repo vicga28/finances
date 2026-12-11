@@ -1,6 +1,6 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T19.1) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T19.2a) a `feature/forecasting`.
 
 ## Objectiu
 
@@ -15,6 +15,8 @@ DEC-055 fixa `Llibreta_estalvis/DATA` com a registre, proposa `Llibreta_estalvis
 **Proves sintètiques de Codex amb `ferms`.** Focals T19, 30 superades. Compatibilitat focal de normalització i Serveis, 15 superades i una prova del CLI ZIP de Serveis deseleccionada. Cada tanda mostra l'avís d'AnyIO/pytest. L'avaluació amb dades reals, les suites analítica completa, d'`app_next` i transversal i els models estadístics de Lloguer queden pendents.
 
 **T19.1.** La prova sintètica del CLI ZIP de Serveis que s'havia deseleccionat ha passat individualment amb `ferms` i l'avís conegut d'AnyIO/pytest. La fixture temporal d'aquesta execució hereta els permisos de Windows. La prova i el codi predictiu es mantenen intactes.
+
+**T19.2a.** Export opcional i reproduïble LL-01–06 amb `manifest.json`, àlies interns i conciliació minimitzada. El diagnòstic conserva els recomptes anteriors i reutilitza l'exportador atòmic de Serveis. Proves amb `ferms`: 34 de Lloguer i 16 de compatibilitat de normalització i Serveis superades. [ZIP, esquema i exemples sintètics](LLOGUER_DISSENY_PREDICTIU.md#diagnòstic-local)
 
 ## FIN-B06-T18 — Inici de la fase predictiva de Lloguer
 

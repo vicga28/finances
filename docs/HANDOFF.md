@@ -2,10 +2,11 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T19.1, checkpoint local «Implement contractual rent forecasting and configuration» a partir de `3ef3a9dfa4c7873a5ba984ac6e1a05454e860e80`. Inclou T18, T18.1, T19 i la documentació pendent de T11.4.
+**Darrer treball del bloc 6** — FIN-B06-T19.2a, export ZIP reproduïble de Lloguer a partir de `bc2dbe7e9ade54705799f3f3eba198a2f8f66f32`, checkpoint contractual que inclou T18, T18.1, T19 i la documentació de T11.4.
 
 ## Current state
 
+- **T19.2a.** `diagnostic_lloguer.py --sortida` desa LL-01–06 i el manifest amb empremtes i àlies. L'exportador atòmic és compartit amb Serveis. 34 proves focals de Lloguer i 16 de normalització i Serveis superades amb dades sintètiques. [Procediment i taules exportades](LLOGUER_DISSENY_PREDICTIU.md#diagnòstic-local)
 - **T19.** Motor de projecció de Lloguer H1–H12 amb configuració versionada, conciliació signada i totals parcials. 30 proves focals sintètiques de Codex superades. DEC-055 estableix l'esquema de la futura fulla `Llibreta_estalvis/obligacions`. El diagnòstic local accepta els CSV injectats i la futura integració amb `app_next` correspon al Bloc 7. [Contracte operatiu de Lloguer](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t19--contracte-operatiu)
 - **T18.** Inici de Lloguer amb auditoria estàtica i disseny. El primer increment proposat és el calendari contractual amb vigència i disponibilitat as-of, abans d'estimar quotes desconegudes. Es mantenen agrupades les confirmacions amb el propietari. [Auditoria i disseny de Lloguer](LLOGUER_DISSENY_PREDICTIU.md)
 - **T11.4.** Primera emissió operativa de Serveis per a 2027 completada segons el propietari. Origen 11/12/2026, R1, registre original, H1–H12, tall a octubre de 2026 i EXP-36 de T09 compatible. La primera versió de Serveis continua tancada. [Controls d'emissió](BLOCK_06_STATUS.md#fin-b06-t114--primera-emissió-operativa-de-serveis)

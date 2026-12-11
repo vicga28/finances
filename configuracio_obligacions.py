@@ -210,20 +210,25 @@ def configurar_obligacions(files: pd.DataFrame, *, id_snapshot: str, data_snapsh
     return ConfiguracioObligacions(id_snapshot, data_snapshot, tuple(files_per_id.values()))
 
 
+def llegir_files_csv(fitxer) -> pd.DataFrame:
+    """Adapta un flux de text CSV conservant el contingut de les cel·les."""
+    lector = csv.reader(fitxer)
+    capcalera = next(lector, [])
+    if not capcalera or len(capcalera) != len(set(capcalera)):
+        raise ValueError("cal una capçalera CSV vàlida i sense duplicitats")
+    files = []
+    for numero, fila in enumerate(lector, start=2):
+        if fila and len(fila) != len(capcalera):
+            raise ValueError(f"Longitud incorrecta a la fila CSV {numero}")
+        if fila:
+            files.append(fila)
+    return pd.DataFrame(files, columns=capcalera)
+
+
 def llegir_csv_local(cami) -> pd.DataFrame:
-    """Llegeix només el fitxer indicat. Conserva el contingut textual de les cel·les."""
+    """Llegeix només el fitxer indicat."""
     with Path(cami).open(encoding="utf-8-sig", newline="") as fitxer:
-        lector = csv.reader(fitxer)
-        capcalera = next(lector, [])
-        if not capcalera or len(capcalera) != len(set(capcalera)):
-            raise ValueError("cal una capçalera CSV vàlida i sense duplicitats")
-        files = []
-        for numero, fila in enumerate(lector, start=2):
-            if fila and len(fila) != len(capcalera):
-                raise ValueError(f"Longitud incorrecta a la fila CSV {numero}")
-            if fila:
-                files.append(fila)
-        return pd.DataFrame(files, columns=capcalera)
+        return llegir_files_csv(fitxer)
 
 
 def carregar_obligacions_csv(cami, *, id_snapshot: str, data_snapshot) -> ConfiguracioObligacions:
