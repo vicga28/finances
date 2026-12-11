@@ -8,7 +8,7 @@ import pytest
 
 from diagnostic_ingressos import TAULA_APTITUD, TAULA_METRIQUES, TAULA_MENSUAL, avaluar_i_emetre, main
 from previsio_ingressos import (
-    BASE, ESTACIONAL, SELECCIO_INICIAL, ZERO_RESIDUAL, llegir_canvis, predir_ingressos, preparar_font_ingressos,
+    BASE, ESTACIONAL, HIBRID, SELECCIO_INICIAL, ZERO_RESIDUAL, llegir_canvis, predir_ingressos, preparar_font_ingressos,
 )
 from temporalitat_registre import ContradiccioTemporal
 
@@ -97,6 +97,86 @@ def test_no_extrapola_dos_pics_anuals_de_magnitud_incompatible():
     files += [moviment("2024-04", "28"), moviment("2025-04", "55"), moviment("2026-04", "600")]
     resultat, _ = predir_ingressos(font(files), origen="2026-12-11")
     assert punt(resultat, "2027-04").complement_inferit_eur == 0
+
+
+def test_hibrid_usa_un_exces_admissible_i_prioritza_recurrencia_i_canvis_acreditats():
+    files = mensual("2024-01", "2026-10")
+    files += [moviment("2024-04", "80"), moviment("2025-04", "100"),
+              moviment("2024-07", "25", "Complement sintètic"),
+              moviment("2024-04", "42", naturalesa="regularització"),
+              moviment("2024-08", "80", naturalesa="extraordinari_puntual")]
+    canvis = llegir_canvis([{"disponible_des_de": "2025-02-15", "data_efectiva": "2025-04-01",
+                            "increment_mensual_net_eur": "15"}])
+    preparada = font(files)
+    original, _ = predir_ingressos(preparada, origen="2025-03-01", canvis=canvis)
+    nou, _ = predir_ingressos(preparada, origen="2025-03-01", canvis=canvis, model_nomina=HIBRID)
+    assert punt(original, "2025-04").prediccio_eur == 115
+    abans = punt(nou, "2025-04")
+    assert abans.prediccio_eur == 195 and abans.ajust_acreditat_eur == 15
+    assert abans.paga_inferida_eur == abans.import_estacional_provisional_eur == 80
+    assert abans.n_paga == 1 and abans.suport_paga == "estacional_provisional"
+    assert str(abans.mes_referencia_provisional) == "2024-04"
+    complement = punt(nou, "2025-07")
+    assert complement.complement_inferit_eur == 25 and complement.n_complement == 1
+    puntual = punt(nou, "2025-08")
+    assert puntual.prediccio_eur == 115 and puntual.suport_paga == "sense_evidencia_suficient"
+    despres, _ = predir_ingressos(preparada, origen="2026-03-01", model_nomina=HIBRID)
+    consolidat = punt(despres, "2026-04")
+    assert consolidat.prediccio_eur == 190 and consolidat.n_paga == 2
+    assert consolidat.suport_paga == "recurrencia_inferida"
+    assert pd.isna(consolidat.import_estacional_provisional_eur)
+
+
+def test_hibrid_no_barreja_fonts_salarials():
+    files = mensual("2024-01", "2024-09", concepte="Font anterior")
+    files += [moviment("2024-07", "80", "Font anterior")]
+    files += mensual("2024-10", "2026-10", concepte="Font vigent")
+    resultat, _ = predir_ingressos(font(files), origen="2025-06-01", model_nomina=HIBRID)
+    juliol = punt(resultat, "2025-07")
+    assert str(juliol.inici_regim_salarial) == "2024-10"
+    assert juliol.prediccio_eur == 100 and pd.isna(juliol.mes_referencia_provisional)
+
+
+def test_hibrid_respecta_tall_r1_disponibilitat_i_exclusions():
+    files = mensual("2024-01", "2026-10")
+    files += [moviment("2024-10", "80", data_disponibilitat="2025-08-02")]
+    preparada = font(files)
+    for origen in ("2024-11-01", "2025-08-01"):
+        resultat, _ = predir_ingressos(preparada, origen=origen, model_nomina=HIBRID)
+        assert punt(resultat, "2025-10").prediccio_eur == 100
+    resultat, _ = predir_ingressos(preparada, origen="2025-08-02", model_nomina=HIBRID)
+    assert punt(resultat, "2025-10").prediccio_eur == 180
+    exclos, _ = predir_ingressos(preparada, origen="2025-08-02", model_nomina=HIBRID, excloure_mes_r1=["2024-10"])
+    assert punt(exclos, "2025-10").prediccio_eur == 100
+    # Una observació ja disponible encara pot estar fora del tall nominal R1.
+    immediata = font(files[:-1] + [moviment("2024-10", "80")])
+    fora_tall, _ = predir_ingressos(immediata, origen="2024-11-01", model_nomina=HIBRID)
+    assert punt(fora_tall, "2025-10").prediccio_eur == 100
+
+
+def test_hibrid_quantifica_biaix_atribuible_als_components_en_mostres_aparellades():
+    files = mensual("2024-01", "2026-10")
+    for any_ in (2024, 2025):
+        files += [moviment(f"{any_}-04", "80"), moviment(f"{any_}-07", "90"), moviment(f"{any_}-10", "75")]
+    taula = avaluar(files, origen_des_de="2025-02", origen_fins="2025-02")[TAULA_METRIQUES]
+    camps = dict(categoria="Nomina", finestra="acumulada", fase="desenvolupament")
+    for h, omes in ((3, 80), (6, 170), (12, 245)):
+        base = cas(taula, HIBRID, h, model_referencia=BASE, suport_recurrencia_origen="tots", **camps)
+        parell = cas(taula, HIBRID, h, model_referencia=SELECCIO_INICIAL,
+                     suport_recurrencia_origen="sense_recurrencia_inferida", **camps)
+        assert parell.n_aparellats == base.n_aparellats == parell.n_aparellats_amb_estacional_provisional == 1
+        assert parell.biaix_referencia_eur == -omes and parell.biaix_aparellat_eur == 0
+        assert parell.delta_biaix_eur == omes and parell.delta_mae_eur == -omes
+    abril = cas(taula, HIBRID, 2, model_referencia=SELECCIO_INICIAL, suport_recurrencia_origen="tots",
+                categoria="Nomina", finestra="mensual", fase="desenvolupament")
+    assert abril.delta_biaix_eur == 80
+    altra = avaluar(files, origen_des_de="2026-03", origen_fins="2026-04")[TAULA_METRIQUES]
+    validacio = altra.loc[altra.model.eq(HIBRID)]
+    assert "amb_recurrencia_inferida" in set(validacio.suport_recurrencia_origen)
+    assert set(validacio.fase) == {"validacio_temporal_inspeccionada"}
+    claus = ["finestra", "fase", "gra", "id_categoria", "inici_regim_salarial", "horitzo", "model",
+             "model_referencia", "suport_recurrencia_origen"]
+    assert not validacio.duplicated(claus).any()
 
 
 def test_canvi_sostingut_i_medianes_del_regim_vigent():
@@ -248,7 +328,8 @@ def test_zip_reproduible_privacitat_i_creacio_exclusiva(tmp_path, separador, imp
     assert primer.read_bytes() == segon.read_bytes()
     with ZipFile(primer) as zip_:
         manifest = json.loads(zip_.read("manifest.json"))
-        assert manifest["tasca"] == "FIN-B06-T29" and len(manifest["taules"]) == 4
+        assert manifest["tasca"] == "FIN-B06-T29.2" and len(manifest["taules"]) == 4
+        assert manifest["comparadors_hibrid"] == [BASE, SELECCIO_INICIAL]
         assert manifest["parametres"]["model_nomina"] == SELECCIO_INICIAL
         files = "\n".join(zip_.read(nom).decode("utf-8-sig") for nom in zip_.namelist())
         assert "Concepte confidencial" not in files and "Categoria confidencial" not in files

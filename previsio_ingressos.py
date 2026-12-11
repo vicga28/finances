@@ -26,15 +26,17 @@ PUNTUALS = {"regularitzacio", "extraordinari_puntual"}
 NO_ORDINARIS = PUNTUALS | {"devolucio", "compensacio", "moviment_diners"}
 BASE = "mitjana_12"
 ESTACIONAL = "mateix_mes_any_anterior"
-ESTRUCTURALS = {"estructura_mediana_3": 3, "estructura_mediana_6": 6}
-MODELS = (BASE, ESTACIONAL, *ESTRUCTURALS)
 SELECCIO_INICIAL = "estructura_mediana_3"
+HIBRID = "estructura_mediana_3_estacional"
+ESTRUCTURALS = {SELECCIO_INICIAL: 3, "estructura_mediana_6": 6, HIBRID: 3}
+MODELS = (BASE, ESTACIONAL, *ESTRUCTURALS)
 ZERO_RESIDUAL = "zero_hipotesi"
 TOTAL = "income"
 FINESTRES = (3, 6, 12)
 DESCOMPOSICIO = (
     "ordinari_observat_eur", "ajust_acreditat_eur", "paga_inferida_eur", "complement_inferit_eur",
     "puntual_projectat_eur", "n_ordinari", "n_paga", "n_complement",
+    "suport_paga", "suport_complement", "mes_referencia_provisional", "import_estacional_provisional_eur",
 )
 
 
@@ -250,6 +252,7 @@ class PerfilNomina:
     totals: dict
     ordinaris: dict
     recurrents: dict
+    excessos: dict
     canvi: pd.Period | None
     mesos_amb_exces: int
     n_puntuals: int
@@ -259,7 +262,7 @@ def _perfil_nomina(per_mes, tall, canvis):
     activa, inici, anteriors, pendent = _regim(per_mes)
     if activa is None or pendent is not None or per_mes.get(None):
         estat = "font_salarial_pendent" if pendent is not None or activa is None else "registre_ambigu"
-        return PerfilNomina(activa, inici, estat, {}, {}, {}, None, 0, 0)
+        return PerfilNomina(activa, inici, estat, {}, {}, {}, {}, None, 0, 0)
     totals, principals, components = {}, [], {}
     parcials = {canvi.mes - 1 for canvi in canvis if canvi.efectiu.day > 1}
     for mes in sorted(m for m in per_mes if m is not None and m >= inici):
@@ -278,12 +281,14 @@ def _perfil_nomina(per_mes, tall, canvis):
 
     ordinaris, nivells, canvi = _nivells(principals)
     observacions = defaultdict(list)
+    excessos = {}
     puntuals = set()
     for mes, principal in principals:
         ratio = (principal + components[mes] - nivells[mes]) / nivells[mes]
         if Decimal(".05") <= ratio <= Decimal("1.5"):
             component = "paga" if ratio >= Decimal(".6") else "complement"
             observacions[mes.month, component].append((mes, ratio))
+            excessos[mes] = component, ratio
         elif ratio != ZERO:
             puntuals.add(mes)
         if totals[mes] != principal + components[mes]:
@@ -294,7 +299,7 @@ def _perfil_nomina(per_mes, tall, canvis):
         puntuals.update(mes for mes, _ in mostres if mes not in mesos_recurrents)
     ordinaris = {mes: v for mes, v in ordinaris.items() if canvi is None or mes >= canvi}
     estat = "font_salarial_vigent" if ordinaris and max(ordinaris) >= tall - 3 else "nivell_ordinari_sense_suport_recent"
-    return PerfilNomina(activa, inici, estat, totals, ordinaris, recurrents, canvi,
+    return PerfilNomina(activa, inici, estat, totals, ordinaris, recurrents, excessos, canvi,
                         sum(map(len, observacions.values())), len(puntuals))
 
 
@@ -323,7 +328,22 @@ def _punt_nomina(perfil, model, mes, tall, canvis):
         "paga_inferida_eur": paga * base, "complement_inferit_eur": complement * base,
         "puntual_projectat_eur": ZERO, "n_ordinari": n,
         "n_paga": len(mesos_paga), "n_complement": len(mesos_complement),
+        "suport_paga": "recurrencia_inferida" if mesos_paga else "sense_evidencia_suficient",
+        "suport_complement": "recurrencia_inferida" if mesos_complement else "sense_evidencia_suficient",
     }
+    anterior = mes - 12
+    # Cada excés mensual és un únic senyal. Una recurrència ja inferida té prioritat.
+    if model == HIBRID and not (mesos_paga or mesos_complement) and anterior <= tall:
+        provisional = perfil.excessos.get(anterior)
+        if provisional is not None:
+            component, ratio = provisional
+            import_provisional = ratio * base
+            camp_import = "paga_inferida_eur" if component == "paga" else "complement_inferit_eur"
+            detall.update({
+                camp_import: import_provisional,
+                f"n_{component}": 1, f"suport_{component}": "estacional_provisional",
+                "mes_referencia_provisional": anterior, "import_estacional_provisional_eur": import_provisional,
+            })
     return ordinari + detall["paga_inferida_eur"] + detall["complement_inferit_eur"], detall
 
 
@@ -368,6 +388,7 @@ class OrigenIngressos:
     categories: dict
     punts: dict
     detall_nomina: dict
+    mesos_amb_estacional_provisional: set
     aptitud: dict
 
 
@@ -383,6 +404,7 @@ def calcular_origen(font, origen, rang, exclosos, canvis, model_nomina):
     mesos = pd.period_range(periode + 1, periods=12, freq="M")
     anual = pd.period_range(tall - 11, tall, freq="M")
     punts, detall, aptitud = {}, {}, {}
+    mesos_amb_estacional_provisional = set()
     font_visible = font.disponible is None or font.disponible <= origen
     for cat, per_mes in sorted(grups.items()):
         noves = _recurrencia_residual(per_mes, tall) if cat != NOMINA else 0
@@ -403,6 +425,8 @@ def calcular_origen(font, origen, rang, exclosos, canvis, model_nomina):
                 candidats = {model: _punt_nomina(perfil, model, mes, tall, canvis) for model in MODELS}
                 punts[cat][mes] = {model: valor for model, (valor, _) in candidats.items()}
                 detall[mes] = candidats[model_nomina][1]
+                if candidats[HIBRID][1].get("mes_referencia_provisional") is not None:
+                    mesos_amb_estacional_provisional.add(mes)
             else:
                 punts[cat][mes] = {
                     ZERO_RESIDUAL: ZERO if estat == "residual_no_recurrent" else None,
@@ -424,7 +448,7 @@ def calcular_origen(font, origen, rang, exclosos, canvis, model_nomina):
             **{f"{naturalesa}_observat_eur": imports[naturalesa] if naturaleses[naturalesa] else None
                for naturalesa in NATURALESES},
         }
-    return OrigenIngressos(origen, tall, perfil, grups, punts, detall, aptitud)
+    return OrigenIngressos(origen, tall, perfil, grups, punts, detall, mesos_amb_estacional_provisional, aptitud)
 
 
 def comprovar_origen(font, origen, cobertura_r1_des_de, cobertura_r1_fins, excloure_mes_r1, model_nomina):
@@ -469,7 +493,8 @@ def emetre(context, model_nomina):
                 "gra": "categoria", "clau": cat, "categoria": _etiqueta(cat), "origen": context.origen,
                 "tall_nominal_r1": context.tall, "mes_objectiu": mes, "horitzo": h,
                 "model_assignat": seleccionat, "model_efectiu": seleccionat if valor is not None else None,
-                "procedencia": ("DATA_R1_recurrencia_inferida" if cat == NOMINA and seleccionat in ESTRUCTURALS
+                "procedencia": ("DATA_R1_estructura_estacional" if seleccionat == HIBRID
+                                else "DATA_R1_recurrencia_inferida" if cat == NOMINA and seleccionat in ESTRUCTURALS
                                 else "DATA_R1_referencia_observada" if cat == NOMINA
                                 else "hipotesi_residual" if seleccionat else None),
                 "aptitud": estat if valor is not None or estat != "font_salarial_vigent"

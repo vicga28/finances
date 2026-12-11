@@ -21,7 +21,7 @@ from diagnostic_previsio_fixe import _llegir_moviments
 from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
 from historic_lloguer import finestra_cobertura
 from previsio_ingressos import (
-    BASE, FINESTRES, MODELS, NOMINA, SELECCIO_INICIAL, TOTAL, ZERO_RESIDUAL,
+    BASE, FINESTRES, HIBRID, MODELS, NOMINA, SELECCIO_INICIAL, TOTAL, ZERO_RESIDUAL,
     _etiqueta, _fonts_positives, _resum_real, _sumar, agrupar_ingressos, calcular_origen,
     comprovar_origen, emetre, llegir_canvis, preparar_font_ingressos,
 )
@@ -42,6 +42,7 @@ CAMPS_METRIQUES = (
     "cobertura_real", "cobertura_puntuacio_sobre_reals", "mae_eur", "rmse_eur", "biaix_eur",
     "model_referencia", "n_aparellats", "mae_aparellat_eur", "rmse_aparellat_eur", "biaix_aparellat_eur",
     "mae_referencia_eur", "rmse_referencia_eur", "biaix_referencia_eur", "delta_mae_eur",
+    "suport_recurrencia_origen", "n_aparellats_amb_estacional_provisional", "delta_biaix_eur",
 )
 
 
@@ -55,23 +56,25 @@ def _fase(mes):
 
 def _metriques(casos, empremta):
     files = []
-    for (finestra, fase, gra, cat, regim, h, model), mostres in casos.items():
-        prediccions = sum(punt is not None for punt, _, _, _ in mostres)
-        reals = sum(real is not None for _, real, _, _ in mostres)
-        avaluats = [(punt - real, None if base is None else base - real)
-                    for punt, real, base, comparable in mostres
+    for (finestra, fase, gra, cat, regim, h, model, referencia, suport), mostres in casos.items():
+        prediccions = sum(punt is not None for punt, _, _, _, _ in mostres)
+        reals = sum(real is not None for _, real, _, _, _ in mostres)
+        avaluats = [(punt - real, None if base is None else base - real, provisional)
+                    for punt, real, base, comparable, provisional in mostres
                     if comparable and punt is not None and real is not None]
-        aparellats = [(error, base) for error, base in avaluats if base is not None]
-        mae, rmse, biaix = _errors([error for error, _ in avaluats])
-        mae_a, rmse_a, biaix_a = _errors([error for error, _ in aparellats])
-        mae_b, rmse_b, biaix_b = _errors([base for _, base in aparellats])
+        aparellats = [(error, base, provisional) for error, base, provisional in avaluats if base is not None]
+        mae, rmse, biaix = _errors([error for error, _, _ in avaluats])
+        mae_a, rmse_a, biaix_a = _errors([error for error, _, _ in aparellats])
+        mae_b, rmse_b, biaix_b = _errors([base for _, base, _ in aparellats])
         files.append((
             finestra, fase, gra, _alias(empremta, cat) if gra == "categoria" else TOTAL,
             _etiqueta(cat) if gra == "categoria" else "Income",
             regim, h, model, len(mostres), prediccions, reals, sum(m[3] for m in mostres), len(avaluats),
             proporcio(prediccions, len(mostres)), proporcio(reals, len(mostres)), proporcio(len(avaluats), reals),
-            mae, rmse, biaix, BASE, len(aparellats), mae_a, rmse_a, biaix_a, mae_b, rmse_b, biaix_b,
+            mae, rmse, biaix, referencia, len(aparellats), mae_a, rmse_a, biaix_a, mae_b, rmse_b, biaix_b,
             mae_a - mae_b if aparellats else None,
+            suport, sum(provisional for _, _, provisional in aparellats),
+            biaix_a - biaix_b if aparellats else None,
         ))
     return pd.DataFrame(files, columns=CAMPS_METRIQUES)
 
@@ -92,6 +95,10 @@ def _font_comparable(perfil, files, real):
     explicites = {fila.font for fila in files if fila.explicita and fila.font in totals}
     return perfil.font in totals and (
         not explicites or max(explicites, key=lambda font: (totals[font], font)) == perfil.font)
+
+
+def _suport_recurrencia(perfil):
+    return "amb_recurrencia_inferida" if perfil.recurrents else "sense_recurrencia_inferida"
 
 
 def _recollir_casos(casos, context, grups_reals, referencia, real_cobert):
@@ -123,17 +130,29 @@ def _recollir_casos(casos, context, grups_reals, referencia, real_cobert):
             punt = _sumar([conjunt[NOMINA].get(model), *residuals])
             per_serie["conjunt", TOTAL, regim, model][h] = punt, total, base, abast
 
+    suport = _suport_recurrencia(context.perfil)
     for (gra, cat, regim, model), mesos in per_serie.items():
-        for h, cas in mesos.items():
-            casos["mensual", _fase(periode + h), gra, cat, regim, h, model].append(cas)
-        for h in FINESTRES:
-            fases = {_fase(periode + pas) for pas in range(1, h + 1)}
-            if len(fases) != 1 or None in fases:
-                continue
-            finestra = [mesos.get(pas, (None, None, None, False)) for pas in range(1, h + 1)]
-            punts, reals, bases, abast = zip(*finestra)
-            casos["acumulada", fases.pop(), gra, cat, regim, h, model].append(
-                (_sumar(punts), _sumar(reals), _sumar(bases), all(abast)))
+        hibrid = model == HIBRID
+        referencies = (BASE, SELECCIO_INICIAL) if hibrid else (BASE,)
+        cohorts = ("tots", suport) if hibrid else ("tots",)
+        for referencia in referencies:
+            mostres = {}
+            for h, (punt, real, base, abast) in mesos.items():
+                if referencia == SELECCIO_INICIAL:
+                    base = per_serie[gra, cat, regim, referencia][h][0]
+                provisional = hibrid and periode + h in context.mesos_amb_estacional_provisional
+                mostres[h] = punt, real, base, abast, provisional
+                for cohort in cohorts:
+                    casos["mensual", _fase(periode + h), gra, cat, regim, h, model, referencia, cohort].append(mostres[h])
+            for h in FINESTRES:
+                fases = {_fase(periode + pas) for pas in range(1, h + 1)}
+                if len(fases) != 1 or None in fases:
+                    continue
+                finestra = [mostres.get(pas, (None, None, None, False, False)) for pas in range(1, h + 1)]
+                punts, reals, bases, abast, provisionals = zip(*finestra)
+                acumulat = _sumar(punts), _sumar(reals), _sumar(bases), all(abast), any(provisionals)
+                for cohort in cohorts:
+                    casos["acumulada", _fase(periode + h), gra, cat, regim, h, model, referencia, cohort].append(acumulat)
 
 
 def _aptitud(context, empremta, tipus):
@@ -151,6 +170,8 @@ def _aptitud(context, empremta, tipus):
                 mesos_amb_exces_candidat=perfil.mesos_amb_exces, mesos_puntuals=perfil.n_puntuals,
                 mesos_calendari_amb_paga=sum(c == "paga" for _, c in perfil.recurrents),
                 mesos_calendari_amb_complement=sum(c == "complement" for _, c in perfil.recurrents),
+                suport_recurrencia_origen=_suport_recurrencia(perfil),
+                punts_hibrids_amb_estacional_provisional=len(context.mesos_amb_estacional_provisional),
                 font_salarial_declarada=any(
                     fila.valida and fila.explicita and fila.font == perfil.font
                     for grup in context.categories[cat].values() for fila in grup),
@@ -242,7 +263,7 @@ def main(argv=None):
             "configuracio_obligacions.py", "normalitzacio_moviments.py", "diagnostic_descriptiu.py", "historic_lloguer.py",
         )
         manifest = {
-            "tasca": "FIN-B06-T29", "versio_export": 1, "politica": "R1", "font": "registre_original_DATA",
+            "tasca": "FIN-B06-T29.2", "versio_export": 2, "politica": "R1", "font": "registre_original_DATA",
             "unitat": "EUR_ingressos_positius_net", "desenvolupament_fins": str(FI_DESENVOLUPAMENT),
             "validacio_temporal_inspeccionada": [str(INICI_VALIDACIO), str(FI_VALIDACIO)],
             "disponibilitat_sense_data_individual": "proxy_R1",
@@ -252,6 +273,7 @@ def main(argv=None):
             "sha256_fonts": fonts, "sha256_codi": {nom: sha256((ROOT / nom).read_bytes()).hexdigest() for nom in moduls},
             "versions": {"python": platform.python_version(), "pandas": pd.__version__},
             "models_nomina": MODELS, "model_nomina_inicial_provisional": SELECCIO_INICIAL,
+            "comparadors_hibrid": (BASE, SELECCIO_INICIAL),
             "finestres": FINESTRES, "signe_error": "prediccio_menys_real",
         }
         with NamedTemporaryFile(dir=destinacio.parent, prefix=".ingressos-", suffix=".zip", delete=False) as fitxer:

@@ -1,14 +1,18 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T29) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T29.2) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
 
+## FIN-B06-T29.1 i T29.2 — Validació tècnica i ajust de nòmina
+
+El propietari confirma 48/48 punts, 12/12 totals i 3/3 acumulats complets, claus úniques, empremta de DATA coincident amb T27 i identificació correcta del règim vigent. Tres mesos tenen pagues inferides amb dues observacions de suport cadascun. T29.2 comprova amb dades sintètiques l'efecte d'ometre les pagues amb una sola observació admissible i avalua un únic híbrid que incorpora aquest excés provisional. El biaix atribuïble en dades reals, la comparació d'acumulats i la selecció definitiva queden pendents del nou ZIP privat. [Validació i procediment](INGRESSOS_OPERATIUS.md#t291-i-t292)
+
 ## FIN-B06-T28, T28.1 i T29 — Primera versió operativa d'Ingressos
 
-El propietari comunica que la nòmina representa el 99,80% dels ingressos recents, amb canvi de font a finals de 2023 i la recurrència pràctica equivalent a 15 pagues. T29 emet punts R1 H1–H12 i acumulats H3/H6/H12 amb estimació de components, canvis acreditats opcionals, referència zero dels residuals i avís per a categories pendents. La tria provisional és la mediana de tres observacions ordinàries amb components inferits. Els triennis queden pendents d'acreditació. La validació de maig–octubre de 2026 queda separada de la selecció inicial. La verificació de Codex és sintètica i el contrast privat queda pendent. [Contracte, limitacions i ordre local](INGRESSOS_OPERATIUS.md)
+El propietari comunica que la nòmina representa el 99,80% dels ingressos recents, amb canvi de font a finals de 2023 i la recurrència pràctica equivalent a 15 pagues. T29 emet punts R1 H1–H12 i acumulats H3/H6/H12 amb estimació de components, canvis acreditats opcionals, referència zero dels residuals i avís per a categories pendents. La tria provisional és la mediana de tres observacions ordinàries amb components inferits. Els triennis queden pendents d'acreditació. La validació de maig–octubre de 2026 queda separada de la selecció inicial. [Contracte, limitacions i ordre local](INGRESSOS_OPERATIUS.md)
 
 ## FIN-B06-T26.3, T27 i T27.1 — Primera versió operativa d'Oci
 

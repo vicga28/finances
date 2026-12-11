@@ -2,13 +2,13 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T29, a partir del checkpoint `d34837f`.
+**Darrer treball del bloc 6** — FIN-B06-T29.2, a partir del checkpoint `659bd0d`.
 
 ## Current state
 
 - **T24.3.** El propietari comunica 60/60 punts de Lloguer, 48/48 de Serveis, 12/12 totals mensuals i 3/3 acumulats complets, zero categories sense motor, 216/216 comparacions coincidents i les 16 taules de Lloguer idèntiques a T20.1. Primera versió operativa de Fixe tancada. L'acreditació històrica de disponibilitat i l'interval conjunt continuen oberts. [Controls i procedència](FIXE_OPERATIU.md#lectura-i-validació)
 - **T27.1.** Primera versió operativa d'Oci tancada. El propietari confirma 132/132 punts, 12/12 totals, 3/3 acumulats, zero categories sense predictor i coincidència d'empremta i contrast. El biaix positiu de desenvolupament, la validació inspeccionada, el solapament de finestres i l'interval conjunt continuen limitant l'evidència. [Tancament d'Oci](OCI_PREDICTIU.md#fin-b06-t271--tancament-operatiu)
-- **T29.** Motor independent d'Income amb R1, nòmina del règim vigent, tria provisional de mediana ordinària de tres observacions més components inferits, zero residual com a hipòtesi i totals amb cobertura explícita. T28 i T28.1 són conclusions comunicades pel propietari. Les proves de Codex són sintètiques. Pendent la primera execució real i la revisió de la tria. [Contracte i ordre local](INGRESSOS_OPERATIUS.md)
+- **T29.1 i T29.2.** El propietari confirma 48/48 punts d'Income, 12/12 totals, 3/3 acumulats i el règim vigent. La mediana de tres observacions ordinàries amb recurrència inferida té biaix aparellat negatiu en desenvolupament. T29.2 incorpora un candidat que aprofita l'excés admissible de l'any anterior quan falta suport de recurrència. La verificació de l'ajust és sintètica i la tria definitiva queda pendent. [Contracte i ordre local](INGRESSOS_OPERATIUS.md)
 - **T24.** Compositor R1 de Lloguer i Serveis amb total o subtotal mensual, acumulats H3/H6/H12, alerta de categories sense motor, traça independent i contrast amb els ZIPs originals. [Ordre PowerShell i criteris](FIXE_OPERATIU.md)
 - **T23.1.** El propietari confirma que Lloguer i Serveis cobreixen el 100% de Fixe a l'històric fins a octubre de 2026 i als darrers 12 mesos admissibles. T23 queda com a infraestructura descriptiva reutilitzable i es tanca l'ampliació de FX-01–10 per a Fixe. [Diagnòstic descriptiu](FIXE_DIAGNOSTIC.md)
 - **T22.1.** Captura, disponibilitat i cobertura del registre es validen per separat. Els resultats previs es conserven com a emissions arxivades i la suficiència de les seves metadades continua sense verificació. 78 proves focals i de compatibilitat de Codex amb `ferms`. [DEC-058](TECHNICAL_DECISIONS.md#dec-058--coherència-temporal-del-registre-fin-b06-t221)
@@ -40,7 +40,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-Executar T29 en local amb DATA i revisar les mètriques aparellades, els senyals de font i components i la completesa de l'emissió. Conservar les emissions de Fixe, Oci i Income per puntuar-les quan els reals siguin admissibles. La integració visual i l'accés directe a fonts requereixen coordinació amb el Bloc 7. [Ordre T29](INGRESSOS_OPERATIUS.md#ordre-powershell)
+Executar T29.2 en local amb els paràmetres de T29.1 i revisar el biaix i els acumulats aparellats de l'híbrid per grup de suport, abans de la tria definitiva. Conservar les emissions de Fixe, Oci i Income per puntuar-les quan els reals siguin admissibles. [Ordre T29.2](INGRESSOS_OPERATIUS.md#ordre-powershell-de-t292)
 
 ## References
 

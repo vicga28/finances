@@ -715,6 +715,12 @@ $base = Join-Path ([System.IO.Path]::GetTempPath()) ('fin-b06-t145-analitica-' +
 - **Focals T29.** 14 proves amb `ferms`, incloses les dues variants del CSV, captura i disponibilitat, canvis de font i nivell, components, residuals, puntuació i ZIP de creació exclusiva. L'ordre PowerShell documentada ha generat un ZIP sintètic amb els 12 totals mensuals i les cinc entrades correctes.
 - **Regressions directes.** 96 proves amb `ferms` a `test_diagnostic_oci.py`, `test_previsio_fixe.py`, `test_diagnostic_fixe.py`, `test_normalitzacio_moviments.py` i `test_previsio_lloguer.py`. Les dues tandes finals han donat codi 0 i l'avís conegut d'AnyIO/pytest amb directoris de prova exclusius i permisos heretats. La suite analítica completa, `app_next` i la transversal queden fora d'aquesta passada. L'emissió amb DATA i la selecció a partir del contrast real queden pendents.
 
+## 2026-12-11 — FIN-B06-T29.2 — Ajust focal del predictor de nòmina
+
+- Partida `659bd0d` a `feature/forecasting`, amb 40,84 GiB lliures i deu modificacions preexistents del Bloc 7. El propietari comunica els controls reals de T29.1 i el biaix aparellat negatiu en desenvolupament.
+- Una prova sintètica aparellada identifica la contribució de l'omissió d'excessos admissibles quan només hi ha una observació anterior. Els errors acumulats H3, H6 i H12 originals són −80, −170 i −245 EUR sintètics i l'híbrid els redueix a zero en aquest cas. La proporció real queda pendent. INC-P01 mostra el contrast amb els dos comparadors i els grups de suport. [Contracte i ordre local](INGRESSOS_OPERATIUS.md#t291-i-t292)
+- **Verificació amb `ferms`.** 18 proves focals i 96 regressions directes amb codi 0 i l'avís conegut d'AnyIO/pytest. Les regressions són a `test_diagnostic_oci.py`, `test_previsio_fixe.py`, `test_diagnostic_fixe.py`, `test_normalitzacio_moviments.py` i `test_previsio_lloguer.py`. En el cas sintètic de compatibilitat, les columnes prèvies de les quatre taules, els resultats dels quatre candidats existents i l'emissió per defecte coincideixen amb `659bd0d`. L'ordre PowerShell documentada genera el ZIP T29.2 amb dotze totals sintètics complets i cinc entrades.
+
 ## 2026-12-11 — FIN-B06-T26.2 — Ajust focal d'Oci
 
 - Partida `cf726776cef74b4f00f2c8216eba43e625f46936` a `feature/forecasting`, amb 41,17 GiB lliures i deu modificacions preexistents del Bloc 7 fora de l'abast. T26.1 és una execució real comunicada pel propietari.
