@@ -1,10 +1,14 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-11 (FIN-B06-T21.2 i T22) a `feature/forecasting`.
+**Actualitzat** el 2026-12-11 (FIN-B06-T22.1) a `feature/forecasting`.
 
 ## Objectiu
 
 Construir infraestructura analítica i models explicatius/predictius. La prioritat és predir els imports que sortiran efectivament del compte bancari cada mes. El cost atribuït als períodes de consum és una perspectiva complementària. No s'ha seleccionat cap model explicatiu com a guanyador operatiu.
+
+## FIN-B06-T22.1 — Robustesa temporal del registre
+
+Lloguer rebutja una declaració de cobertura posterior al tancament compatible amb la captura, així com files posteriors al límit temporal del snapshot quan la font és utilitzable. Serveis aplica el mateix control a la font operativa i admet metadades de captura a la puntuació de la reserva. Les convencions, els efectes sobre execucions prèvies i els codis de diagnòstic consten a [DEC-058](TECHNICAL_DECISIONS.md#dec-058--coherència-temporal-del-registre-fin-b06-t221). Codex ha verificat 78 proves sintètiques de Lloguer, Serveis i normalització amb `ferms`.
 
 ## FIN-B06-T21.2 i T22 — Primera versió operativa de Lloguer
 
@@ -14,7 +18,7 @@ El propietari comunica T20.1 amb 60/60 previsions disponibles per a 2027 i T21.1
 
 **Proves sintètiques de Codex amb `ferms`.** 50 proves focals de Lloguer i 407 de la suite analítica del Bloc 6, incloses les regressions de Serveis. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t212-i-t22--tancament-operatiu-de-lloguer)
 
-El Bloc 6 continua amb l'inventari de la resta de Fixe. L'accés directe a fonts i la integració visual de Lloguer requereixen coordinació amb el Bloc 7. Abans d'automatitzar la integració, cal validar la coherència temporal entre snapshot, dates de files i cobertura declarada. [Contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#contracte-per-al-futur-compositor-de-fixe) · [Diagnòstic proposat](PROJECT_STATUS.md#fase-següent--inventari-de-la-resta-de-fixe)
+El Bloc 6 continua amb l'inventari de la resta de Fixe. L'accés directe a fonts i la integració visual de Lloguer requereixen coordinació amb el Bloc 7. [Contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#contracte-per-al-futur-compositor-de-fixe) · [Diagnòstic de la resta de Fixe](PROJECT_STATUS.md#fase-següent--inventari-de-la-resta-de-fixe)
 
 ## FIN-B06-T20 — Estimacions d'IBI i assegurança
 

@@ -9,6 +9,8 @@ from decimal import Decimal
 
 import pandas as pd
 
+from temporalitat_registre import limit_captura, validar_cobertura
+
 from configuracio_obligacions import (
     ConfiguracioObligacions, FilaObligacio, clau_etiqueta, data_iso,
 )
@@ -412,6 +414,7 @@ def predir_lloguer(
     origen,
     horitzo: int = 12,
     snapshot_moviments_disponible_des_de=None,
+    snapshot_moviments_data_captura=None,
     mesos_moviments_exclosos=(),
     signe_sortida: int = 1,
     estimar: bool = True,
@@ -426,13 +429,17 @@ def predir_lloguer(
     if model_import not in SUPORT_IMPORT:
         raise ValueError("model d'import desconegut")
     cobertura = finestra_cobertura(cobertura_des_de, cobertura_fins)
+    captura = data_iso(snapshot_moviments_data_captura)
+    snapshot = data_iso(snapshot_moviments_disponible_des_de)
+    validar_cobertura(cobertura[1], limit_captura(captura, snapshot))
+    font_visible = snapshot is None or snapshot <= data_origen
     mes_origen = pd.Period(data_origen, freq="M")
     horitzons = [mes_origen + h for h in range(1, horitzo + 1)]
     tall = mes_origen - 2
     mesos_moviments_exclosos = tuple(mesos_moviments_exclosos)
     registres = normalitzar_lloguer(
         moviments, data_origen, tall, snapshot_moviments_disponible_des_de,
-        mesos_moviments_exclosos, signe_sortida,
+        mesos_moviments_exclosos, signe_sortida, captura_snapshot=captura,
     )
     files = [
         fila for fila in configuracio.visibles(data_origen)
@@ -459,8 +466,7 @@ def predir_lloguer(
     projeccio.sort(key=lambda carrec: (carrec.mes_objectiu is None, carrec.mes_objectiu, carrec.id_carrec))
     historic = fases = candidats = None
     if estimar:
-        snapshot = data_iso(snapshot_moviments_disponible_des_de)
-        cobertura_visible = (None, None) if snapshot is not None and snapshot > data_origen else cobertura
+        cobertura_visible = cobertura if font_visible else (None, None)
         historic = HistoricLloguer(registres, tall, mesos_moviments_exclosos, signe_sortida, cobertura_visible)
         projeccio, fases, candidats = _estimar_carrecs(projeccio, versions, files, historic, registres, model_import)
     obligacions, mensual, conjunt, acumulats = _resums(horitzons, projeccio, versions)
@@ -491,7 +497,9 @@ def predir_lloguer(
             **metadades, "data_snapshot": configuracio.data_snapshot,
             "files_visibles": tuple(fila.id_fila for fila in files),
             "horitzo": horitzo, "politica_moviments": "R1", "darrer_mes_admes": tall,
-            "snapshot_moviments_disponible_des_de": data_iso(snapshot_moviments_disponible_des_de),
+            "snapshot_moviments_disponible_des_de": snapshot,
+            "snapshot_moviments_data_captura": captura,
+            "estat_font_moviments": "admesa" if font_visible else "snapshot_no_disponible_a_origen",
             "mesos_moviments_exclosos": tuple(mesos_moviments_exclosos),
             "signe_sortida": signe_sortida, "moneda": "EUR",
             "objectiu": "mes_previst_sortida_bancaria" if estimar else "mes_previst_carrec_contractual",

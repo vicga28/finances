@@ -9,6 +9,8 @@ from math import sqrt
 
 import pandas as pd
 
+from temporalitat_registre import limit_captura, validar_cobertura
+
 from conciliacio_lloguer import normalitzar_lloguer
 from configuracio_obligacions import clau_etiqueta, data_iso
 from historic_lloguer import CONCEPTES, INTERVALS, MODELS, ZERO, HistoricLloguer, finestra_cobertura
@@ -116,7 +118,7 @@ def _prediccio_mensual(resultat, models):
             }
 
 
-def _real(historic, concepte, mes):
+def _real(historic, concepte, mes, font_visible):
     fila = historic.mesos.get((concepte, mes))
     cicle = historic.cicle_mes(concepte, mes)
     sortida = {
@@ -125,6 +127,9 @@ def _real(historic, concepte, mes):
     }
     if mes > historic.tall:
         return {**sortida, "motiu_real": "fora_del_tall_R1_real", "motiu_ocurrencia_real": "fora_del_tall_R1_real"}
+    if not font_visible:
+        motiu = "snapshot_no_disponible_a_avaluacio"
+        return {**sortida, "motiu_real": motiu, "motiu_ocurrencia_real": motiu}
     if fila is None:
         return {**sortida, "motiu_real": "fora_de_cobertura", "motiu_ocurrencia_real": "fora_de_cobertura"}
     motiu = "" if fila.sortida_neta is not None else fila.estat_cobertura
@@ -264,7 +269,8 @@ ESQUEMES_AVALUACIO = {
 def avaluar_lloguer(
     moviments, configuracio, *, origens, data_avaluacio, cobertura_des_de=None, cobertura_fins=None,
     horitzo=12, escenari="configuracio_asof", referencia_periodicitat=None,
-    snapshot_moviments_disponible_des_de=None, mesos_moviments_exclosos=(), signe_sortida=1,
+    snapshot_moviments_disponible_des_de=None, snapshot_moviments_data_captura=None,
+    mesos_moviments_exclosos=(), signe_sortida=1,
 ):
     """Emet mes a mes i avalua només contra mesos del real acreditats al tall R1."""
     dates = sorted({data for data in map(data_iso, origens) if data is not None})
@@ -277,14 +283,17 @@ def avaluar_lloguer(
             raise ValueError("cal una data de referència de la periodicitat no posterior a l'avaluació")
         configuracio = _configuracio_retrospectiva(configuracio, referencia, dates[0])
     cobertura = finestra_cobertura(cobertura_des_de, cobertura_fins)
+    captura = data_iso(snapshot_moviments_data_captura)
+    snapshot = data_iso(snapshot_moviments_disponible_des_de)
+    validar_cobertura(cobertura[1], limit_captura(captura, snapshot))
+    font_visible = snapshot is None or snapshot <= data_avaluacio
     mesos_moviments_exclosos = tuple(mesos_moviments_exclosos)
     tall = pd.Period(data_avaluacio, freq="M") - 2
     registres = normalitzar_lloguer(
         moviments, data_avaluacio, tall, snapshot_moviments_disponible_des_de, mesos_moviments_exclosos, signe_sortida,
-        auditar_tardans=True,
+        captura_snapshot=captura, auditar_tardans=True,
     )
-    snapshot = data_iso(snapshot_moviments_disponible_des_de)
-    if snapshot and snapshot > data_avaluacio:
+    if not font_visible:
         cobertura = (None, None)
     historic = HistoricLloguer(registres, tall, mesos_moviments_exclosos, signe_sortida, cobertura)
     reals = {}
@@ -295,12 +304,13 @@ def avaluar_lloguer(
             resultat = predir_lloguer(
                 moviments, configuracio, origen=origen, horitzo=horitzo, estimar=estimar,
                 snapshot_moviments_disponible_des_de=snapshot_moviments_disponible_des_de,
+                snapshot_moviments_data_captura=captura,
                 mesos_moviments_exclosos=mesos_moviments_exclosos, signe_sortida=signe_sortida,
             )
             models = MODELS if estimar else {concepte: ("sense_estimacions",) for concepte in INTERVALS}
             for mes, h, concepte, model, prediccio in _prediccio_mensual(resultat, models):
                 if (concepte, mes) not in reals:
-                    reals[concepte, mes] = _real(historic, concepte, mes)
+                    reals[concepte, mes] = _real(historic, concepte, mes, font_visible)
                 real = reals[concepte, mes]
                 prev_occ, real_occ = prediccio["ocurrencia_predita"], real["ocurrencia_real"]
                 import_prev, import_real = prediccio["prediccio_eur"], real["real_eur"]

@@ -2,11 +2,12 @@
 
 **Updated:** 2026-12-11
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T21.2 i T22. Checkpoint de codi de Lloguer `042953b`.
+**Darrer treball del bloc 6** — FIN-B06-T22.1, a partir de `01a882c`.
 
 ## Current state
 
-- **T21.2 i T22.** Primera versió operativa de Lloguer tancada sota DEC-057. Hipoteca i reformes per calendari contractual, Comunitat per quota vigent, IBI i assegurança amb `ultim_rebut` comparable. T20.1 per a 2027 i T21.1 retrospectiva són execucions privades comunicades pel propietari i revisades externament. La puntuació prospectiva i l'evidència per a intervals nominals queden obertes. La coherència temporal de snapshots i cobertura es comprova en preparar l'entrada, amb validació automàtica pendent. [Models, protocol i contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t212-i-t22--selecció-i-tancament-operatiu)
+- **T22.1.** Captura, disponibilitat i cobertura del registre es validen per separat. Els resultats previs es conserven com a emissions arxivades i la suficiència de les seves metadades continua sense verificació. 78 proves focals i de compatibilitat de Codex amb `ferms`. [DEC-058](TECHNICAL_DECISIONS.md#dec-058--coherència-temporal-del-registre-fin-b06-t221)
+- **T21.2 i T22.** Primera versió operativa de Lloguer tancada sota DEC-057. Hipoteca i reformes per calendari contractual, Comunitat per quota vigent, IBI i assegurança amb `ultim_rebut` comparable. T20.1 per a 2027 i T21.1 retrospectiva són execucions privades comunicades pel propietari i revisades externament. La puntuació prospectiva i l'evidència per a intervals nominals queden obertes. [Models, protocol i contracte de Fixe](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t212-i-t22--selecció-i-tancament-operatiu)
 - **Proves T22 de Codex amb `ferms`.** 50 focals de Lloguer i 407 de la suite analítica del Bloc 6 amb regressions de Serveis, totes amb codi 0. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t212-i-t22--tancament-operatiu-de-lloguer)
 - **T20.** El mode estimat exporta LL-01–16 amb inferència de fase i import R1. El mode contractual reprodueix LL-01–06. [Comandes i taules](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t20--estimacions-dibi-i-assegurança)
 - **T19.2b.** El propietari va crear la fulla privada i va executar el primer diagnòstic contractual. La revisió externa confirma claus úniques, tall R1 i subtotals parcials per imports pendents d'IBI i assegurança. [Resultats agregats i procedència](LLOGUER_DISSENY_PREDICTIU.md#fin-b06-t192b--primer-diagnòstic-contractual-amb-fonts-privades)

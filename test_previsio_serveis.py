@@ -35,6 +35,20 @@ def _movements():
     return pd.DataFrame(rows)
 
 
+def test_serveis_separa_captura_disponibilitat_i_cobertura():
+    dades = _movements()
+    resultat = predir_serveis(dades, origen=ORIGIN, snapshot_data_captura="2025-03-01")
+    pd.testing.assert_frame_equal(resultat.mensual, predir_serveis(dades, origen=ORIGIN).mensual)
+    with pytest.raises(ValueError, match="registre_posterior_a_snapshot"):
+        predir_serveis(dades, origen=ORIGIN, snapshot_data_captura="2025-01-02")
+    with pytest.raises(ValueError, match="disponibilitat_posterior_a_snapshot"):
+        predir_serveis(dades.assign(data_disponibilitat="2025-01-30"), origen=ORIGIN,
+                      snapshot_data_captura="2025-01-29")
+    with pytest.raises(ValueError, match="cobertura_incompatible_amb_snapshot"):
+        predir_serveis(dades, origen=ORIGIN, snapshot_data_captura="2025-01-31",
+                      completesa=CompletesaMoviments("2025-01", "2025-02-01", "sintetic"))
+
+
 def _sample(count=25):
     rows = []
     for service, delay in (("WiFi", 1), ("Electricitat", 1), ("Gas", 1), ("Aigua", 0)):

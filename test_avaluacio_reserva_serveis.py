@@ -17,6 +17,15 @@ def _movement(month, service, amount):
             "Categoria": "Serveis", "Concepte": service, "Import": amount}
 
 
+def test_puntuacio_serveis_rebutja_cobertura_posterior_a_captura():
+    dades = pd.DataFrame([_movement(pd.Timestamp("2026-10-01"), "WiFi", 30)])
+    with pytest.raises(ValueError, match="cobertura_incompatible_amb_snapshot"):
+        reserve._reals_mensuals(dades, {
+            "data_referencia": "2026-12-01", "mesos_complets": ["2026-10"],
+            "snapshot_data_captura": "2026-10-31",
+        })
+
+
 @pytest.fixture(scope="module")
 def inputs():
     rows = []

@@ -11,6 +11,7 @@ import pandas as pd
 
 from configuracio_obligacions import clau_etiqueta, data_iso, import_eur, mes_iso, text_cella
 from normalitzacio_moviments import preparar_moviments_economics
+from temporalitat_registre import limit_captura, validar_dates_captura
 
 
 _CAMPS_DATA = ("Any", "Mes", "Dia", "Tipus", "Categoria", "Concepte", "Import")
@@ -57,7 +58,8 @@ def _estat_moviment(registre, disponible, mes_registre, tall, exclosos, import_s
 
 
 def normalitzar_lloguer(
-    moviments, origen, tall, disponible_snapshot, mesos_exclosos, signe_sortida, *, auditar_tardans=False,
+    moviments, origen, tall, disponible_snapshot, mesos_exclosos, signe_sortida, *,
+    captura_snapshot=None, auditar_tardans=False,
 ):
     """Reutilitza el parseig del registre i conserva el valor i signe originals."""
     if type(signe_sortida) is not int or signe_sortida not in {-1, 1}:
@@ -65,6 +67,7 @@ def normalitzar_lloguer(
     if not moviments.columns.is_unique or not set(_CAMPS_DATA) <= set(moviments.columns):
         raise ValueError("calen les columnes de DATA sense duplicitats")
     disponible_snapshot = data_iso(disponible_snapshot)
+    limit = limit_captura(data_iso(captura_snapshot), disponible_snapshot)
     if disponible_snapshot is not None and disponible_snapshot > origen:
         return []
     exclosos = {mes_iso(valor) for valor in mesos_exclosos}
@@ -82,6 +85,11 @@ def normalitzar_lloguer(
             disponible = data_iso(fila.disponible_des_de) or date.min
         except ValueError:
             disponible = None
+        if limit is not None:
+            validar_dates_captura(
+                limit, registre_posterior=registre is not None and registre > limit,
+                disponibilitat_posterior=disponible is not None and disponible > limit,
+            )
         if registre is not None and registre > origen:
             continue
         if disponible is not None and disponible > origen:
@@ -101,6 +109,8 @@ def normalitzar_lloguer(
         naturalesa = clau_etiqueta(fila.naturalesa)
         mes_registre = pd.Period(registre, freq="M") if registre is not None else None
         estat, motiu = _estat_moviment(registre, disponible, mes_registre, tall, exclosos, import_signat, naturalesa)
+        if registre is not None and disponible is not None and date.min < disponible < registre:
+            estat, motiu = "exclos", "disponibilitat_anterior_al_registre"
         registres.append(Registre(
             fila.referencia_fila, text_cella(fila.id_moviment), text_cella(fila.id_obligacio),
             text_cella(fila.id_carrec), text_cella(fila.Concepte), registre,

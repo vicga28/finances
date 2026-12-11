@@ -273,6 +273,54 @@ def test_real_amb_moviment_tarda_o_mes_exclos_no_es_converteix_en_zero():
     assert cas["real_eur"].isna().all()
 
 
+@pytest.mark.parametrize(("registre", "disponible", "motiu"), [
+    ("2033-12-11", None, "registre_posterior_a_snapshot"),
+    ("2033-10-11", "2033-11-07", "disponibilitat_posterior_a_snapshot"),
+])
+def test_lloguer_rebutja_files_incompatibles_amb_snapshot(registre, disponible, motiu):
+    with pytest.raises(ValueError, match=motiu):
+        predir(
+            quotes_estimades(), [moviment(registre, 120, IBI, disponible_des_de=disponible)],
+            origen=ORIGEN, snapshot_moviments_disponible_des_de="2033-11-06",
+        )
+
+
+def test_captura_actual_permet_reconstruccio_r1_sense_acreditar_disponibilitat():
+    files = quotes_estimades()
+    dades = moviments_regulars() + [moviment("2034-05-02", 123, IBI)]
+    with_captura = predir(files, dades, origen=ORIGEN, snapshot_moviments_data_captura="2034-06-01")
+    sense_metadades = predir(files, dades, origen=ORIGEN)
+    pd.testing.assert_frame_equal(with_captura.mensual, sense_metadades.mensual)
+    assert with_captura.configuracio["snapshot_moviments_disponible_des_de"] is None
+    with pytest.raises(ValueError, match="snapshot_disponible_abans_de_captura"):
+        predir(files, dades, origen=ORIGEN, snapshot_moviments_data_captura="2034-06-01",
+               snapshot_moviments_disponible_des_de="2034-05-30")
+
+
+def test_cobertura_del_real_lloguer_es_independent_del_tall_i_de_la_captura():
+    config = configurar_obligacions(pd.DataFrame(quotes_estimades()), id_snapshot="s", data_snapshot="2030-02-01")
+    dades = pd.DataFrame(moviments_regulars())
+    opcions = dict(origens=["2034-01-01"], data_avaluacio="2034-06-01",
+                   cobertura_des_de="2034-02", cobertura_fins="2034-04", horitzo=3)
+    with pytest.raises(ValueError, match="cobertura_incompatible_amb_snapshot"):
+        avaluar_lloguer(dades, config, **opcions, snapshot_moviments_data_captura="2034-04-15")
+    resultat = avaluar_lloguer(
+        dades, config, **opcions, snapshot_moviments_data_captura="2034-05-01",
+        snapshot_moviments_disponible_des_de="2034-06-02",
+    )["LL-12_avaluacio_mensual"]
+    assert resultat["real_eur"].isna().all()
+    assert resultat["motiu_real"].eq("snapshot_no_disponible_a_avaluacio").all()
+
+
+def test_disponibilitat_anterior_al_registre_queda_exclosa_amb_traca():
+    resultat = predir(
+        quotes_estimades(), [moviment("2033-12-15", 120, IBI, disponible_des_de="2033-12-14")],
+        origen=ORIGEN,
+    )
+    assert resultat.conciliacio["motiu"].tolist() == ["disponibilitat_anterior_al_registre"]
+    assert not resultat.historic.moviments[0]["import_signat_eur"]
+
+
 def test_zip_t20_estable_i_privacitat(capsys, testdir_local):
     files = quotes_estimades()
     files[3].update(id_fila="privat-versio")

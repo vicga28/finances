@@ -12,6 +12,7 @@ from incertesa_predictiva import CAMPS_CAS, CONTEXT, HORITZONS_ACUMULATS
 from incertesa_serveis import JOINT, PROTOCOL, context_contractual_serveis
 from normalitzacio_moviments import preparar_moviments_economics
 from prediccio_pagaments import BASELINES_SERVEIS, seleccionar_prediccions_baseline
+from temporalitat_registre import limit_captura, validar_cobertura, validar_dates_captura
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ CORRECTION_FIELDS = [
 ]
 SOURCE_FIELDS = [
     "font", "ús", "estat", "criteri_disponibilitat", "disponible_des_de", "darrera_disponibilitat_admesa",
-    "darrer_mes_admes", "darrer_registre_admes",
+    "darrer_mes_admes", "darrer_registre_admes", "data_captura", "files_disponibilitat_anterior_registre",
 ]
 DETAIL_FIELDS = [
     "mes_objectiu", "model_ocurrencia", "model_import", "estat_model_ocurrencia", "fase_bimestral_inferida",
@@ -141,7 +142,7 @@ def _peticions(mensual, conjunt, acumulats, origin, delay):
 
 def predir_serveis(
     moviments: pd.DataFrame, *, origen, horitzo=12, politica="R1", font_moviments="moviments",
-    snapshot_disponible_des_de=None, completesa: CompletesaMoviments | None = None,
+    snapshot_disponible_des_de=None, snapshot_data_captura=None, completesa: CompletesaMoviments | None = None,
     correccions: tuple[EvidenciaCorreccio, ...] = (), mostra_t09: MostraT09 | None = None,
     factures: pd.DataFrame | None = None, font_factures="factures", mesos_exclosos=(),
 ) -> PrevisioServeis:
@@ -164,17 +165,22 @@ def predir_serveis(
     nominal_end = origin_month - pd.DateOffset(months=delay + 1)
     history_end = nominal_end
     snapshot = _data(snapshot_disponible_des_de) if snapshot_disponible_des_de is not None else pd.NaT
+    capture = _data(snapshot_data_captura) if snapshot_data_captura is not None else None
+    limit = limit_captura(capture, snapshot if pd.notna(snapshot) else None)
     completeness_date = pd.NaT
     gaps = {_mes(month) for month in mesos_exclosos}
-    if completesa is not None and _data(completesa.disponible_des_de) <= origin:
-        completeness_date = _data(completesa.disponible_des_de)
+    if completesa is not None:
+        evidence_date = _data(completesa.disponible_des_de)
         covered = _mes(completesa.fins_mes)
-        if not completesa.evidencia.strip() or completeness_date < covered + pd.offsets.MonthBegin():
+        if not completesa.evidencia.strip() or evidence_date < covered + pd.offsets.MonthBegin():
             raise ValueError("La completesa d'un mes exigeix evidència posterior al seu tancament")
-        history_end = min(history_end, covered)
-        gaps.update(_mes(month) for month in completesa.mesos_exclosos)
-    if pd.notna(snapshot) and snapshot <= origin:
-        history_end = min(history_end, _mes(snapshot) - pd.offsets.MonthBegin())
+        validar_cobertura(covered.to_period("M"), limit)
+        if evidence_date <= origin:
+            completeness_date = evidence_date
+            history_end = min(history_end, covered)
+            gaps.update(_mes(month) for month in completesa.mesos_exclosos)
+    if limit is not None and limit <= origin:
+        history_end = min(history_end, _mes(limit) - pd.offsets.MonthBegin())
     gaps = {month for month in gaps if DATA_INICI_PRIORITARI <= month <= nominal_end}
     while history_end in gaps:
         history_end -= pd.offsets.MonthBegin()
@@ -188,17 +194,20 @@ def predir_serveis(
     row_availability = "data_disponibilitat" in moviments
     visible = moviments.iloc[:0]
     latest_availability = latest_register = pd.NaT
+    availability_before_register = 0
     if block is None:
         dates = preparar_moviments_economics(moviments[["Any", "Mes", "Dia"]])["data_registre_economic"]
         allowed = dates.le(history_end + pd.offsets.MonthEnd(0)) & ~dates.dt.to_period("M").dt.start_time.isin(gaps)
-        if pd.notna(snapshot):
-            allowed &= dates.le(snapshot)
+        available = pd.Series(pd.NaT, index=moviments.index)
         if row_availability:
             available = pd.to_datetime(moviments["data_disponibilitat"], errors="coerce", format="mixed")
+            availability_before_register = int(available.lt(dates).sum())
             allowed &= available.le(origin) & available.ge(dates)
-            if pd.notna(snapshot):
-                allowed &= available.le(snapshot)
             latest_availability = available.loc[allowed].max()
+        if limit is not None:
+            validar_dates_captura(
+                limit, registre_posterior=dates.gt(limit).any(), disponibilitat_posterior=available.gt(limit).any(),
+            )
         latest_register = dates.loc[allowed].max()
         if not row_availability and pd.notna(latest_register):
             latest_availability = _mes(latest_register) + pd.offsets.MonthBegin(delay + 1)
@@ -299,6 +308,7 @@ def predir_serveis(
         "disponible_des_de": snapshot if pd.notna(snapshot) and snapshot <= origin else pd.NaT,
         "darrera_disponibilitat_admesa": latest_availability, "darrer_registre_admes": latest_register,
         "darrer_mes_admes": history_end if block is None else pd.NaT,
+        "data_captura": capture, "files_disponibilitat_anterior_registre": availability_before_register,
     }]
     if completesa is not None:
         sources.append({"font": movement_alias, "ús": "completesa", "disponible_des_de": completeness_date,

@@ -18,6 +18,7 @@ from configuracio_obligacions import (
 from exportacio_diagnostics import comprovar_destinacio_zip, escriure_zip
 from historic_lloguer import INTERVALS, SUPORT_FASE, SUPORT_IMPORT, ZERO
 from previsio_lloguer import CONCEPTES_LLOGUER, predir_lloguer
+from temporalitat_registre import ContradiccioTemporal
 
 
 ROOT = Path(__file__).resolve().parent
@@ -31,6 +32,7 @@ _CAMPS_EXTRES = ["extres_pendents", "abast_extraordinaris"]
 _CODI_EXPORT = (
     "diagnostic_lloguer.py", "exportacio_diagnostics.py", "previsio_lloguer.py",
     "configuracio_obligacions.py", "conciliacio_lloguer.py", "normalitzacio_moviments.py",
+    "temporalitat_registre.py",
 )
 
 
@@ -207,6 +209,9 @@ def _manifest_export(configuracio, empremtes, parametres_avaluacio):
         "mesos_moviments_exclosos": sorted({mes.strip() for mes in configuracio["mesos_moviments_exclosos"] if mes.strip()}),
         "snapshot_moviments_disponible_des_de": configuracio["snapshot_moviments_disponible_des_de"].isoformat()
         if configuracio["snapshot_moviments_disponible_des_de"] else None,
+        "snapshot_moviments_data_captura": configuracio["snapshot_moviments_data_captura"].isoformat()
+        if configuracio["snapshot_moviments_data_captura"] else None,
+        "estat_font_moviments": configuracio["estat_font_moviments"],
         "sha256_fonts": empremtes,
         "sha256_codi": {nom: sha256((ROOT / nom).read_bytes()).hexdigest() for nom in codi},
         "versions_entorn": {
@@ -248,6 +253,7 @@ def main(argv=None):
     parser.add_argument("--horitzo", type=int, default=12)
     parser.add_argument("--signe-sortida", type=int, choices=(-1, 1), default=1)
     parser.add_argument("--moviments-disponibles-des-de", help="YYYY-MM-DD, si la data es pot acreditar")
+    parser.add_argument("--data-captura-moviments", help="YYYY-MM-DD, data de captura del CSV de DATA")
     parser.add_argument("--excloure-mes", action="append", default=[], metavar="YYYY-MM")
     parser.add_argument("--sortida", type=Path, help="ZIP amb el detall minimitzat, fora del repositori")
     parser.add_argument("--mode", choices=("contractual", "estimacions"), default="contractual")
@@ -272,6 +278,7 @@ def main(argv=None):
         comuns = dict(
             horitzo=args.horitzo, cobertura_des_de=args.cobertura_des_de, cobertura_fins=args.cobertura_fins,
             snapshot_moviments_disponible_des_de=args.moviments_disponibles_des_de,
+            snapshot_moviments_data_captura=args.data_captura_moviments,
             mesos_moviments_exclosos=args.excloure_mes, signe_sortida=args.signe_sortida,
         )
         resultat = predir_lloguer(
@@ -284,6 +291,8 @@ def main(argv=None):
         if destinacio is not None:
             escriure_zip(destinacio, export, _manifest_export(resultat.configuracio, empremtes, parametres_avaluacio),
                          reproduible=True)
+    except ContradiccioTemporal as error:
+        parser.exit(2, f"Diagnòstic aturat. Contradicció temporal: {error}.\n")
     except (ValueError, OSError) as error:
         # Els errors de calendari poden incloure identificadors privats.
         parser.exit(2, f"Diagnòstic aturat. Reviseu els CSV i els paràmetres ({type(error).__name__}).\n")

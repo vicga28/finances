@@ -10,6 +10,7 @@ from incertesa_predictiva import CLAU_CAS, resumir_intervals
 from incertesa_serveis import JOINT, PROTOCOL
 from normalitzacio_moviments import SERVEIS_CANONICS
 from previsio_serveis import CompletesaMoviments, predir_serveis
+from temporalitat_registre import validar_cobertura, validar_dates_captura
 
 
 CHECKPOINT_T10 = "b5d0b9b69168c052e1b10aedc8599ec81c841ef4"
@@ -66,7 +67,9 @@ def generar_previsions(moviments, mostra_t09, cobertura):
     for mode, origin, horizon in PLA:
         origin_id = origin.date().isoformat()
         option = options.get(origin_id, {})
-        if not isinstance(option, dict) or option.keys() - {"completesa", "snapshot_disponible_des_de"}:
+        if not isinstance(option, dict) or option.keys() - {
+            "completesa", "snapshot_disponible_des_de", "snapshot_data_captura",
+        }:
             raise ValueError("Camps desconeguts a la disponibilitat per origen")
         evidence = option.get("completesa")
         forecast = predir_serveis(
@@ -74,6 +77,7 @@ def generar_previsions(moviments, mostra_t09, cobertura):
             font_moviments="registre_entrenament", mesos_exclosos=gaps,
             completesa=CompletesaMoviments(**evidence) if evidence is not None else None,
             snapshot_disponible_des_de=option.get("snapshot_disponible_des_de"),
+            snapshot_data_captura=option.get("snapshot_data_captura"),
         )
         config = forecast.configuracio
         if config["models"] != MODELS or config["via_predictor"] != "registre_original":
@@ -108,12 +112,19 @@ def generar_previsions(moviments, mostra_t09, cobertura):
 
 
 def _reals_mensuals(moviments, coverage):
-    if not isinstance(coverage, dict) or coverage.keys() != {"data_referencia", "mesos_complets"}:
+    required = {"data_referencia", "mesos_complets"}
+    if not isinstance(coverage, dict) or not required <= coverage.keys() <= required | {"snapshot_data_captura"}:
         raise ValueError("Cal declarar la data i els mesos complets de la font de puntuació")
     reference = pd.Timestamp(date.fromisoformat(coverage["data_referencia"]))
     confirmed = _mesos(coverage["mesos_complets"])
+    capture = coverage.get("snapshot_data_captura")
+    capture = pd.Timestamp(date.fromisoformat(capture)) if capture is not None else None
     if confirmed - set(OBJECTIUS):
         raise ValueError("Els mesos de puntuació declarats han de ser dins la reserva")
+    if confirmed:
+        last = max(confirmed).to_period("M")
+        validar_cobertura(last, reference)
+        validar_cobertura(last, capture)
 
     raw_month = pd.to_datetime(moviments[["Any", "Mes"]].rename(columns={"Any": "year", "Mes": "month"})
                                .astype(float).assign(day=1), errors="coerce")
@@ -128,9 +139,15 @@ def _reals_mensuals(moviments, coverage):
     individual = history["moviments_individuals"]
     individual = individual.loc[individual["servei"].isin(SERVEIS_CANONICS)]
     invalid = individual["data_registre_efectiva"].isna()
+    available = pd.Series(pd.NaT, index=individual.index)
     if "data_disponibilitat" in individual:
         available = pd.to_datetime(individual["data_disponibilitat"], errors="coerce", format="mixed")
         invalid |= ~(available.le(reference) & available.ge(individual["data_registre_efectiva"]))
+    if capture is not None:
+        validar_dates_captura(
+            capture, registre_posterior=individual["data_registre_efectiva"].gt(capture).any(),
+            disponibilitat_posterior=available.gt(capture).any(),
+        )
     problematic = individual.loc[invalid, ["servei", "mes_font"]]
     exact = pd.MultiIndex.from_frame(problematic.dropna())
     unplaced = problematic.loc[problematic["mes_font"].isna(), "servei"]

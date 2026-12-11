@@ -516,7 +516,7 @@ def _predir(opts):
     availability = (json.loads(opts.disponibilitat.read_text(encoding="utf-8-sig"))
                     if opts.disponibilitat else {})
     if not isinstance(availability, dict) or availability.keys() - {
-        "snapshot_disponible_des_de", "completesa", "correccions",
+        "snapshot_disponible_des_de", "snapshot_data_captura", "completesa", "correccions",
     }:
         raise ValueError("Camps desconeguts al JSON de disponibilitat")
     completeness = availability.get("completesa")
@@ -524,6 +524,7 @@ def _predir(opts):
         movements, origen=origin, horitzo=opts.horitzo, politica=opts.politica,
         font_moviments="moviments_csv", factures=invoices, font_factures="factures_estructurades",
         snapshot_disponible_des_de=availability.get("snapshot_disponible_des_de"),
+        snapshot_data_captura=availability.get("snapshot_data_captura"),
         completesa=CompletesaMoviments(**completeness) if completeness is not None else None,
         correccions=tuple(EvidenciaCorreccio(**row) for row in availability.get("correccions", [])),
         mostra_t09=sample,
@@ -563,13 +564,14 @@ def _avaluar_reserva(opts):
         "avaluacio_reserva_serveis.py", "diagnostic_previsio_operativa.py", "previsio_serveis.py",
         "prediccio_pagaments.py", "historic_pagaments.py", "normalitzacio_moviments.py", "normalitzacio.py",
         "models_explicatius.py", "calibratge_operatiu_serveis.py", "incertesa_serveis.py", "incertesa_predictiva.py",
-        "incertesa_pagaments.py",
+        "incertesa_pagaments.py", "temporalitat_registre.py",
         "conciliacio_economica.py", "candidats_economics_operatius.py", "backtesting_pagaments.py",
     )
     return tables, {
         "tasca": "FIN-B06-T11.2", "diagnostic": "avaluacio_reserva_serveis", "configuracio": configuration,
         "sha256_exp36": fingerprint, "tall_desenvolupament": TALL.date().isoformat(),
         "data_referencia_reals": coverage["puntuacio"]["data_referencia"],
+        "data_captura_reals": coverage["puntuacio"].get("snapshot_data_captura"),
         "mesos_reals_declarats_complets": sorted(coverage["puntuacio"]["mesos_complets"]),
         "versions": {"python": platform.python_version(), "pandas": pd.__version__, "numpy": version("numpy")},
         "sha256_codi": {name: hashlib.sha256((base / name).read_bytes()).hexdigest() for name in code},
