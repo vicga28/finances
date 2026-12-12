@@ -1,4 +1,37 @@
-# Previsió i avaluació financera conjunta · FIN-B06-T30 i T31
+# Previsió, avaluació i incertesa financera conjunta · FIN-B06-T30–T32
+
+## T32 — Incertesa financera conjunta
+
+T32 llegeix FIN-P05, FIN-P06 i FIN-P08 del ZIP original de T31.2. Contrasta les claus R1, la referència de puntuació, la partició i els denominadors. Copia FIN-P01–08 byte a byte i verifica l'empremta del DATA original. El DATA serveix per preparar una sola vegada els moviments de Lloguer. El diagnòstic reutilitza els punts de Serveis, la referència estricta de Lloguer i les mesures marginals de T31.2.
+
+La referència alternativa de Lloguer calcula una mitjana signada dels dotze mesos consecutius que acaben al tall R1 nominal de cada origen. Exigeix cobertura declarada per als dotze mesos i respecta les exclusions, la captura i la disponibilitat de cada fila a l'origen. Agrupa rebuts i ajustos concurrents, manté les files admissibles amb la seva multiplicitat i només admet zeros en mesos complets. Una incidència de qualitat o de possible duplicació deixa el mes indeterminat sota les regles de T31.2. La puntuació pren els reals admissibles de FIN-P08, amb el mateix abast i referència. L'avaluació i l'emissió contractual de Lloguer continuen amb DEC-057.
+
+Els errors signats són predicció menys real. El balanç parcial és Ingressos menys Oci i Serveis sobre la intersecció de les tres partides. La traça diferencia aquesta intersecció de l'abast que permet sumar-les. El balanç amb Lloguer alternatiu exigeix les quatre partides i la partició compatible a cada mes. Els acumulats comencen a H1 i es mantenen dins d'una fase. La dependència es descriu amb covariància mostral i Pearson sobre panells completament aparellats i almenys vuit finestres disjuntes. La variància nul·la deixa Pearson absent. Els quantils descriptius s'interpolen linealment sobre tots els errors de cada mostra, amb els recomptes de solapament útils per interpretar-los.
+
+La política de Serveis orienta l'estudi del 80% i el 95%. Per a cada horitzó exacte i qualificació, el rang d'extrems requereix respectivament 8 o 40 finestres disjuntes, sempre amb orígens únics. Les finestres de calibratge són de desenvolupament, d'origen anterior a la sol·licitud i tancades al seu tall nominal R1. Les dades arxivades donen suport a rangs orientatius, segons la mostra. La data d'admissibilitat efectiva dels reals queda sense acreditar. Els llindars empírics de 20 i 80 finestres de Serveis es documenten al manifest i l'emissió T32 deixa el nivell nominal buit. EXP-36 conserva el protocol propi de DEC-051/052.
+
+FIN-P14 contrasta cada cas de validació inspeccionada amb el calibratge de desenvolupament disponible al seu origen sota R1 nominal. Publica el nombre d'errors disponibles, els rangs avaluables i els encerts, també sobre finestres disjuntes. A FIN-P15 l'extrem inferior és el punt menys l'error màxim i el superior és el punt menys l'error mínim del suport. Quan es traslladen errors del Lloguer agregat o del calendari salarial inferit als punts contractuals o retributius, els límits descriuen sensibilitat a aquesta aproximació. Fixe, despeses i balanç usen els errors conjunts calculats directament en els casos compatibles. Les absències es propaguen als intervals i rangs, i els punts es preserven amb la representació original. T32 no aplica cap correcció del biaix ni estima probabilitats de dèficit.
+
+| Identificador | Contingut |
+|---|---|
+| FIN-P09 | Referència mensual alternativa de Lloguer, suport R1, punt i real arxivat |
+| FIN-P10 | Errors conjunts parcials i alternatius, intersecció i partició |
+| FIN-P11 | Distribucions signades, quantils, MAE, RMSE, biaix i suport temporal |
+| FIN-P12 | Dependència per parella sobre la intersecció dels tres o quatre components |
+| FIN-P13 | Calibratge de desenvolupament a l'origen d'emissió, amb les claus de suport i els ajustos |
+| FIN-P14 | Cobertura observada al contrast temporal inspeccionat, amb denominadors |
+| FIN-P15 | Punts literals i disponibilitat d'incertesa per partida, horitzó i nivell estudiat |
+
+### Ordre PowerShell de T32
+
+Executeu-la des de l'arrel del repositori. Adapteu la ruta privada i el nom de DATA al mateix CSV original que T31.2. El directori de sortida ha d'existir, estar fora del repositori i admetre enllaços durs. L'ordre publica un únic ZIP amb les empremtes, la configuració, les limitacions i els temps de les fases fins a la publicació. La consola informa també del temps de publicació.
+
+```powershell
+& 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe' -B .\diagnostic_incertesa_financera.py `
+    --t312 'D:\Privat\Previsio\T31.2-avaluacio-financera.zip' `
+    --moviments 'D:\Privat\Previsio\DATA-original.csv' `
+    --sortida 'D:\Privat\Previsio\T32-incertesa-financera.zip'
+```
 
 ## T31.2 — Cobertura retrospectiva de Fixe
 
@@ -48,7 +81,7 @@ El diagnòstic recupera el detall d'Ingressos i Oci amb els mateixos càlculs i 
 
 T21.1 explora condicions i escenaris de Lloguer amb suport històric insuficient per acreditar les obligacions disponibles a cada origen. La reserva T11.3 de Serveis usa un calendari, una finestra i un protocol de reals propis. T24.3 és un contrast prospectiu de composició. Resultat de compatibilitat retrospectiva de Fixe i balanç en aquesta via: **zero casos conjunts acreditats**. El ZIP informa dels casos reals disponibles per a Ingressos i Oci quan s'executa amb les fonts locals. El mòdul d'avaluació pot incorporar punts futurs de Fixe amb orígens i reals verificats. Un error de balanç exigeix els tres errors del mateix cas i la mateixa finestra, amb signe predicció menys real. Els MAE i RMSE es calculen sobre aquesta sèrie.
 
-El desenvolupament acaba amb objectius de febrer de 2026. La validació temporal inspeccionada abasta maig–octubre de 2026. Les finestres que travessen fases queden fora. Les finestres consecutives se solapen. La calibració d'intervals conjunts queda pendent.
+El desenvolupament acaba amb objectius de febrer de 2026. La validació temporal inspeccionada abasta maig–octubre de 2026. Les finestres que travessen fases queden fora. Les finestres consecutives se solapen. L'acreditació d'intervals conjunts nominals queda oberta. [Caracterització T32](#t32--incertesa-financera-conjunta)
 
 ## Fitxers del ZIP privat
 

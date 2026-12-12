@@ -1,18 +1,26 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-12 (FIN-B06-T31.2) a `feature/forecasting`.
+**Actualitzat** el 2026-12-12 (FIN-B06-T32) a `feature/forecasting`.
+
+## FIN-B06-T32 — Incertesa financera conjunta
+
+T32 conserva totes les taules de T31.2 i estima una única referència alternativa de Lloguer amb la mitjana dels dotze mesos complets R1. Compon errors de finestres comunes, amb la dependència observada i la partició compatible. La revisió externa comunicada aporta 17, 11, 4 i 0 casos de desenvolupament amb errors simultanis d'Ingressos, Oci i Serveis a H1 mensual i H3, H6 i H12 acumulats. El suport disjunt pot ser inferior. Les incidències dominants de la referència estricta de Lloguer són els rebuts o ajustos concurrents i les cadències anuals sense prou suport.
+
+Els rangs s'estudien amb els criteris de suport de Serveis. L'evidència arxivada manté oberta l'acreditació nominal i la comparabilitat plena amb el Lloguer contractual i el calendari salarial actuals. La validació privada de l'alternativa, els nous recomptes conjunts i la cobertura observada de T32 queden pendents de l'execució del propietari. [Contracte, taules i execució local](PREVISIO_FINANCERA.md#t32--incertesa-financera-conjunta)
 
 ## FIN-B06-T31.2 — Cobertura retrospectiva de Fixe
 
 La revisió externa de T31.1 comunicada pel propietari tanca la previsió puntual. Confirma 12/12 mesos i 3/3 acumulats complets, empremtes verificades de T30, el calendari privat i els tres ZIP de referència, coincidència exacta de Lloguer, Serveis i Oci, nivell ordinari de nòmina conservat i acumulats interns exactes. Es confirma la retirada del complement provisional i la conservació de les pagues confirmades. Els punts i les mesures marginals originals d'Ingressos i Oci es mantenen.
 
-La mostra privada T31.1 conté 2.100 files a FIN-P08, 95 orígens i 1.050 claus per sèrie. El propietari comunica zero prediccions i zero reals de Lloguer, i 252 punts de Serveis, 798 absents i zero reals. T24.3 no declarava els rangs requerits per al retrospectiu de Fixe. T31.2 admet una declaració nova amb rangs de reals i entrenament R1 separats, conserva el gra de les taules i classifica els resultats com a proxy R1. Queda pendent el recompte real amb la nova cobertura. [Execució i criteris](PREVISIO_FINANCERA.md#t312--cobertura-retrospectiva-de-fixe)
+La revisió externa de T31.2 comunicada pel propietari confirma les cinc taules operatives idèntiques byte a byte a T31, l'empremta de T31 verificada, 12/12 mesos i 3/3 acumulats complets i zero claus retrospectives duplicades. Els punts i les mesures marginals d'Ingressos i Oci es preserven exactament. El 2026-12-12 es declara cobertura comuna de Fixe de juliol de 2023 a octubre de 2026 per als reals i per a R1, amb qualificació proxy R1.
+
+FIN-P08 conté 1.050 claus per sèrie. Lloguer té 456 reals disponibles i zero prediccions. Serveis té 396 reals, 252 prediccions i 224 casos amb tots dos valors. El balanç complet té zero casos puntuables. Les fases mesurades sumen 38,298 s. La preparació de Fixe hi representa aproximadament el 83% i es reutilitzen els 1.050 punts arxivats de Serveis de T31. [Execució i criteris](PREVISIO_FINANCERA.md#t312--cobertura-retrospectiva-de-fixe)
 
 ## FIN-B06-T31 — Avaluació financera i reemissió
 
 El propietari comunica que la revisió externa T30.1 acredita l'equivalència semàntica del CSV de Fixe amb DATA, zero moviments discrepants, identitat binària per a Oci i Ingressos i verificació de les tres empremtes de referència. Es confirmen 12/12 mesos i 3/3 acumulats complets, 60/60 comparacions exactes de Fixe, 30/30 d'Oci, l'híbrid actiu als dotze mesos i l'exclusió d'Estalvi del balanç. Vuit diferències amb l'emissió prèvia d'Ingressos corresponen al component provisional i als acumulats associats. El contrast temporal amb Fixe continua descriptiu perquè manca la captura de DATA a l'arxiu anterior. Es tanquen la primera versió operativa d'Ingressos i la integració financera puntual.
 
-El propietari comunica 1.298 registres retrospectius amb claus úniques, 275 amb Ingressos i Oci simultàniament puntuables i cap balanç complet puntuable a T30. En desenvolupament hi ha 19, 17, 14 i 7 parelles a H1 mensual i H3, H6 i H12 acumulats. En la validació inspeccionada n'hi ha 6, 4, 1 i 0. T31 conserva els punts i les mesures marginals originals i compta els casos de balanç a partir de reals i punts compatibles de Fixe. La nova mostra real queda pendent d'execució privada. [Contracte, limitacions i ordre T31](PREVISIO_FINANCERA.md#t31--re-emissió-i-avaluació-financera)
+El propietari comunica 1.298 registres retrospectius amb claus úniques, 275 amb Ingressos i Oci simultàniament puntuables i cap balanç complet puntuable a T30. En desenvolupament hi ha 19, 17, 14 i 7 parelles a H1 mensual i H3, H6 i H12 acumulats. En la validació inspeccionada n'hi ha 6, 4, 1 i 0. T31 conserva els punts i les mesures marginals originals i compta els casos de balanç a partir de reals i punts compatibles de Fixe. T31.2 resol la declaració retrospectiva de Fixe i en documenta el nou recompte. [Contracte, limitacions i ordre T31](PREVISIO_FINANCERA.md#t31--re-emissió-i-avaluació-financera)
 
 ## FIN-B06-T30 — Previsió financera conjunta
 

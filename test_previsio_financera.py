@@ -14,6 +14,7 @@ from avaluacio_financera import PuntAvaluacio, avaluar_finances
 from avaluacio_fixe_financer import CoberturaRetrospectivaFixe, _punts_lloguer, reconstruir_fixe
 from conciliacio_lloguer import normalitzar_lloguer
 from diagnostic_ingressos import main as emitir_ingressos
+from diagnostic_incertesa_financera import ORIGINALS, TAULA_09, TAULA_15, main as emitir_incertesa
 from diagnostic_oci import main as emitir_oci
 from diagnostic_previsio_financera import TAULA_01, TAULA_02, TAULA_03, TAULA_04, TAULA_05, TAULA_07, TAULA_08, main
 from diagnostic_previsio_fixe import main as emitir_fixe
@@ -351,6 +352,30 @@ def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path, monkeyp
         limitat = pd.read_csv(export.open(f"{TAULA_08}.csv"))
         assert len(limitat) == len(traca) and limitat.real_eur.isna().all() and limitat.prediccio_eur.isna().all()
         assert limitat.query("serie == 'serveis'").estat_punt.eq("historial_r1_sense_cobertura").all()
+    t32 = tmp_path / "T32-incertesa-financera.zip"
+    abans_t32 = t312.read_bytes()
+    ordre_t32 = ["--t312", str(t312), "--moviments", str(moviments), "--sortida", str(t32)]
+    with monkeypatch.context() as context:
+        context.setattr("avaluacio_fixe_financer.predir_serveis", no_recalcular)
+        context.setattr("avaluacio_fixe_financer._punts_lloguer", no_recalcular)
+        emitir_incertesa(ordre_t32)
+    with ZipFile(t32) as export, ZipFile(t312) as origen:
+        meta = json.loads(export.read("manifest.json"))
+        assert meta["tasca"] == "FIN-B06-T32" and len(export.namelist()) == 16
+        assert all(export.read(f"{nom}.csv") == origen.read(f"{nom}.csv") for nom in ORIGINALS)
+        alternativa = pd.read_csv(export.open(f"{TAULA_09}.csv"))
+        assert set(alternativa.prediccio_eur.dropna()) == {40}
+        assert alternativa.real_eur.notna().any()
+        incertesa = pd.read_csv(export.open(f"{TAULA_15}.csv"), dtype=str, keep_default_na=False)
+        assert len(incertesa) == 210 and incertesa.nivell_nominal_pct.eq("").all()
+        for finestra, nom in (("mensual", TAULA_01), ("acumulada", TAULA_02)):
+            punts = pd.read_csv(origen.open(f"{nom}.csv"), dtype=str, keep_default_na=False).set_index("horitzo")
+            for fila in incertesa.loc[incertesa.finestra == finestra].itertuples():
+                assert fila.prediccio_puntual_eur == punts.loc[fila.horitzo, f"{fila.serie}_eur"]
+    assert t312.read_bytes() == abans_t32
+    with pytest.raises(SystemExit, match="2"):
+        emitir_incertesa(["--t312", str(t312), "--moviments", str(moviments_t24), "--sortida", str(tmp_path / "error.zip")])
+    assert not (tmp_path / "error.zip").exists()
     assert "Orígens 2/2" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="2"):
         main([*ordre, "--sortida", str(conjunt)])

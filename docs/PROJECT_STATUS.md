@@ -10,8 +10,8 @@ El Bloc 6 global continua obert. La primera versió operativa de Serveis queda t
 4. Primera versió operativa de Fixe tancada després de la validació conjunta T24.3 comunicada pel propietari. [Emissió de Fixe](FIXE_OPERATIU.md)
 5. Primera versió operativa d'Oci tancada amb la validació T27.1 comunicada pel propietari. Continuen oberts la puntuació prospectiva i l'interval conjunt. [Tancament d'Oci](OCI_PREDICTIU.md#fin-b06-t271--tancament-operatiu)
 6. Primera versió operativa d'Ingressos tancada amb la revisió de T30.1 comunicada pel propietari. `estructura_mediana_3_estacional` admet un calendari retributiu privat amb vigència i disponibilitat. [Previsió d'Ingressos](INGRESSOS_OPERATIUS.md)
-7. Previsió financera puntual tancada amb la validació privada T31.1 comunicada pel propietari. Queden pendents l'execució privada T31.2 amb cobertura retrospectiva declarada i la puntuació prospectiva. [Previsió i avaluació financera](PREVISIO_FINANCERA.md)
-8. Incertesa conjunta respectant les dependències de les sèries i el suport temporal comú.
+7. Previsió financera puntual tancada amb la revisió privada de T31.1 i T31.2 comunicada pel propietari. Queda pendent la puntuació prospectiva. [Previsió i avaluació financera](PREVISIO_FINANCERA.md)
+8. T32 prepara la caracterització parcial de la incertesa conjunta i el contrast amb una referència de Lloguer alternativa. Queden pendents l'execució privada i l'acreditació de cobertura nominal. [Incertesa financera](PREVISIO_FINANCERA.md#t32--incertesa-financera-conjunta)
 9. Pressupostos, simulació d'escenaris i suport a decisions.
 10. Fase futura coordinada amb el Bloc 7. Catàleg i versionat de predictors, conservació immutable d'emissions operatives i experimentals, avaluació prospectiva continuada, monitoratge del rendiment i detecció de canvis estructurals. El laboratori predictiu permetrà comparar Champion-Challenger i revisar la substitució supervisada de models. La decisió haurà de ponderar comparabilitat, mostra, estabilitat, cobertura, biaix, complexitat i impacte financer conjunt.
 
