@@ -27,13 +27,19 @@ def _escriure_entrada(arxiu, nom, contingut, reproduible):
         arxiu.writestr(nom, contingut)
 
 
-def escriure_zip(destinacio, taules, metadades, *, reproduible=False):
+def escriure_zip(destinacio, taules, metadades, *, reproduible=False, csv_arxivats=None):
     """Publica un ZIP complet en una destinació ja comprovada."""
     with tempfile.NamedTemporaryFile(dir=destinacio.parent, delete=False) as fitxer:
         temporal = Path(fitxer.name)
     try:
         with ZipFile(temporal, "w", ZIP_DEFLATED) as arxiu:
             inventari = {}
+            for nom, (contingut, files) in (csv_arxivats or {}).items():
+                if nom in taules:
+                    raise ValueError("Taula arxivada i reconstruïda amb el mateix nom")
+                csv = f"{nom}.csv"
+                inventari[nom] = {"files": files, "csv": csv}
+                _escriure_entrada(arxiu, csv, contingut, reproduible)
             for nom, taula in taules.items():
                 csv = f"{nom}.csv" if len(taula.columns) else None
                 inventari[nom] = {"files": len(taula), "csv": csv}

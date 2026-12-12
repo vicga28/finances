@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from datetime import date
 from hashlib import sha256
 from io import BytesIO
 from decimal import Decimal, localcontext
@@ -10,13 +11,14 @@ import os
 from pathlib import Path
 import platform
 from tempfile import NamedTemporaryFile
+from time import perf_counter
 from types import SimpleNamespace
 from zipfile import BadZipFile, ZipFile
 
 import pandas as pd
 
 from avaluacio_financera import PuntAvaluacio, avaluar_finances, punts_r1
-from avaluacio_fixe_financer import reconstruir_fixe
+from avaluacio_fixe_financer import CoberturaRetrospectivaFixe, reconstruir_fixe
 from configuracio_obligacions import data_iso, mes_iso
 from diagnostic_fixe import _alias
 from diagnostic_ingressos import TAULA_ACUMULATS, TAULA_MENSUAL, _aptitud, detall_avaluacio_ingressos
@@ -27,6 +29,7 @@ from historic_lloguer import finestra_cobertura
 from previsio_financera import FINESTRES, HORITZO, FontRegistre, comparar_fonts, predir_finances
 from previsio_fixe import _import
 from previsio_ingressos import HIBRID, ConfiguracioRetributiva, llegir_canvis, llegir_configuracio_retributiva, precisio_suma
+from previsio_serveis import BASELINES_SERVEIS, CompletesaMoviments, EvidenciaCorreccio
 from temporalitat_registre import ContradiccioTemporal, validar_cobertura
 
 
@@ -278,11 +281,18 @@ def _punts_originals(taula, serie, referencia):
                             comparable == "True", nivell)
 
 
-def _avaluar_t31(taules, font, referencia, rang_fixe, opt_fixe, config_serveis):
+def _avaluar_t31(taules, font, referencia, rang_fixe, opt_fixe, config_serveis, *,
+                 cobertura=None, arxivats=None, progres=None):
     ingressos, oci = (list(_punts_originals(taules[TAULA_05], serie, referencia)) for serie in ("ingressos", "oci"))
     claus = {(p.origen, p.mes) for p in (*ingressos, *oci)}
+    if arxivats is not None and claus != {(o, m) for o, punts in arxivats.items() for m in punts}:
+        raise ValueError("La traça de Serveis de T31 no cobreix les claus originals")
     lloguer, serveis, traca = reconstruir_fixe(font, claus, referencia, rang_lloguer=rang_fixe,
-                                               opcions=opt_fixe, config_serveis=config_serveis)
+                                               opcions=opt_fixe, config_serveis=config_serveis, cobertura=cobertura,
+                                               arxivats=arxivats, alias=(lambda c: _alias(bytes.fromhex(font.sha256), c))
+                                               if cobertura else None, progres=progres)
+    if progres:
+        progres("aparellament")
     detall, mesures = avaluar_finances(ingressos=ingressos, oci=oci, lloguer=lloguer, serveis=serveis, referencia=referencia)
     claus_mesures = ["fase", "finestra", "horitzo", "serie", "disponibilitat"]
     velles = taules[TAULA_06].loc[lambda f: f.serie.isin({"ingressos", "oci"})].copy()
@@ -335,14 +345,128 @@ def _taules_avaluacio(emissions, oci, ingressos, font, canvis):
     return detall, resum, limitacions
 
 
-def _publicar(destinacio, taules, manifest):
+def _publicar(destinacio, taules, manifest, *, csv_arxivats=None):
     with NamedTemporaryFile(dir=destinacio.parent, prefix=".finances-", suffix=".zip", delete=False) as fitxer:
         temporal = Path(fitxer.name)
     try:
-        escriure_zip(temporal, taules, manifest, reproduible=True)
+        escriure_zip(temporal, taules, manifest, reproduible=True, csv_arxivats=csv_arxivats)
         os.link(temporal, destinacio)
     finally:
         temporal.unlink(missing_ok=True)
+
+
+def _cobertura_t312(args, manifest, captura):
+    declarada = data_iso(args.cobertura_fixada_el)
+    if declarada is None or declarada < captura or declarada > date.today():
+        raise ValueError("La declaració ha de portar la seva data efectiva, entre la captura i avui")
+    rangs, exclosos = [], []
+    for es_r1, rang, extres in ((False, args.cobertura_fixe_reals, args.excloure_fixe_real),
+                                (True, args.cobertura_fixe_r1, args.excloure_fixe_r1)):
+        buits = set(extres)
+        if args.cobertura_fixe_comuna:
+            claus = CLAUS_R1 if es_r1 else ("cobertura_des_de", "cobertura_fins", "excloure_mes")
+            fonts = manifest["cobertura_i_exclusions"]
+            inc, oci = (tuple(fonts[n].get(k) for k in claus) for n in ("ingressos", "oci"))
+            if inc[:2] != oci[:2]:
+                raise ValueError("Ingressos i Oci no tenen el mateix rang declarat")
+            rang = inc[:2]
+            buits.update(inc[2] or ())
+            buits.update(oci[2] or ())
+        inici, fi = finestra_cobertura(*rang)
+        if inici is None:
+            raise ValueError("Cal declarar els dos rangs de Fixe")
+        validar_cobertura(fi, captura)
+        rangs.append((inici, fi))
+        buits = frozenset(mes_iso(m) for m in buits)
+        if None in buits:
+            raise ValueError("Cada exclusió requereix un mes")
+        exclosos.append(buits)
+    return CoberturaRetrospectivaFixe(*rangs, *exclosos), declarada
+
+
+def _progres_t312():
+    inici = anterior = perf_counter()
+    fase, durades = None, {}
+
+    def informar(nova, fets=None, total=None):
+        nonlocal fase, anterior
+        ara = perf_counter()
+        if nova != fase:
+            if fase is not None:
+                durades[fase] = round(ara - anterior, 3)
+                print(f"Fase {fase} completada en {ara - anterior:.2f} s.", flush=True)
+            fase, anterior = nova, ara
+            if nova is not None:
+                print(f"Fase {nova}. Temps transcorregut {ara - inici:.2f} s.", flush=True)
+        if fets is not None and (fets <= 3 or fets == total or fets % 5 == 0):
+            eta = f" Restant orientatiu {(ara - anterior) / fets * (total - fets):.1f} s." if 3 <= fets < total else ""
+            print(f"Orígens {fets}/{total}. Temps transcorregut {ara - inici:.2f} s.{eta}", flush=True)
+
+    return informar, durades
+
+
+def _emetre_t312(args, destinacio):
+    progres, durades = _progres_t312()
+    progres("validacio_fonts")
+    contingut = args.t31.read_bytes()
+    with ZipFile(BytesIO(contingut)) as arxiu:
+        manifest = json.loads(arxiu.read("manifest.json"))
+        if (manifest["tasca"] != "FIN-B06-T31" or manifest["versio_export"] != 2 or manifest["politica"] != "R1"
+                or manifest["moneda"] != "EUR" or manifest["horitzo"] != HORITZO
+                or manifest["signe_error"] != "prediccio_menys_real"):
+            raise ValueError("Cal el ZIP original de T31 en EUR i política R1")
+        taules = {nom: pd.read_csv(BytesIO(arxiu.read(f"{nom}.csv")), dtype=str, keep_default_na=False)
+                  for nom in (TAULA_05, TAULA_06, TAULA_08)}
+        emeses = {nom: (arxiu.read(f"{nom}.csv"), manifest["taules"][nom]["files"])
+                  for nom in (TAULA_01, TAULA_02, TAULA_03, TAULA_04, TAULA_07)}
+    font = FontRegistre.des_de_csv(args.moviments.read_bytes(), captura=manifest["captura"],
+                                   disponible=manifest["snapshot_disponible_des_de"])
+    if font.sha256 != manifest["sha256_fonts"]["moviments"] or font.captura is None:
+        raise ValueError("Cal el DATA original de T31 amb la seva captura")
+    ref = data_iso(manifest["referencia_puntuacio_ingressos"])
+    if ref is None or ref != data_iso(manifest["referencia_puntuacio_oci"]):
+        raise ValueError("Cal una mateixa referència de puntuació")
+    cobertura, declarada = _cobertura_t312(args, manifest, font.captura)
+    if args.disponibilitat and not manifest["sha256_fonts"].get("disponibilitat"):
+        raise ValueError("Només es pot reutilitzar la disponibilitat original de T31")
+    dades = _llegir_auxiliar(args.disponibilitat, manifest, "disponibilitat", {}) or {}
+    fixe = manifest["cobertura_i_exclusions"]["fixe"]
+    opts = dict(signe_registre_lloguer=fixe["signe_registre"], mesos_exclosos=fixe["exclusions"],
+                complet=CompletesaMoviments(**dades["completesa"]) if dades.get("completesa") else None,
+                correccions=tuple(EvidenciaCorreccio(**fila) for fila in dades.get("correccions", [])))
+    arxivats = {}
+    mensuals = {(p.origen, p.mes): p for p in _punts_originals(taules[TAULA_05], "serveis", ref)}
+    for fila in taules[TAULA_08].loc[lambda f: f.serie.eq("serveis")].itertuples():
+        origen, mes = data_iso(fila.origen), mes_iso(fila.mes_objectiu)
+        punt = mensuals[origen, mes]
+        import_arxivat = _import(fila.prediccio_eur or None)
+        tall_efectiu = mes_iso(fila.darrer_mes_admes_serveis)
+        per_mes = arxivats.setdefault(origen, {})
+        if (mes in per_mes or punt.prediccio != import_arxivat or punt.tall != mes_iso(fila.tall_nominal_r1)
+                or data_iso(fila.referencia_real) != ref or tall_efectiu is not None and tall_efectiu > punt.tall):
+            raise ValueError("Traça retrospectiva de Serveis incompatible amb T31")
+        per_mes[mes] = import_arxivat, tall_efectiu, fila.estat_punt
+    progres("preparacio_fixe")
+    detall, mesures, traca, limits = _avaluar_t31(
+        taules, font, ref, (None, None), opts, dict(models=BASELINES_SERVEIS, politica_completesa="R1"),
+        cobertura=cobertura, arxivats=arxivats, progres=progres,
+    )
+    progres("exportacio")
+    manifest.update(tasca="FIN-B06-T31.2", versio_export=3, avaluacio=limits,
+                    sha256_ZIP_T31_original=sha256(contingut).hexdigest(), temps_avaluacio_segons=durades.copy(),
+                    cobertura_retrospectiva_fixe=dict(
+                        declarada_el=declarada.isoformat(), qualificacio="proxy_R1",
+                        font="rangs_comuns_confirmats" if args.cobertura_fixe_comuna else "rangs_explicits",
+                        reals=list(map(str, cobertura.reals)), r1=list(map(str, cobertura.r1)),
+                        exclusions_reals=sorted(map(str, cobertura.exclosos_reals)),
+                        exclusions_r1=sorted(map(str, cobertura.exclosos_r1)),
+                    ),
+                    sha256_codi_avaluacio={nom: sha256((ROOT / nom).read_bytes()).hexdigest() for nom in (
+                        "diagnostic_previsio_financera.py", "avaluacio_fixe_financer.py", "avaluacio_financera.py",
+                        "exportacio_diagnostics.py", "previsio_serveis.py", "conciliacio_lloguer.py")})
+    _publicar(destinacio, {TAULA_05: detall, TAULA_06: mesures, TAULA_08: traca}, manifest, csv_arxivats=emeses)
+    progres(None)
+    return manifest
 
 
 def _emetre(args, destinacio):
@@ -513,20 +637,39 @@ def _emetre(args, destinacio):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    for nom in ("t24", "t27", "t29", "moviments", "obligacions", "sortida"):
+    for nom in ("moviments", "sortida"):
         parser.add_argument(f"--{nom}", type=Path, required=True)
     for nom in ("moviments-t24", "moviments-t27", "disponibilitat", "calibratge-t09", "factures",
-                "evidencia", "canvis-retributius", "t30", "calendari-retributiu"):
+                "evidencia", "canvis-retributius", "t30", "calendari-retributiu", "t24", "t27", "t29", "obligacions", "t31"):
         parser.add_argument(f"--{nom}", type=Path)
+    parser.add_argument("--cobertura-fixe-comuna", action="store_true", help="Confirma per a Fixe els rangs d'Oci i Ingressos")
+    parser.add_argument("--cobertura-fixe-reals", nargs=2, metavar=("INICI", "FI"))
+    parser.add_argument("--cobertura-fixe-r1", nargs=2, metavar=("INICI", "FI"))
+    parser.add_argument("--cobertura-fixada-el", help="Data efectiva de la declaració (AAAA-MM-DD)")
+    parser.add_argument("--excloure-fixe-real", action="append", default=[])
+    parser.add_argument("--excloure-fixe-r1", action="append", default=[])
     parser.add_argument("--origen", help="AAAA-MM-DD. Per defecte, es recupera de T29.2")
     args = parser.parse_args(argv)
-    if bool(args.t30) != bool(args.calendari_retributiu):
+    if args.t31:
+        if any((args.t24, args.t27, args.t29, args.obligacions, args.t30, args.calendari_retributiu, args.origen,
+                args.moviments_t24, args.moviments_t27, args.evidencia, args.canvis_retributius, args.factures,
+                args.calibratge_t09)):
+            parser.error("T31.2 reutilitza l'emissió original de T31")
+        if not args.cobertura_fixada_el or (any((args.cobertura_fixe_reals, args.cobertura_fixe_r1))
+                if args.cobertura_fixe_comuna else not all((args.cobertura_fixe_reals, args.cobertura_fixe_r1))):
+            parser.error("Confirmeu els rangs comuns o declareu els dos rangs explícits de T31.2 i la data efectiva")
+    elif any((args.cobertura_fixe_comuna, args.cobertura_fixe_reals, args.cobertura_fixe_r1, args.cobertura_fixada_el,
+              args.excloure_fixe_real, args.excloure_fixe_r1)):
+        parser.error("La declaració retrospectiva requereix --t31")
+    elif not all((args.t24, args.t27, args.t29, args.obligacions)):
+        parser.error("Calen --t24, --t27, --t29 i --obligacions per emetre T30/T31")
+    elif bool(args.t30) != bool(args.calendari_retributiu):
         parser.error("T31 requereix el ZIP T30 original i la configuració retributiva privada")
     try:
         destinacio = comprovar_destinacio_zip(args.sortida, ROOT)
         if destinacio.exists():
             raise FileExistsError
-        manifest = _emetre(args, destinacio)
+        manifest = _emetre_t312(args, destinacio) if args.t31 else _emetre(args, destinacio)
     except ContradiccioTemporal as error:
         parser.exit(2, f"Diagnòstic aturat. Contradicció temporal: {error}.\n")
     except FileExistsError:

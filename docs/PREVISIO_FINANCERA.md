@@ -1,5 +1,13 @@
 # Previsió i avaluació financera conjunta · FIN-B06-T30 i T31
 
+## T31.2 — Cobertura retrospectiva de Fixe
+
+La revisió externa de T31.1 comunicada pel propietari tanca la previsió puntual. T31.2 llegeix el ZIP T31 i el mateix CSV de DATA, verificat per empremta. Si T31 va usar un JSON de disponibilitat de Fixe, cal facilitar el mateix fitxer per conservar-ne l'evidència datada. Les taules operatives FIN-P01–04 i FIN-P07 es copien byte a byte. FIN-P05, FIN-P06 i FIN-P08 es recalculen sobre les claus originals.
+
+`--cobertura-fixe-comuna` confirma per a Fixe els dos rangs coincidents declarats per a Ingressos i Oci, juntament amb la unió de les exclusions respectives. També es poden indicar `--cobertura-fixe-reals INICI FI` i `--cobertura-fixe-r1 INICI FI` en format AAAA-MM. `--excloure-fixe-real` i `--excloure-fixe-r1` permeten retirar mesos de cada rang. `--cobertura-fixada-el` registra la data efectiva de la declaració. La reconstrucció queda qualificada com a proxy R1. Els reals mantenen la data de puntuació original i el tall de captura. Cada entrenament manté el seu propi tall d'origen i els filtres de disponibilitat de les files. Les exclusions de l'arxiu de Fixe continuen aplicant-se.
+
+FIN-P08 identifica els bloquejos de Lloguer per àlies de concepte, amb la causa, el nombre de rebuts candidats i el darrer mes observat quan es coneix. La inferència conserva els llindars de T31. El diagnòstic prepara el registre de Lloguer una vegada i aplica els filtres temporals per origen. Reutilitza els punts de Serveis de T31 quan el tram prioritari d'entrenament és el mateix i resol les absències que es poden demostrar sense tornar a executar el motor. Si l'entrenament canvia i encara pot produir punts, els reconstrueix per conservar també la cobertura predictiva fora de la mostra puntuable. La consola indica fases, orígens, temps i una estimació orientativa. El manifest recull els temps fins a l'exportació i la consola informa també del temps de publicació.
+
 ## T31 — Re-emissió i avaluació financera
 
 T31 exigeix l'emissió original de T30, les mateixes fonts verificades i un calendari retributiu privat. FIN-P01, FIN-P02 i FIN-P07 publiquen la nova emissió. FIN-P04 comprova que es mantinguin el nivell ordinari, Fixe, Oci i la suma dels punts. També indica els mesos amb addicional confirmat o exclòs i distingeix discrepàncies antigues atribuïbles a la precisió Decimal de l'acumulació interna. Es conserva el ZIP de T30 com a emissió original.

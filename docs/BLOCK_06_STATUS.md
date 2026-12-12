@@ -1,6 +1,12 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-12 (FIN-B06-T31) a `feature/forecasting`.
+**Actualitzat** el 2026-12-12 (FIN-B06-T31.2) a `feature/forecasting`.
+
+## FIN-B06-T31.2 — Cobertura retrospectiva de Fixe
+
+La revisió externa de T31.1 comunicada pel propietari tanca la previsió puntual. Confirma 12/12 mesos i 3/3 acumulats complets, empremtes verificades de T30, el calendari privat i els tres ZIP de referència, coincidència exacta de Lloguer, Serveis i Oci, nivell ordinari de nòmina conservat i acumulats interns exactes. Es confirma la retirada del complement provisional i la conservació de les pagues confirmades. Els punts i les mesures marginals originals d'Ingressos i Oci es mantenen.
+
+La mostra privada T31.1 conté 2.100 files a FIN-P08, 95 orígens i 1.050 claus per sèrie. El propietari comunica zero prediccions i zero reals de Lloguer, i 252 punts de Serveis, 798 absents i zero reals. T24.3 no declarava els rangs requerits per al retrospectiu de Fixe. T31.2 admet una declaració nova amb rangs de reals i entrenament R1 separats, conserva el gra de les taules i classifica els resultats com a proxy R1. Queda pendent el recompte real amb la nova cobertura. [Execució i criteris](PREVISIO_FINANCERA.md#t312--cobertura-retrospectiva-de-fixe)
 
 ## FIN-B06-T31 — Avaluació financera i reemissió
 

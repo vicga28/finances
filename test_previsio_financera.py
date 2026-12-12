@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from avaluacio_financera import PuntAvaluacio, avaluar_finances
-from avaluacio_fixe_financer import _punts_lloguer
+from avaluacio_fixe_financer import CoberturaRetrospectivaFixe, _punts_lloguer, reconstruir_fixe
 from conciliacio_lloguer import normalitzar_lloguer
 from diagnostic_ingressos import main as emitir_ingressos
 from diagnostic_oci import main as emitir_oci
@@ -19,6 +19,7 @@ from diagnostic_previsio_financera import TAULA_01, TAULA_02, TAULA_03, TAULA_04
 from diagnostic_previsio_fixe import main as emitir_fixe
 from previsio_financera import DIRECCIONS, Emissio, FontRegistre, comparar_fonts, compondre_finances
 from previsio_ingressos import HIBRID, SELECCIO_INICIAL
+from previsio_serveis import BASELINES_SERVEIS
 from test_diagnostic_ingressos import mensual as nomines, moviment
 from test_previsio_lloguer import cinc_quotes
 from test_previsio_serveis import _movements
@@ -197,6 +198,31 @@ def test_proxy_lloguer_detecta_quota_nova_i_canvi_sostingut_sota_r1():
     assert buit[despres] is None
 
 
+def test_nova_cobertura_no_avanca_la_disponibilitat_de_files_lloguer(monkeypatch):
+    mesos = pd.period_range("2024-01", "2024-08", freq="M")
+    dades = [moviment(m, "40", concepte="Quota A", categoria="Lloguer", Tipus="Fixe",
+                     disponible_des_de=f"{m}-12") for m in mesos]
+    dades += [moviment("2024-06", "10", concepte="Nova quota", categoria="Lloguer", Tipus="Fixe",
+                       disponible_des_de="2024-09-10")]
+    font = FontRegistre.des_de_csv(pd.DataFrame(dades).to_csv(index=False).encode(), captura="2024-12-01")
+    referencia, primer, segon = date(2024, 12, 1), date(2024, 9, 1), date(2024, 10, 1)
+    octubre, novembre = map(pd.Period, ("2024-10", "2024-11"))
+    cobertura = CoberturaRetrospectivaFixe((mesos[0], novembre), (pd.Period("2023-07"), novembre))
+    arxivats = {primer: {octubre: (None, None, "absent")}, segon: {novembre: (None, None, "absent")}}
+    monkeypatch.setattr("avaluacio_fixe_financer.predir_serveis", lambda *a, **k: pytest.fail("Cal reutilitzar Serveis"))
+    lloguer, _, traca = reconstruir_fixe(font, {(primer, octubre), (segon, novembre)}, referencia,
+                                         rang_lloguer=(None, None), opcions=dict(signe_registre_lloguer=1,
+                                         mesos_exclosos=[], complet=None, correccions=()), cobertura=cobertura,
+                                         arxivats=arxivats, alias=lambda _: "CON-sintetic",
+                                         config_serveis=dict(models=BASELINES_SERVEIS, politica_completesa="R1"))
+    assert [p.prediccio for p in lloguer] == [40, None]
+    assert [p.real for p in lloguer] == [0, None]
+    assert {p.disponibilitat for p in lloguer} == {"proxy_R1"}
+    assert traca.query("serie == 'lloguer'").bloquejos_lloguer.tolist() == [
+        "", "CON-sintetic:menys_de_tres_rebuts:1:2024-06",
+    ]
+
+
 def _convertir_arxiu_ingressos(entrada, sortida):
     # La fixture passa per l'exportador real, amb les metadades de versió de T29.2.
     with ZipFile(entrada) as src, ZipFile(sortida, "w") as dst:
@@ -207,7 +233,7 @@ def _convertir_arxiu_ingressos(entrada, sortida):
             dst.writestr(nom, dades)
 
 
-def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path):
+def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path, monkeypatch, capsys):
     data = _movements().to_dict("records") + nomines("2023-07", "2025-01")
     data += [moviment("2024-05", "80"), moviment("2024-11", "83", naturalesa="devolucio"),
              moviment("2024-12", "9", Tipus="Estalvi")]
@@ -225,12 +251,10 @@ def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path):
     pd.DataFrame(cinc_quotes()).replace({"2027-01": "2025-01", "2027-02": "2025-02",
                                        "2027-04": "2025-04"}).to_csv(quotes, index=False)
     disponibilitat = tmp_path / "disponibilitat.json"
-    disponibilitat.write_text(json.dumps({"completesa": {"fins_mes": "2024-12", "disponible_des_de": str(ORIGEN),
-                                                          "evidencia": "Declaracio sintetica"}}))
+    disponibilitat.write_text("{}")
     fixe, oci, inc, nou_inc, conjunt = (tmp_path / f"{m}.zip" for m in ("t24", "t27", "t29", "inc", "t30"))
     emitir_fixe(["--moviments", str(moviments_t24), "--obligacions", str(quotes), "--origen", str(ORIGEN),
                  "--data-snapshot", str(ORIGEN), "--sortida", str(fixe),
-                 "--cobertura-des-de", "2023-07", "--cobertura-fins", "2024-12",
                  "--disponibilitat", str(disponibilitat)])
     base = ["--moviments", str(moviments), "--data-captura", str(ORIGEN), "--referencia", str(ORIGEN),
             "--cobertura-des-de", "2023-07", "--cobertura-fins", "2024-12",
@@ -290,10 +314,44 @@ def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path):
             assert Decimal(fila.balanc_eur) == sum(map(Decimal, actual.balanc_eur.iloc[:int(fila.horitzo)]))
         camps = [c for c in detall.columns if c.startswith(("ingressos_", "oci_"))]
         pd.testing.assert_frame_equal(detall[camps], detall_t31[camps])
-        assert detall_t31.balanc_error_eur.notna().any()
+        assert detall_t31.balanc_error_eur.isna().all()
+        assert traca.real_eur.isna().all() and traca.query("serie == 'lloguer'").prediccio_eur.isna().all()
         assert traca.query("serie == 'lloguer'").metode.eq("cadencia_observable_R1").all()
         assert set(traca.serie) == {"lloguer", "serveis"}
         assert not any(b"Quota de prova" in export.read(nom) for nom in export.namelist())
+    abans_t312 = t31.read_bytes()
+    t312 = tmp_path / "t312.zip"
+    opcions_t312 = ["--t31", str(t31), "--moviments", str(moviments), "--disponibilitat", str(disponibilitat),
+                    "--cobertura-fixada-el", "2025-02-02"]
+
+    def no_recalcular(*args, **kwargs):
+        pytest.fail("Els punts arxivats o l'absència demostrable eviten tornar a executar Serveis")
+
+    with monkeypatch.context() as context:
+        context.setattr("avaluacio_fixe_financer.predir_serveis", no_recalcular)
+        main([*opcions_t312, "--cobertura-fixe-comuna", "--sortida", str(t312)])
+        sense_suport = tmp_path / "sense-r1.zip"
+        main([*opcions_t312, "--cobertura-fixe-reals", "2024-11", "2024-11", "--excloure-fixe-real", "2024-11",
+              "--cobertura-fixe-r1", "2024-12", "2024-12", "--sortida", str(sense_suport)])
+    assert t31.read_bytes() == abans_t312
+    with ZipFile(t31) as vell, ZipFile(t312) as export:
+        meta = json.loads(export.read("manifest.json"))
+        assert meta["tasca"] == "FIN-B06-T31.2" and meta["avaluacio"]["balanc_puntuables_proxy_R1"] > 0
+        assert meta["cobertura_retrospectiva_fixe"]["declarada_el"] == "2025-02-02"
+        for nom in (TAULA_01, TAULA_02, TAULA_03, TAULA_04, TAULA_07):
+            assert vell.read(f"{nom}.csv") == export.read(f"{nom}.csv")
+        cobertura_nova = pd.read_csv(export.open(f"{TAULA_08}.csv"))
+        detall_nou = pd.read_csv(export.open(f"{TAULA_05}.csv"))
+        serveis = cobertura_nova.query("serie == 'serveis'")
+        assert serveis.font_punt.eq("arxiu_T31").all() and serveis.disponibilitat.eq("proxy_R1").all()
+        pd.testing.assert_series_equal(serveis.prediccio_eur, traca.query("serie == 'serveis'").prediccio_eur)
+        pd.testing.assert_frame_equal(detall_t31[camps], detall_nou[camps])
+        assert len(traca) == len(cobertura_nova)
+    with ZipFile(sense_suport) as export:
+        limitat = pd.read_csv(export.open(f"{TAULA_08}.csv"))
+        assert len(limitat) == len(traca) and limitat.real_eur.isna().all() and limitat.prediccio_eur.isna().all()
+        assert limitat.query("serie == 'serveis'").estat_punt.eq("historial_r1_sense_cobertura").all()
+    assert "Orígens 2/2" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="2"):
         main([*ordre, "--sortida", str(conjunt)])
     sense_copia = tmp_path / "sense-copia.zip"

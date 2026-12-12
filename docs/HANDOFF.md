@@ -2,11 +2,11 @@
 
 **Updated:** 2026-12-12
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T31, a partir del checkpoint `4935888`.
+**Darrer treball del bloc 6** — FIN-B06-T31.2, a partir del checkpoint `4ff74e0`.
 
 ## Current state
 
-- **T31.** Reemissió R1 amb calendari retributiu privat i acumulació exacta dels punts d'Ingressos. FIN-P05/06 conserva la mostra original d'Ingressos i Oci i avalua Fixe amb els punts de Serveis reconstruïts i una referència proxy de Lloguer. El balanç retrospectiu amb Lloguer reconstruït és proxy. Queden pendents l'execució privada, la puntuació prospectiva i la decisió sobre incertesa. [Contracte i execució local](PREVISIO_FINANCERA.md#t31--re-emissió-i-avaluació-financera)
+- **T31.1–T31.2.** Previsió puntual tancada segons la revisió externa comunicada pel propietari. T31.2 reutilitza l'emissió arxivada i admet cobertura retrospectiva explícita per a Fixe. L'execució privada T31.2, la puntuació prospectiva i la decisió sobre incertesa continuen obertes. [Contracte i execució local](PREVISIO_FINANCERA.md#t312--cobertura-retrospectiva-de-fixe)
 - **T30.1.** El propietari comunica la revisió externa de la primera emissió conjunta, amb equivalència del DATA de Fixe, 12/12 mesos i 3/3 acumulats complets. Queden tancades la primera versió operativa d'Ingressos i la integració financera puntual. [Controls i procedència](BLOCK_06_STATUS.md#fin-b06-t31--avaluació-financera-i-reemissió)
 - **Proves T30 de Codex amb `ferms`.** 66 focals i 481 de la suite analítica pertinent. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t30--previsió-financera-conjunta)
 - **T24.3.** El propietari comunica 60/60 punts de Lloguer, 48/48 de Serveis, 12/12 totals mensuals i 3/3 acumulats complets, zero categories sense motor, 216/216 comparacions coincidents i les 16 taules de Lloguer idèntiques a T20.1. Primera versió operativa de Fixe tancada. L'acreditació històrica de disponibilitat i l'interval conjunt continuen oberts. [Controls i procedència](FIXE_OPERATIU.md#lectura-i-validació)
@@ -42,7 +42,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-Executar T31 en local amb el ZIP original de T30, les mateixes fonts i el calendari retributiu privat. Revisar FIN-P04 per a la reemissió i FIN-P05/06/08 per al suport conjunt. Conservar les dues emissions per a la puntuació prospectiva. [Ordre T31](PREVISIO_FINANCERA.md#ordre-powershell-de-t31)
+Executar T31.2 en local amb el ZIP original de T31, el DATA verificat i la declaració retrospectiva. Revisar FIN-P05/06/08 per al suport de Fixe i del balanç. Conservar les emissions operatives per a la puntuació prospectiva. [Contracte T31.2](PREVISIO_FINANCERA.md#t312--cobertura-retrospectiva-de-fixe)
 
 ## References
 
