@@ -2,11 +2,12 @@
 
 **Updated:** 2026-12-12
 **Branch:** `feature/forecasting`
-**Darrer treball del bloc 6** — FIN-B06-T32, a partir del checkpoint `2ef31d8`.
+**Darrer treball del bloc 6** — FIN-B06-T33, a partir del checkpoint `5a77a32`.
 
 ## Current state
 
-- **T32.** Diagnòstic d'incertesa amb la referència alternativa de Lloguer, aparellament de finestres, rangs orientatius i sensibilitats. L'emissió conserva els CSV i punts de T31.2. El suport i la cobertura observada de T32 es calcularan en l'execució privada. [Contracte i execució local](PREVISIO_FINANCERA.md#t32--incertesa-financera-conjunta)
+- **T33.** Motor pressupostari i diagnòstic sintètic verificable sobre T32 i T27. `limits` conserva la cobertura mensual d'Oci. La projecció condicionada i la comparació descriptiva amb el pressupost actual es publiquen a PRE-P01–05. Queda pendent l'execució privada. [Contracte i ordre local](PREVISIO_FINANCERA.md#t33--modelització-pressupostària)
+- **T32.** Primera versió de la incertesa financera tancada amb la revisió externa comunicada pel propietari. Vuit CSV originals idèntics, 210 registres FIN-P15 i zero intervals nominals. Les finestres disjuntes i la representativitat dels protocols limiten l'evidència. [Resultats i procedència](BLOCK_06_STATUS.md#fin-b06-t32--incertesa-financera-conjunta)
 - **T31.1–T31.2.** Previsió puntual tancada segons la revisió externa comunicada pel propietari. T31.2 confirma l'equivalència de les cinc taules operatives i la cobertura retrospectiva proxy de Fixe. Hi ha zero casos de balanç complet puntuable amb el protocol estricte. La puntuació prospectiva continua oberta. [Resultats comunicats](BLOCK_06_STATUS.md#fin-b06-t312--cobertura-retrospectiva-de-fixe)
 - **T30.1.** El propietari comunica la revisió externa de la primera emissió conjunta, amb equivalència del DATA de Fixe, 12/12 mesos i 3/3 acumulats complets. Queden tancades la primera versió operativa d'Ingressos i la integració financera puntual. [Controls i procedència](BLOCK_06_STATUS.md#fin-b06-t31--avaluació-financera-i-reemissió)
 - **Proves T30 de Codex amb `ferms`.** 66 focals i 481 de la suite analítica pertinent. [Composició i resultats](WORK_LOG.md#2026-12-11--fin-b06-t30--previsió-financera-conjunta)
@@ -43,7 +44,7 @@ L'execució explicativa real completa anterior continua interrompuda per cost co
 
 ## Next action
 
-Executar T32 en local amb el ZIP T31.2 i el CSV original de DATA. Revisar el suport disjunt, la mostra de Lloguer alternatiu, el balanç complet i la cobertura observada. Conservar les emissions operatives per a la puntuació prospectiva. [Ordre T32](PREVISIO_FINANCERA.md#ordre-powershell-de-t32)
+Executar T33 en local amb els ZIP arxivats, DATA original i l'exportació de `limits`. Revisar l'aptitud dels límits, la cobertura pressupostada i la projecció condicionada. Conservar les emissions operatives per a la puntuació prospectiva. [Ordre T33](PREVISIO_FINANCERA.md#ordre-powershell-de-t33)
 
 ## References
 

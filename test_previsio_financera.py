@@ -16,6 +16,7 @@ from conciliacio_lloguer import normalitzar_lloguer
 from diagnostic_ingressos import main as emitir_ingressos
 from diagnostic_incertesa_financera import ORIGINALS, TAULA_09, TAULA_15, main as emitir_incertesa
 from diagnostic_oci import main as emitir_oci
+from diagnostic_pressupostos import TAULES as TAULES_T33, main as emitir_pressupostos
 from diagnostic_previsio_financera import TAULA_01, TAULA_02, TAULA_03, TAULA_04, TAULA_05, TAULA_07, TAULA_08, main
 from diagnostic_previsio_fixe import main as emitir_fixe
 from previsio_financera import DIRECCIONS, Emissio, FontRegistre, comparar_fonts, compondre_finances
@@ -373,6 +374,40 @@ def test_zip_compara_motors_i_reemet_ingressos_sense_filtracio(tmp_path, monkeyp
             for fila in incertesa.loc[incertesa.finestra == finestra].itertuples():
                 assert fila.prediccio_puntual_eur == punts.loc[fila.horitzo, f"{fila.serie}_eur"]
     assert t312.read_bytes() == abans_t32
+    abans_t33 = {cami: cami.read_bytes() for cami in (t32, oci, moviments)}
+    limits = tmp_path / "limits.csv"
+    limits.write_text("Categoria,Limit\nCompres,20.125\nTransferencies,\nLloguer,2\n", encoding="utf-8")
+    t33 = tmp_path / "T33-pressupostos.zip"
+    ordre_t33 = ["--t32", str(t32), "--t27", str(oci), "--moviments", str(moviments), "--limits", str(limits),
+                 "--decimal-limits", "."]
+    with monkeypatch.context() as context:
+        for motor in ("predir_oci", "predir_fixe", "predir_finances"):
+            context.setattr(f"previsio_financera.{motor}", no_recalcular)
+        emitir_pressupostos([*ordre_t33, "--sortida", str(t33), "--objectiu-eur", "1",
+                             "--objectiu-finestra", "acumulada", "--objectiu-horitzo", "3"])
+    assert all(cami.read_bytes() == bytes_abans for cami, bytes_abans in abans_t33.items())
+    with ZipFile(t33) as export, ZipFile(t32) as font:
+        assert set(export.namelist()) == {"manifest.json", *(f"{nom}.csv" for nom in TAULES_T33)}
+        manifest_t33 = json.loads(export.read("manifest.json"))
+        manifest_t32 = json.loads(font.read("manifest.json"))
+        assert manifest_t33["sha256_csv_T312_verificats"] == manifest_t32["sha256_csv_T312"]
+        taules = {camp: pd.read_csv(export.open(f"{nom}.csv"), dtype=str, keep_default_na=False)
+                  for nom, camp in TAULES_T33.items()}
+        projeccio = taules["projeccio"]
+        base_t32 = pd.read_csv(font.open(f"{TAULA_01}.csv"), dtype=str, keep_default_na=False)
+        for camp in ("ingressos", "fixe", "oci", "despeses", "balanc"):
+            assert projeccio.query("finestra == 'mensual'")[f"{camp}_base_eur"].map(Decimal).tolist() == (
+                base_t32[f"{camp}_eur"].map(Decimal).tolist())
+        assert set(taules["aptitud"].estat_limit) == {"valid", "absent", "no_aplicable"}
+        assert set(projeccio.abast_pressupost) == {"oci_parcial"}
+        assert set(projeccio.query("finestra == 'mensual'").diferencia_despeses_eur.map(Decimal)) == {Decimal("-10.125")}
+        assert set(taules["retrospectiu"].tipus_contrast) == {"descriptiu_pressupost_actual"}
+        assert set(taules["retrospectiu"].query("categoria == 'Compres'").real_eur.map(Decimal)) == {Decimal("30.25")}
+    with pytest.raises(SystemExit, match="2"):
+        emitir_pressupostos([*ordre_t33, "--sortida", str(t33)])
+    with pytest.raises(SystemExit, match="2"):
+        emitir_pressupostos([*ordre_t33, "--t27", str(t32), "--sortida", str(tmp_path / "pressupost-erroni.zip")])
+    assert not (tmp_path / "pressupost-erroni.zip").exists()
     with pytest.raises(SystemExit, match="2"):
         emitir_incertesa(["--t312", str(t312), "--moviments", str(moviments_t24), "--sortida", str(tmp_path / "error.zip")])
     assert not (tmp_path / "error.zip").exists()

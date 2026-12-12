@@ -1,6 +1,55 @@
-# Previsió, avaluació i incertesa financera conjunta · FIN-B06-T30–T32
+# Previsió, incertesa i pressupostos · FIN-B06-T30–T33
+
+## T33 — Modelització pressupostària
+
+### Contracte auditat
+
+`visavis_v8.py` pren les etiquetes de les categories de les files `Oci` de DATA i llegeix la fulla `limits` amb `Categoria` i `Limit`. El mateix topall s'aplica al mes i any seleccionats. La diferència és límit menys import. El formulari accepta enters no negatius i la fallada de lectura de la fulla inicialitza zeros. Una fila individual absent provoca una clau absent a la taula. Una cel·la buida pot propagar un valor nul i donar error en convertir-la a enter al formulari. Les claus repetides es resolen amb l'última fila. El càlcul antic de `gast_cat` filtra per etiqueta i mes però també pot sumar files d'altres tipus si comparteixen etiqueta amb Oci.
+
+A `app_next`, `parse_source` reconeix l'esquema i distingeix import buit, invàlid i zero. `load_local_limits` accepta una selecció de categories Oci, rebutja duplicats, desconegudes i imports buits, invàlids o negatius, i retorna imports en coma flotant. Els controls de sessió i la taula mostren zero per defecte. T33 reutilitza el lector de CSV fins als imports decimals, manté les etiquetes del registre i audita per separat el zero, la cel·la buida i la fila absent. Un límit d'Oci només compara files d'Oci. El Bloc 7 és responsable de la lectura de la fulla i de la integració visual.
+
+### Motor i criteris de lectura
+
+- `calcular_pressupost()` rep les finestres financeres FIN-P01/P02 indexades per `(finestra, horitzo)` i els punts OCI-OP01 per `(mes, categoria)`, amb les absències explícites. Accepta files `Categoria` i `Limit` injectades, imports observats i les seves aptituds, i opcionalment l'objectiu per a una única finestra mensual o acumulada.
+- Els topalls vàlids corresponen a categories Oci i mantenen la precisió decimal. El marge és límit menys despesa neta de registre. Una devolució pot donar despesa negativa. Si la configuració conté etiquetes equivalents segons la clau d'Oci, la categoria queda en conflicte. Els límits invàlids, duplicats i fora d'abast es mostren a l'aptitud i queden fora de les sumes. Un topall explícit d'una categoria d'Oci s'aplica a tota la categoria segons el seu flux signat, inclosos els components recurrents, les transferències o els extraordinaris que hi constin.
+- Els H3/H6/H12 parteixen d'H1. El marge acumulat requereix imports i límits de tots els mesos per a la categoria. El subtotal conjunt dels límits es presenta quan el perímetre és estable. Es publica la cobertura d'Oci, incloent-hi categories amb límit fora de l'emissió. Fixe queda fora del pressupost. La cobertura completa d'Oci no acredita un pressupost de totes les despeses.
+- La projecció condicionada parteix de l'emissió financera arxivada. A cada categoria i mes amb un topall vàlid aplica el mínim entre el punt i el topall. La suma de les diferències s'aplica al punt base d'Oci i, quan estan disponibles, a les despeses totals i al balanç amb el signe corresponent. Els punts per sota del topall i els fluxos sense límit entren amb el valor previ. L'escenari requereix punts suficients per identificar els ajustos. Si canvia el perímetre al llarg d'una finestra, es pot sumar l'efecte de les hipòtesis mensuals i queda buit el subtotal de límits de perímetre comú.
+- L'objectiu opcional és un import d'excedent econòmic no negatiu. Es resta del balanç base signat i, si existeix, del condicionat. L'ajust global necessari és la part positiva de l'objectiu menys el balanç base. Queda sense import quan el balanç base és indeterminat. El balanç i l'objectiu es refereixen al flux econòmic de la finestra, sense saldo bancari inicial, estalvi efectiu ni assignació automàtica de retallades.
+- L'exportació ordinària de `limits` és el pressupost actual sense vigència acreditada. El contrast retrospectiu és descriptiu amb aquest pressupost. El motor també accepta `VersioPressupost` amb inici i final opcional de vigència mensual i dia de disponibilitat. Cada versió correspon a una còpia completa de la configuració. Es tria la versió aplicable coneguda a l'origen de l'emissió o el primer dia del mes observat. La fi de vigència és inclusiva i l'expiració de l'última versió visible no reactiva una versió anterior. Les dates són necessàries només per al mode de versions.
+- El contrast local usa el DATA original i el tall de reals d'Oci de T27. Reutilitza el signe, la referència, la cobertura declarada i les exclusions. Els zeros per absència de moviments requereixen cobertura. L'observat amb cobertura desconeguda pot aparèixer com a subtotal, amb el real complet i el marge buits. Es conserva la multiplicitat de moviments, amb les exclusions de duplicats acreditades per l'evidència arxivada quan n'hi ha.
+- FIN-P15 conserva l'origen, la finestra, el punt, el protocol i el nivell estudiat. PRE-P04 mostra el rang d'Oci al costat del subtotal de límits quan el perímetre cobreix tot l'Oci de l'emissió. També pot mostrar la incertesa del balanç base. Els rangs mantenen la qualificació i el suport de T32. Tenen abast agregat i només es vinculen al punt base. La projecció condicionada i l'objectiu queden sense probabilitats d'assoliment o incompliment.
+
+### Diagnòstic privat
+
+El ZIP té cinc taules i un manifest. Es verifiquen les vuit empremtes de T31.2 dins de T32, l'empremta del T27 referenciat, el DATA original i la concordança d'abast i punts mensuals d'Oci. FIN-P01/P02 ja incorporen les partides de Fixe i Ingressos. Els ZIP originals conserven els seus bytes i el diagnòstic registra les empremtes sense duplicar les emissions dins de T33.
+
+| Identificador | Contingut |
+|---|---|
+| PRE-P01 | Aptitud de la configuració, abast, límits i incidències |
+| PRE-P02 | Comparació mensual H1–H12 per categoria |
+| PRE-P03 | Acumulats H3, H6 i H12 per categoria |
+| PRE-P04 | Cobertura conjunta, projecció condicionada, objectiu opcional i incertesa del punt base |
+| PRE-P05 | Observat mensual, real complet quan és disponible i contrast amb els límits |
+| Manifest | Empremtes, convencions, referència dels reals i limitacions |
+
+### Ordre PowerShell de T33
+
+Executeu aquest bloc des de l'arrel del repositori. Adapteu la carpeta i els noms privats. El directori ha d'existir, estar fora del repositori, admetre enllaços durs i tenir almenys 15 GiB lliures. El ZIP de sortida requereix un nom lliure. Si el manifest de T27 acredita evidència d'Oci, assigneu la ruta del fitxer original a `$evidencia`. Per a imports amb convenció decimal ambigua es pot afegir `--decimal-limits ','` o `--decimal-limits '.'`. L'objectiu és opcional i es declara amb `--objectiu-eur`, `--objectiu-finestra` i `--objectiu-horitzo`. L'import usa punt decimal.
+
+```powershell
+$privat = 'D:\Privat\Previsio'
+$evidencia = $null
+$opcions = @()
+if ($evidencia) { $opcions += @('--evidencia', $evidencia) }
+& 'C:\Users\gullonav\AppData\Local\miniconda3\envs\ferms\python.exe' -B .\diagnostic_pressupostos.py `
+    --t32 (Join-Path $privat 'T32-incertesa-financera.zip') --t27 (Join-Path $privat 'T27-oci.zip') `
+    --moviments (Join-Path $privat 'DATA-original.csv') --limits (Join-Path $privat 'limits.csv') `
+    --sortida (Join-Path $privat 'T33-pressupostos.zip') @opcions
+```
 
 ## T32 — Incertesa financera conjunta
+
+La revisió externa comunicada pel propietari tanca la primera versió de caracterització de la incertesa. La representativitat dels protocols reconstruïts, el solapament temporal, l'escassetat de finestres llargues i la validació inspeccionada continuen limitant l'evidència. L'avaluació prospectiva d'emissions arxivades és necessària per ampliar-la. [Recomptes i procedència](BLOCK_06_STATUS.md#fin-b06-t32--incertesa-financera-conjunta)
 
 T32 llegeix FIN-P05, FIN-P06 i FIN-P08 del ZIP original de T31.2. Contrasta les claus R1, la referència de puntuació, la partició i els denominadors. Copia FIN-P01–08 byte a byte i verifica l'empremta del DATA original. El DATA serveix per preparar una sola vegada els moviments de Lloguer. El diagnòstic reutilitza els punts de Serveis, la referència estricta de Lloguer i les mesures marginals de T31.2.
 

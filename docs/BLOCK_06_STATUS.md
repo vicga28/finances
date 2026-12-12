@@ -1,12 +1,20 @@
 # Bloc 6 — infraestructura analítica i predicció
 
-**Actualitzat** el 2026-12-12 (FIN-B06-T32) a `feature/forecasting`.
+**Actualitzat** el 2026-12-12 (FIN-B06-T33) a `feature/forecasting`.
+
+## FIN-B06-T33 — Modelització pressupostària
+
+El motor aplica el contracte mensual d'Oci de la fulla `limits`, amb imports decimals i incidències de configuració explícites. El subtotal pressupostat declara l'abast. La projecció condicionada preserva els punts arxivats i aplica l'efecte de la hipòtesi mensual al resultat financer. L'objectiu opcional compara l'excedent econòmic amb la fita del període. El contrast amb la configuració actual és descriptiu i el motor admet versions datades si en el futur n'hi ha. [DEC-068](TECHNICAL_DECISIONS.md#dec-068--pressupost-mensual-doci-fin-b06-t33)
+
+La validació de Codex és sintètica. L'execució privada de PRE-P01–05 amb l'exportació de la fulla correspon al propietari. El Bloc 7 conserva la responsabilitat de lectura i presentació. [Auditoria, taules i ordre local](PREVISIO_FINANCERA.md#t33--modelització-pressupostària)
 
 ## FIN-B06-T32 — Incertesa financera conjunta
 
 T32 conserva totes les taules de T31.2 i estima una única referència alternativa de Lloguer amb la mitjana dels dotze mesos complets R1. Compon errors de finestres comunes, amb la dependència observada i la partició compatible. La revisió externa comunicada aporta 17, 11, 4 i 0 casos de desenvolupament amb errors simultanis d'Ingressos, Oci i Serveis a H1 mensual i H3, H6 i H12 acumulats. El suport disjunt pot ser inferior. Les incidències dominants de la referència estricta de Lloguer són els rebuts o ajustos concurrents i les cadències anuals sense prou suport.
 
-Els rangs s'estudien amb els criteris de suport de Serveis. L'evidència arxivada manté oberta l'acreditació nominal i la comparabilitat plena amb el Lloguer contractual i el calendari salarial actuals. La validació privada de l'alternativa, els nous recomptes conjunts i la cobertura observada de T32 queden pendents de l'execució del propietari. [Contracte, taules i execució local](PREVISIO_FINANCERA.md#t32--incertesa-financera-conjunta)
+La revisió externa comunicada pel propietari verifica l'empremta de T31.2, els vuit CSV originals idèntics byte a byte, els 12/12 mesos i 3/3 acumulats operatius complets. L'alternativa de Lloguer aporta 222 prediccions, totes amb real admissible. En desenvolupament, el balanç alternatiu aporta 16, 10, 4 i 0 casos a H1, H3, H6 i H12, amb 16, 4, 2 i 0 finestres disjuntes.
+
+FIN-P15 conté 210 registres, amb 130 qualificats d'informació insuficient, 57 de sensibilitat de protocol alternatiu i 23 de rang empíric orientatiu. Es van emetre zero intervals nominals. Els cinc casos H1 de balanç amb rang de la validació inspeccionada queden dins del rang. Les fases mesurades sumen 31,453 s. La revisió tanca la primera versió d'incertesa financera. Els criteris de suport de Serveis, la representativitat limitada del Lloguer contractual i del calendari salarial actuals, i el caràcter inspeccionat de la validació mantenen oberta l'acreditació nominal. Cal ampliar l'evidència amb puntuació prospectiva d'emissions arxivades. [Contracte, taules i execució local](PREVISIO_FINANCERA.md#t32--incertesa-financera-conjunta)
 
 ## FIN-B06-T31.2 — Cobertura retrospectiva de Fixe
 
